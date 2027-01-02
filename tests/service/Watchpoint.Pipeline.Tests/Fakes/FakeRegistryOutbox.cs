@@ -90,10 +90,14 @@ internal sealed class FakeRegistryOutbox : IRegistryOutbox
         }
     }
 
+    /// <summary>Called when a record is about to be marked as sent.</summary>
+    public Action? OnMark { get; set; }
+
     public Task MarkSentAsync(long revision, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         Throw();
+        OnMark?.Invoke();
         lock (_lock)
         {
             if (_records.Any(r => r.Revision == revision) && _sent.TryAdd(revision, _time.GetUtcNow()))

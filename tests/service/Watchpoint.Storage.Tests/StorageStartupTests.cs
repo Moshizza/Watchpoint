@@ -108,19 +108,8 @@ public sealed class StorageStartupTests
         return new StorageStartup(holder, runner, clock, Logger<StorageStartup>(logs));
     }
 
-    /// <summary>Advances the fake clock one second at a time until <paramref name="task"/> ends (5 simulated minutes at most).</summary>
-    private static async Task DriveAsync(TestClock clock, Task task)
-    {
-        for (var i = 0; i < 300 && !task.IsCompleted; i++)
-        {
-            await Task.Yield();
-            clock.Advance(TimeSpan.FromSeconds(1));
-            await Task.Yield();
-        }
-
-        await Task.WhenAny(task);
-        task.IsCompleted.ShouldBeTrue();
-    }
+    /// <summary>Advances the fake clock as far as the start waits, until <paramref name="task"/> ends.</summary>
+    private static Task DriveAsync(TestClock clock, Task task) => PassingTime.ToEachTimerUntilAsync(clock, () => task.IsCompleted, "the start ends", Ct);
 
     private sealed class NoMigrator : IModuleMigrator
     {

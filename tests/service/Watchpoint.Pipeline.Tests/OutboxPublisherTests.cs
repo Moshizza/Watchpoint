@@ -157,6 +157,8 @@ public sealed class OutboxPublisherTests : IDisposable
         // The acknowledgement is held back: the record is in the log but not yet marked.
         var ackGate = new TaskCompletionSource();
         _harness.Broker.AckGate = ackGate.Task;
+        var markedTooEarly = false;
+        _outbox.OnMark = () => markedTooEarly |= !ackGate.Task.IsCompleted;
         var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _harness.Broker.PublishFault = (_, _) =>
         {
@@ -167,16 +169,12 @@ public sealed class OutboxPublisherTests : IDisposable
         var publisher = Start();
         await sent.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         _harness.Broker.Messages(CfgStream).Count.ShouldBe(1); // the broker answers once it has stored the message
-        for (var i = 0; i < 1000; i++)
-        {
-            await Task.Yield();
-        }
-
         _outbox.SentRevisions.ShouldBeEmpty();
 
         ackGate.SetResult();
         _harness.Broker.AckGate = null;
         await MarkedAsync(1);
+        markedTooEarly.ShouldBeFalse("only after the acknowledgement");
         await StopAsync(publisher);
 
         // The node crashed after the log acknowledged revision 2 but before the mark was stored: after the restart the

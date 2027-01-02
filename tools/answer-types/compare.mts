@@ -1,6 +1,6 @@
 /**
  * Compares the answer types that the two UIs write by hand with the generated types of the API, and fails when one says something
- * else (API §5.7). It runs with `pnpm run typecheck`, so in CI too.
+ * else (API §5.7, API-U-112). It runs with `pnpm run typecheck`, so in CI too.
  *
  *   node tools/answer-types/compare.mts [--all] [answers.json]        (Node 24, after `pnpm install` in src/ui)
  *

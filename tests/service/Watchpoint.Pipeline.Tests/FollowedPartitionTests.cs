@@ -3,6 +3,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.Pipeline.Tests;
@@ -366,13 +367,8 @@ public sealed class FollowedPartitionTests : IAsyncLifetime
     /// <summary>Waits until the view has at least this many records and the last one of the log.</summary>
     private Task SeenAsync(int records) => PumpUntilAsync(() => _view.Count >= records && _view.Last == _b.Records()[^1].Sequence);
 
-    private Task PumpUntilAsync(Func<bool> condition, TimeSpan? step = null) => Eventually.UntilAsync(
-        () =>
-        {
-            _b.Time.Advance(step ?? TimeSpan.FromMilliseconds(50));
-            return condition();
-        },
-        ct: Ct);
+    private Task PumpUntilAsync(Func<bool> condition, TimeSpan? step = null) =>
+        PassingTime.StepUntilAsync(_b.Time, step ?? TimeSpan.FromMilliseconds(50), condition, ct: Ct);
 
     private List<long> InTheLog(int partition) => [.. _b.Records().Where(r => r.Envelope.P == partition).Select(r => r.Sequence)];
 

@@ -189,16 +189,11 @@ public sealed class PlaybackTests
     {
         await using var node = await VideoHarness.StartAsync();
         node.Grants.Limits = new GrantConstraints(MaxLookback: TimeSpan.FromHours(2));
+        var began = node.Time.GetUtcNow();
         var viewer = await node.OpenAsync((await PlayAsync(node, _now.AddHours(-2), how == "slow" ? 0.5 : 1)).Value);
         await viewer.ConnectAsync();
         var end = viewer.ReadAsync();
-        for (var second = 0; second < 100; second++)
-        {
-            node.Time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Yield();
-        }
-
-        end.IsCompleted.ShouldBeFalse("it moves on with the time");
+        await node.GoesOnAsync(end, began.AddSeconds(100), TimeSpan.FromSeconds(1));
         switch (how)
         {
             case "right":
@@ -212,9 +207,7 @@ public sealed class PlaybackTests
         if (how == "slow")
         {
             // Half as fast: a minute behind after two.
-            node.Time.Advance(TimeSpan.FromSeconds(20));
-            await Task.Yield();
-            end.IsCompleted.ShouldBeFalse();
+            await node.GoesOnAsync(end, began.AddSeconds(120), TimeSpan.FromSeconds(1));
         }
 
         await node.AdvanceAsync(TimeSpan.FromSeconds(1), () => end.IsCompleted);

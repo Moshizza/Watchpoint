@@ -16,6 +16,7 @@ using Watchpoint.Rights.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Ids;
 using Watchpoint.Testing.Logging;
+using Watchpoint.Testing.Time;
 using Watchpoint.Video.Contracts;
 using Watchpoint.Video.Internal;
 using Watchpoint.Video.Internal.Gateway;
@@ -147,6 +148,32 @@ internal sealed class VideoHarness : IAsyncDisposable
                 return false;
             },
             ct: Ct);
+    }
+
+    /// <summary>
+    /// A connection goes on until a time, in steps: after each one the watch has asked again and has not ended it. The first ones are seconds, until the watch
+    /// has begun.
+    /// </summary>
+    public async Task GoesOnAsync(Task end, DateTimeOffset until, TimeSpan step)
+    {
+        int Asked()
+        {
+            lock (Grants.Asked)
+            {
+                return Grants.Asked.Count;
+            }
+        }
+
+        var asked = Asked();
+        await PassingTime.StepUntilAsync(Time, TimeSpan.FromSeconds(1), () => Asked() > asked, "the watch begins", Ct);
+        while (Time.GetUtcNow() < until)
+        {
+            asked = Asked();
+            var left = until - Time.GetUtcNow();
+            Time.Advance(left < step ? left : step);
+            await Eventually.UntilAsync(() => end.IsCompleted || Asked() > asked, because: "the watch asks again", ct: Ct);
+            end.IsCompleted.ShouldBeFalse($"it goes on at {Time.GetUtcNow():O}");
+        }
     }
 
     /// <summary>Lets time pass in steps of a second until something is so.</summary>

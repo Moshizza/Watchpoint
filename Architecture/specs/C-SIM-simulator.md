@@ -349,7 +349,7 @@ Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
 | SIM-I-003 | I | Remote disconnect and catch-up | `/control/drop`, inject 5 events while down, reconnect → exactly 5 events catch-up, no duplicates |
 | SIM-I-004 | I | Remote session needs `welcome` (T1.25) | wpsim paused → socket accepted, no `welcome` → `Disconnected` (`connection.timeout`), never `Connected`; resumed → connects on the next attempt |
 | SIM-I-005 | I | Stress profile sustains load | campus + stress for 60 s → no rejected observations, pipeline throughput ≥ target (PIP-I-010) |
-| SIM-I-006 | I | Rename in simulator keeps native id (was misnumbered SIM-I-004, docs-mismatch, T1.17b) | `/control/rename` → vendor name updated, same device id; `DescribeAsync` asks the server for its live inventory (remote mode has no server→client push for an inventory change) |
+| SIM-I-006 | I | Rename in simulator keeps native id (was misnumbered SIM-I-004, docs-mismatch, T1.17b) | `/control/rename` → vendor name updated, same device id; `DescribeAsync` asks the server for its live inventory (remote mode has no server→client push for an inventory change): tested as SIM-U-035 |
 | SIM-I-007 | I | Remote event held when the connection stops is caught up once (T1.16f) | |
 | SIM-I-008 | I | Remote reports before the import name the server of their device | Empty device map: the refresh after connecting and the first live event → keys of the inventory (`sim-ctrl-01`), not `sim-root` |
 | SIM-I-009 | I | Remote changes and snapshots arrive in the order of the site | 50 doors count up at once while snapshots are asked for → for no door a number comes after a higher one |

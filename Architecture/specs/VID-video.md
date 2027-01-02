@@ -459,7 +459,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-U-027 | `video.camera` type and capabilities validate in the library |
 | VID-U-028 | IVideoProvider bridged through IHO (isolated host) |
 | VID-U-029 | Gateways API |
-| VID-U-030…035 | Error translations (tested for every module as API-I-014); permission matrix per endpoint; capabilities endpoint; several gateways (comes with the edge gateways, until then a node lists its own: VID-U-029); stream names are never the same twice and none says of which camera it is; restart of go2rtc re-registers active streams |
+| VID-U-030…035 | Error translations (030: tested for every module as API-I-014); permission matrix per endpoint; capabilities endpoint; several gateways (033: comes with the edge gateways, until then a node lists its own: VID-U-029); stream names are never the same twice and none says of which camera it is; restart of go2rtc re-registers active streams |
 | VID-U-036 | Player WebRTC connect flow (mock signalling) and status overlays |
 | VID-U-037 | Fallback to MSE after 5 s failure |
 | VID-U-038 | Auto-reconnect with backoff; stop when hidden |
@@ -489,7 +489,7 @@ Metrics: `watchpoint.video.streams` (gauge live/playback), `watchpoint.video.vie
 | VID-I-002 | H.265 source: WebRTC or MSE fallback per platform matrix: with the [trial on real machines](../tests/real-machines.md); what the player does without a codec is VID-U-037 |
 | VID-I-003 | Ticket replay and expiry through real proxy |
 | VID-I-004 | Gateway crash: streams re-registered, players reconnect |
-| VID-I-005 | PTZ against an ONVIF PTZ simulator (C-RTSP test fixtures): with that connector (T6.07) |
+| VID-I-005 | PTZ against an ONVIF PTZ simulator (C-RTSP test fixtures): with that connector (T6.07): tested as RTSP-I-002 |
 | VID-I-006 | 50 concurrent viewers of one camera share one source connection |
 
 ## 15. Tasks

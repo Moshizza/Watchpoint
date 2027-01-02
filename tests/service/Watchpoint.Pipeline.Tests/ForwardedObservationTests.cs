@@ -10,6 +10,7 @@ using Watchpoint.Pipeline.Internal;
 using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.Pipeline.Internal.Partitions;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.Pipeline.Tests;
@@ -475,13 +476,8 @@ public sealed class ForwardedObservationTests : IAsyncDisposable
     private Task<IngestResult> DoneAsync(Task<IngestResult> call) => _a.PumpAsync(call, TimeSpan.FromMilliseconds(100));
 
     /// <summary>Lets the time pass, one step per look, until the condition holds: a request that came too early is sent again.</summary>
-    private Task PumpUntilAsync(Func<bool> condition, TimeSpan? step = null) => Eventually.UntilAsync(
-        () =>
-        {
-            _a.Time.Advance(step ?? TimeSpan.FromMilliseconds(100));
-            return condition();
-        },
-        ct: Ct);
+    private Task PumpUntilAsync(Func<bool> condition, TimeSpan? step = null) =>
+        PassingTime.StepUntilAsync(_a.Time, step ?? TimeSpan.FromMilliseconds(100), condition, ct: Ct);
 
     /// <summary>One node runs the connection; the other one knows its token.</summary>
     private void Connected(TestWorkOwnership node, TestWorkOwnership other, ulong token)

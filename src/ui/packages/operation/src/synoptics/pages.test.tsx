@@ -140,6 +140,99 @@ describe('plan pages', () => {
     app.unmount();
   });
 
+  it('SYN-U-036 asks for the devices that come into view and lets the others go, where there are too many for all', async () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800);
+    const height = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(600);
+    const devicesOf = (side: string) => Array.from({ length: 1500 }, (_, i) => `${side}-${String(i)}`);
+    const hall = (id: string, left: number) => ({
+      id,
+      type: 'zone',
+      layer: 'l',
+      devices: devicesOf(id),
+      label: { en: id },
+      points: [
+        [left, 0],
+        [left + 20, 0],
+        [left + 20, 20],
+      ],
+    });
+    const wide = {
+      ...document('Two halls'),
+      canvas: { width: 2000, height: 100 },
+      elements: [hall('west', 0), hall('east', 1980)],
+    };
+    const app = await open('/synoptics/p1', { 'GET /api/v1/synoptics/{id}': () => ({ version: 1, document: wide }) });
+    /** How many devices of each hall are followed. */
+    const followed = () => {
+      const ids = new Set(
+        app.live.open.filter((s) => s.topic === 'devices').flatMap((s) => (s.filter as { ids: string[] }).ids),
+      );
+      return ['west', 'east'].map((side) => devicesOf(side).filter((id) => ids.has(id)).length);
+    };
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    await screen.findByRole('navigation', { name: 'On this plan' });
+    const stage = () => Konva.stages.at(-1);
+    await waitFor(() => expect(stage()?.scaleX()).toBeGreaterThan(0));
+    expect(followed()).toEqual([0, 0]);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      // A fifth of the plan is in view: first its one end, then the other.
+      const zoomIn = screen.getByRole('button', { name: 'Zoom in' });
+      for (let i = 0; i < 7; i++) {
+        fireEvent.click(zoomIn);
+      }
+      const drawing = screen.getByRole('application');
+      const move = (key: string, times: number) => {
+        for (let i = 0; i < times; i++) {
+          fireEvent.keyDown(drawing, { key });
+        }
+      };
+      move('ArrowLeft', 25);
+      act(() => void vi.advanceTimersByTime(199));
+      expect(followed()).toEqual([0, 0]);
+      act(() => void vi.advanceTimersByTime(1));
+      expect(followed()).toEqual([1500, 0]);
+
+      move('ArrowRight', 50);
+      act(() => void vi.advanceTimersByTime(200));
+      expect(followed()).toEqual([1500, 1500]);
+      act(() => void vi.advanceTimersByTime(5_200));
+      expect(followed()).toEqual([0, 1500]);
+    } finally {
+      vi.useRealTimers();
+    }
+    width.mockRestore();
+    height.mockRestore();
+    app.unmount();
+  });
+
+  it('SYN-U-038 asks for the counts of its zones and shows them, none while the connection is down', async () => {
+    const app = await open('/synoptics/p1');
+    await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));
+    act(() => app.live.emitSnapshot('synoptics', [{ id: 'p1', version: 1, view: 'a', removed: false }], 1));
+    const list = await screen.findByRole('navigation', { name: 'On this plan' });
+    const zone = () => within(within(list).getByText(/Hall/).closest('li') as HTMLElement);
+    await waitFor(() =>
+      expect(app.live.subscriptions.get('aggregates')?.filter).toEqual({
+        scopes: [{ kind: 'location', id: 'loc-1' }],
+      }),
+    );
+    expect(zone().getByLabelText(/unknown/i)).toBeDefined();
+
+    const counts = { kind: 'location', scopeId: 'loc-1', total: 9, byState: { alarm: 2, normal: 7 } };
+    act(() => app.live.emitSnapshot('aggregates', [counts], 1));
+    expect(await zone().findByLabelText(/alarm/i)).toBeDefined();
+    act(() => app.live.emitDelta('aggregates', { ...counts, byState: { normal: 9 } }, 2));
+    await waitFor(() => expect(zone().queryByLabelText(/alarm/i)).toBeNull());
+    expect(zone().queryByLabelText(/unknown/i)).toBeNull();
+
+    act(() => app.liveStatus.set('disconnected'));
+    expect(await zone().findByLabelText(/unknown/i)).toBeDefined();
+    app.unmount();
+  });
+
   it('SYN-U-165 says in the list that a value is not current and the state of a zone, not by colour alone', async () => {
     const app = await open('/synoptics/p1');
     await waitFor(() => expect(app.live.subscriptions.has('synoptics')).toBe(true));

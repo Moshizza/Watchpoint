@@ -27,6 +27,9 @@ internal sealed class ScriptedLogConsumers : ILogConsumerFactory
 
     public Action<int>? OnAcked { get; set; }
 
+    /// <summary>Called when a batch is about to be delivered, each time.</summary>
+    public Action? OnDelivering { get; set; }
+
     /// <summary>The consumers that were read to their end.</summary>
     public int Closed { get; private set; }
 
@@ -85,6 +88,7 @@ internal sealed class ScriptedLogConsumers : ILogConsumerFactory
                 {
                     ct.ThrowIfCancellationRequested();
                     delivery++;
+                    owner.OnDelivering?.Invoke();
                     owner.Deliveries.Add((number, delivery));
                     var captured = number;
                     yield return new LogRecordBatch(records, token =>

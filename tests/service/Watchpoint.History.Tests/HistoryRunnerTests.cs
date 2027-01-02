@@ -9,6 +9,7 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.History.Tests;
@@ -19,22 +20,14 @@ public sealed class HistoryRunnerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>Runs a consumer on fake time until <paramref name="done"/> holds: time moves in small steps, with no real waiting.</summary>
-    private static async Task RunUntilAsync(HistoryHarness h, HistoryConsumerDefinition definition, Func<bool> done, TimeSpan? step = null, int maxSteps = 400_000)
+    /// <summary>Runs a consumer on fake time until <paramref name="done"/> holds: time moves only as far as the consumer waits.</summary>
+    private static async Task RunUntilAsync(HistoryHarness h, HistoryConsumerDefinition definition, Func<bool> done)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var run = h.Runner.RunAsync(definition, cts.Token);
-        var advance = step ?? TimeSpan.FromMilliseconds(5);
-        for (var i = 0; i < maxSteps && !done(); i++)
-        {
-            h.Time.Advance(advance);
-            await Task.Yield();
-        }
-
-        var reached = done();
+        await PassingTime.ToEachTimerUntilAsync(h.Time, done, "the consumer did not reach the expected state", Ct);
         await cts.CancelAsync();
         await run;
-        reached.ShouldBeTrue("the consumer did not reach the expected state");
     }
 
     private static HistoryConsumerDefinition Definition(HistoryHarness h, string name) => h.Writers.Create().Single(d => d.Name == name);
@@ -241,6 +234,10 @@ public sealed class HistoryRunnerTests
         using var h = new HistoryHarness();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         h.Store.Gate = release.Task;
+
+        // Each delivery comes only after the writes of all earlier ones have ended, whenever it comes.
+        var ahead = false;
+        h.Consumers.OnDelivering = () => ahead |= h.Store.PropertyWrites.Count < h.Consumers.Deliveries.Count;
         for (var n = 1; n <= 3; n++)
         {
             h.Consumers.Enqueue(h.Property(n, "t.temp", WpValue.Int(n)));
@@ -248,29 +245,18 @@ public sealed class HistoryRunnerTests
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var run = h.Runner.RunAsync(Definition(h, "his-properties"), cts.Token);
-        for (var i = 0; i < 2000 && h.Store.WriteAttempts == 0; i++)
-        {
-            await Task.Yield();
-        }
+        await Eventually.UntilAsync(() => h.Store.WriteAttempts == 1, ct: Ct);
 
         // The first write is stuck: one batch is held, the others are not even delivered, and nothing is acknowledged.
-        h.Store.WriteAttempts.ShouldBe(1);
-        for (var i = 0; i < 2000; i++)
-        {
-            await Task.Yield();
-        }
-
         h.Consumers.Deliveries.ShouldBe([(1, 1)]);
         h.Consumers.Acked.ShouldBeEmpty();
 
         release.SetResult();
-        for (var i = 0; i < 200_000 && h.Consumers.Acked.Count < 3; i++)
-        {
-            await Task.Yield();
-        }
+        await Eventually.UntilAsync(() => h.Consumers.Acked.Count == 3, ct: Ct);
 
         await cts.CancelAsync();
         await run;
+        ahead.ShouldBeFalse("a batch is fetched only after the one before is written");
         h.Consumers.Acked.ShouldBe([1, 2, 3]);
         h.Consumers.Deliveries.ShouldBe([(1, 1), (2, 1), (3, 1)]);
         h.Store.PropertyWrites.Select(w => w.Single().Time).ShouldBe(h.Store.PropertyWrites.Select(w => w.Single().Time).Order());
@@ -331,15 +317,9 @@ public sealed class HistoryRunnerTests
             h.Consumers.Enqueue(h.Property(sequence, "t.temp", WpValue.Int(sequence), ts: ts));
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
             var run = runner.RunAsync(Definition(h, "his-properties"), cts.Token);
-            for (var i = 0; i < 400_000 && h.Consumers.Acked.Count == acked; i++)
-            {
-                h.Time.Advance(TimeSpan.FromMilliseconds(1));
-                await Task.Yield();
-            }
-
+            await PassingTime.ToEachTimerUntilAsync(h.Time, () => h.Consumers.Acked.Count == acked + 1, "the record is written", Ct);
             await cts.CancelAsync();
             await run;
-            h.Consumers.Acked.Count.ShouldBe(acked + 1);
         }
 
         // Older than the replacement: history reads it a second time, nothing is behind.
@@ -378,7 +358,7 @@ public sealed class HistoryRunnerTests
         h.Store.FailNext(1_000_000);
         h.Consumers.Enqueue(h.Property(1, "t.temp", WpValue.Int(1), ts: h.Time.GetUtcNow().AddMinutes(-1)));
 
-        await RunUntilAsync(h, Definition(h, "his-properties"), () => h.EventLog.Global.Count >= 1, step: TimeSpan.FromMilliseconds(50));
+        await RunUntilAsync(h, Definition(h, "his-properties"), () => h.EventLog.Global.Count >= 1);
 
         // The warning is raised from the retry loop, with the batch still unacknowledged and unwritten.
         h.Consumers.Acked.ShouldBeEmpty();

@@ -2,7 +2,6 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Json;
@@ -12,6 +11,8 @@ using Watchpoint.Pipeline.Internal;
 using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Tests.Fakes;
 using Watchpoint.Testing.Logging;
+using Watchpoint.Testing.Time;
+using Xunit;
 
 namespace Watchpoint.Pipeline.Tests;
 
@@ -25,9 +26,9 @@ internal sealed class PipelineHarness : IDisposable
     private readonly PipelineMetrics _metrics;
     private readonly EventLogWriter _writer;
 
-    public PipelineHarness(PipelineOptions? options = null, FakeTimeProvider? time = null, IWorkOwnership? ownership = null, InMemoryLogBroker? broker = null)
+    public PipelineHarness(PipelineOptions? options = null, TestClock? time = null, IWorkOwnership? ownership = null, InMemoryLogBroker? broker = null)
     {
-        Time = time ?? TestTime.CreateProvider();
+        Time = time ?? new TestClock(TestTime.Start);
         _metrics = new PipelineMetrics(time: Time);
         Options = options ?? new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_" };
         Naming = new LogNaming(Options);
@@ -41,7 +42,7 @@ internal sealed class PipelineHarness : IDisposable
         Consumers = new LogConsumerFactory(Broker, Options, Time, _loggerFactory);
     }
 
-    public FakeTimeProvider Time { get; }
+    public TestClock Time { get; }
 
     public LogCollector Logs { get; } = new();
 
@@ -142,28 +143,15 @@ internal sealed partial class TestJsonContext : JsonSerializerContext
 internal static class HarnessExtensions
 {
     /// <summary>
-    /// Advances the fake clock in steps until <paramref name="done"/> holds: the code under test waits on fake timers
-    /// (retry delays, timeouts), and each step lets the next one fire.
+    /// Advances the fake clock until <paramref name="done"/> holds: the code under test waits on fake timers (retry delays,
+    /// timeouts), one after the other.
     /// </summary>
-    public static async Task PumpUntilAsync(this PipelineHarness harness, Func<bool> done, TimeSpan? step = null)
+    public static Task PumpUntilAsync(this PipelineHarness harness, Func<bool> done) =>
+        PassingTime.ToEachTimerUntilAsync(harness.Time, done, ct: TestContext.Current.CancellationToken);
+
+    public static async Task<T> PumpAsync<T>(this PipelineHarness harness, Task<T> task)
     {
-        for (var i = 0; i < 100_000; i++)
-        {
-            if (done())
-            {
-                return;
-            }
-
-            harness.Time.Advance(step ?? harness.Options.RetryDelayMin);
-            await Task.Yield();
-        }
-
-        throw new TimeoutException("The condition was not met while advancing the fake clock.");
-    }
-
-    public static async Task<T> PumpAsync<T>(this PipelineHarness harness, Task<T> task, TimeSpan? step = null)
-    {
-        await harness.PumpUntilAsync(() => task.IsCompleted, step);
+        await harness.PumpUntilAsync(() => task.IsCompleted);
         return await task;
     }
 

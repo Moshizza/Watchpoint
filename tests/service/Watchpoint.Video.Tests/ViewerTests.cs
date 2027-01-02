@@ -218,9 +218,7 @@ public sealed class ViewerTests
         var viewer = await node.WatchAsync();
         await viewer.ConnectAsync();
         var end = viewer.ReadAsync();
-        node.Time.Advance(TimeSpan.FromHours(streamHours) - TimeSpan.FromSeconds(5));
-        await Task.Yield();
-        end.IsCompleted.ShouldBeFalse();
+        await node.GoesOnAsync(end, asked.AddHours(streamHours) - TimeSpan.FromSeconds(5), TimeSpan.FromHours(1));
 
         await node.AdvanceAsync(TimeSpan.FromSeconds(5), () => end.IsCompleted);
 
@@ -256,13 +254,7 @@ public sealed class ViewerTests
         await using var node = await VideoHarness.StartAsync();
         var viewer = await node.WatchAsync();
         var end = viewer.ReadAsync();
-        for (var minute = 0; minute < 20; minute++)
-        {
-            node.Time.Advance(TimeSpan.FromMinutes(1));
-            await Task.Yield();
-        }
-
-        end.IsCompleted.ShouldBeFalse();
+        await node.GoesOnAsync(end, node.Time.GetUtcNow().AddMinutes(20), TimeSpan.FromMinutes(1));
         await viewer.CloseAsync();
         await viewer.Served;
     }

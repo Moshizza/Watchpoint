@@ -5,6 +5,7 @@ using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Tests.Fakes;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.Pipeline.Tests;
@@ -500,12 +501,6 @@ public sealed class ClusterFencingTests
         (await harness.IngestAsync(harness.PositionOf(harness.Door, "forced"))).Accepted.ShouldBe(1);
         await Eventually.UntilAsync(() => subscriber.Records.Count(r => r.Envelope.P == q) == 6, ct: Ct);
         subscriber.Records.Where(r => r.Envelope.P == q).Last().Sequence.ShouldBeGreaterThan(ofQ[^1].Sequence);
-        for (var i = 0; i < 50 && Volatile.Read(ref ticks) == 0; i++)
-        {
-            harness.Time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, Ct);
-        }
-
-        Volatile.Read(ref ticks).ShouldBeGreaterThan(0);
+        await PassingTime.StepUntilAsync(harness.Time, TimeSpan.FromSeconds(1), () => Volatile.Read(ref ticks) > 0, "the timers of the partition tick here", Ct);
     }
 }

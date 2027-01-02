@@ -520,6 +520,35 @@ class SpecRows(unittest.TestCase):
     def test_the_specs_have_no_id_defined_twice(self):
         self.assertEqual([], spec_tests.problems(None)[1])
 
+    def untested(self, row, *named, other="done", tasks=None):
+        text = self.TEXT.replace("| A-U-001…003 | x |", row)
+        tasks = tasks or {"T1.01": ("done", ["A-U-001", "A-U-002", "A-U-003"]), "T1.02": (other, [])}
+        return [m.split()[0] for m in spec_tests.untested([("a.md", text)], tasks, set(named))]
+
+    def test_an_id_of_a_finished_task_needs_a_test(self):
+        row = "| A-U-001…003 | x |"
+        self.assertEqual(["A-U-003"], self.untested(row, "A-U-001", "A-U-002"))
+        self.assertEqual([], self.untested(row, "A-U-001", "A-U-002", "A-U-003"))
+        # Not of a task that goes on, also where another one is finished; the file of a task counts before the table of the spec.
+        both = {"T1.01": ("done", ["A-U-001", "A-U-002"]), "T1.02": ("todo", ["A-U-002", "A-U-003"])}
+        self.assertEqual(["A-U-001"], self.untested(row, tasks=both))
+        self.assertEqual(["A-U-001"], self.untested(row, tasks={"T1.01": ("done", [])}))
+        # A task without a file is an issue.
+        self.assertEqual(["A-U-001"], self.untested(row, tasks={"T1.03": ("done", [])}))
+
+    def test_a_row_says_why_an_id_has_no_test(self):
+        for text in ("x: tested as B-U-007", "Withdrawn", "Not built: §9", "[machines](../tests/real-machines.md)", "x: with T1.02",
+                     "The id is free", "A free number"):
+            self.assertEqual([], self.untested(f"| A-U-001 | {text} |", "B-U-007", other="todo"), text)
+        # Another id without a test, a task that is finished, and its own id are no reason.
+        for text in ("x: tested as B-U-008", "x: with T1.02", "x (A-U-001)", "freely chosen", "x: free text", "free places"):
+            self.assertEqual(["A-U-001"], self.untested(f"| A-U-001 | {text} |", "B-U-007"), text)
+
+    def test_a_row_of_several_ids_names_the_one_it_means(self):
+        for text, left in (("x (B-U-007)", ["A-U-001", "A-U-002", "A-U-003"]), ("002: B-U-007", ["A-U-001", "A-U-003"]),
+                           ("001…002 are free", ["A-U-003"]), ("x → from 002: B-U-007", ["A-U-001"])):
+            self.assertEqual(left, self.untested(f"| A-U-001…003 | {text} |", "B-U-007"), text)
+
 
 class Links(unittest.TestCase):
     def dead(self, text, **others):

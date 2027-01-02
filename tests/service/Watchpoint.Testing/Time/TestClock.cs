@@ -18,6 +18,7 @@ public sealed class TestClock : FakeTimeProvider
 
     private readonly Lock _gate = new();
     private readonly List<(long Count, TaskCompletionSource Armed)> _waiters = [];
+    private readonly Dictionary<ClockTimer, DateTimeOffset> _due = [];
     private long _timersCreated;
 
     /// <summary>Initializes a new instance of the <see cref="TestClock"/> class.</summary>
@@ -51,12 +52,36 @@ public sealed class TestClock : FakeTimeProvider
         Advance(by);
     }
 
+    /// <summary>Gets when the next timer fires, or <see langword="null"/> while the code under test waits for none.</summary>
+    public DateTimeOffset? NextTimer
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _due.Count == 0 ? null : _due.Values.Min();
+            }
+        }
+    }
+
+    /// <summary>Advances the clock to <see cref="NextTimer"/>, if there is one.</summary>
+    public void AdvanceToNextTimer()
+    {
+        if (NextTimer is { } next)
+        {
+            var now = GetUtcNow();
+            AdvanceTo(next > now ? next : now);
+        }
+    }
+
     /// <inheritdoc />
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         // The timer is registered with its due time before the waiters are released, so an advance made by a
         // released waiter fires it.
-        var timer = base.CreateTimer(callback, state, dueTime, period);
+        var timer = new ClockTimer(this, callback, state);
+        timer.Inner = base.CreateTimer(static t => ((ClockTimer)t!).Fire(), timer, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        timer.Change(dueTime, period);
         List<TaskCompletionSource>? armed = null;
         lock (_gate)
         {
@@ -94,6 +119,73 @@ public sealed class TestClock : FakeTimeProvider
             var armed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _waiters.Add((count, armed));
             return armed.Task.WaitAsync(ct);
+        }
+    }
+
+    /// <summary>A timer whose due time the clock knows.</summary>
+    private sealed class ClockTimer(TestClock clock, TimerCallback callback, object? state) : ITimer
+    {
+        private TimeSpan _period = Timeout.InfiniteTimeSpan;
+
+        public ITimer Inner { get; set; } = null!;
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            var now = clock.GetUtcNow();
+            lock (clock._gate)
+            {
+                _period = period > TimeSpan.Zero ? period : Timeout.InfiniteTimeSpan;
+                DueAt(now, dueTime);
+            }
+
+            return Inner.Change(dueTime, period);
+        }
+
+        public void Fire()
+        {
+            var now = clock.GetUtcNow();
+            lock (clock._gate)
+            {
+                // Not one that was changed or disposed meanwhile.
+                if (clock._due.TryGetValue(this, out var due) && due <= now)
+                {
+                    DueAt(due, _period);
+                }
+            }
+
+            callback(state);
+        }
+
+        public void Dispose()
+        {
+            Forget();
+            Inner.Dispose();
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Forget();
+            return Inner.DisposeAsync();
+        }
+
+        private void DueAt(DateTimeOffset from, TimeSpan time)
+        {
+            if (time < TimeSpan.Zero)
+            {
+                clock._due.Remove(this);
+            }
+            else
+            {
+                clock._due[this] = from + time;
+            }
+        }
+
+        private void Forget()
+        {
+            lock (clock._gate)
+            {
+                clock._due.Remove(this);
+            }
         }
     }
 }
