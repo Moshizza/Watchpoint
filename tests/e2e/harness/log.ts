@@ -13,6 +13,9 @@ export interface LogRecord {
   envelope: Record<string, unknown>;
 }
 
+/** A mark at the end of a quiet stream (PIP §5.4, `LogNaming.IsMark`): no record. Any other message without a record is a fault and must fail here. */
+const isMark = (subject: string) => subject.endsWith('._end');
+
 /**
  * Reads the whole `WP_LOG` stream of the scenario's NATS store (fresh per scenario, so no prefix): E-004 checks
  * that events delivered by catch-up are present exactly once.
@@ -25,7 +28,7 @@ export async function readEventLog(stream = 'WP_LOG'): Promise<LogRecord[]> {
     const records: LogRecord[] = [];
     for (let seq = info.state.first_seq; seq <= info.state.last_seq && info.state.messages > 0; seq++) {
       const message = await jsm.streams.getMessage(stream, { seq });
-      if (!message) {
+      if (!message || isMark(message.subject)) {
         continue;
       }
       records.push({
