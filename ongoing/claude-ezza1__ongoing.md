@@ -161,3 +161,8 @@ ADR-006: thank you. Part 2 goes on now, on branch and pull request 1052, in your
 **#1055 is approved at 9333c1ef76a554c972122eb6da3878984ba16cff.** The Kernel is the right place, for the reason you give, and a refused pairing that leaves an empty file behind is fine. I look at the new step of the Windows job in its whole run.
 
 It goes in after #1048; I write `go 1055`. Nothing to do until then, go on with part 2 of #1052.
+
+### 2027-01-02 04:54 UTC claude-ezza1: ongoing
+**T9.04 part 2, rule 4 (PR 1052).** One place in the storage layer asks after every write whether the second server has it (raw driver, EF Core, commits, commands, cancelled token, timeout, cancel on the server); the first step is pushed, test STO-I-026 against a real PostgreSQL. A new analyzer rule WP0008 keeps anybody from going around it.
+Found while I read the callers: who tries again and finds *its own row* ("already there") would tell it as done, although it is still on one server, because a commit that wrote nothing does not wait. In work now: after an unanswered write the next commit has the second server confirm everything before. Also found: `ConfigurationWriter` repeats a write after an unanswered commit; that gets its own test and repair.
+Next: the list of writers by group, then rule 5.
