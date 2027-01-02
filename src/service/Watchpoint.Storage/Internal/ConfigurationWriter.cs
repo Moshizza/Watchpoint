@@ -131,7 +131,7 @@ internal sealed class ConfigurationWriter(IConfigurationRevisions revisions, ISt
             }
 
             ct.ThrowIfCancellationRequested();
-            await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(CancellationToken.None).ConfigureAwait(false);
             Committed = true;
         }
     }

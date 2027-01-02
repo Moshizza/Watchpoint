@@ -32,7 +32,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task<HistorySubject> FindSubjectAsync(string person, IReadOnlyCollection<HistoryPersonalField> fields, int sample, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
 
         // Not committed: a search leaves nothing behind.
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -65,7 +65,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async IAsyncEnumerable<HistorySubjectRow> ReadSubjectAsync(string person, [EnumeratorCancellation] CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SET LOCAL timezone = 'UTC'", ct).ConfigureAwait(false);
         var subject = new Subject(person, [], []);
@@ -101,7 +101,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task<IHistoryEraseSession> BeginEraseAsync(string person, IReadOnlyCollection<HistoryPersonalField> fields, CancellationToken ct)
     {
-        var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         try
         {
             await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -115,7 +115,7 @@ internal sealed partial class PostgresHistoryStore
             }
 
             // Keeps the fields learnt from the events of the person.
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
             return new EraseSession(connection, await IsTimescaleAsync(connection, ct).ConfigureAwait(false), subject, days);
         }
         catch
@@ -148,7 +148,7 @@ internal sealed partial class PostgresHistoryStore
             connection,
             transaction))
         {
-            await copy.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await copy.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         await ExecuteAsync(
@@ -216,7 +216,7 @@ internal sealed partial class PostgresHistoryStore
         {
             await using var transaction = await BeginDayAsync(ct).ConfigureAwait(false);
             var rows = await CleanAsync(transaction, day, pseudonyms, ct).ConfigureAwait(false);
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
             return rows;
         }
 

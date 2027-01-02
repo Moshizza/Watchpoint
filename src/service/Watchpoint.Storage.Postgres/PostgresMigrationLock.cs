@@ -12,7 +12,7 @@ internal sealed class PostgresMigrationLock(NpgsqlDataSource source, TimeProvide
 
     public async Task<IAsyncDisposable?> AcquireAsync(TimeSpan timeout, CancellationToken ct)
     {
-        var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         try
         {
             var deadline = clock.GetUtcNow() + timeout;

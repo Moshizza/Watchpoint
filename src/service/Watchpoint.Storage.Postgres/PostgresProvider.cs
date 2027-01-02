@@ -30,7 +30,7 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
         long size;
         try
         {
-            await using var connection = await sources.Get(db).OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var connection = await sources.Get(db).OpenAsync(ct).ConfigureAwait(false);
             await using (var command = new NpgsqlCommand("SHOW server_version", connection))
             {
                 version = (string)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
@@ -73,12 +73,13 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
         ArgumentNullException.ThrowIfNull(builder);
         builder
             .UseNpgsql(sources.Get(db), o => o.MigrationsHistoryTable("__ef_migrations", migrationsHistorySchema))
+            .AddInterceptors(ConfirmedWrites.Instance)
             .UseSnakeCaseNamingConvention()
             .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
     }
 
     public async ValueTask<DbConnection> OpenConnectionAsync(DatabaseDefinition db, CancellationToken ct) =>
-        await sources.Get(db).OpenConnectionAsync(ct).ConfigureAwait(false);
+        await sources.Get(db).OpenAsync(ct).ConfigureAwait(false);
 
     public IMigrationLock CreateMigrationLock(DatabaseDefinition db) => new PostgresMigrationLock(sources.Get(db), clock);
 
@@ -89,12 +90,12 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
     {
         ArgumentNullException.ThrowIfNull(schemas);
         ArgumentNullException.ThrowIfNull(stores);
-        await using var connection = await sources.Get(db).OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await sources.Get(db).OpenAsync(ct).ConfigureAwait(false);
         foreach (var schema in schemas)
         {
             // Schema names come from StorageNaming (wp_ + ASCII letters/digits); quoting is still applied.
             await using var command = new NpgsqlCommand($"CREATE SCHEMA IF NOT EXISTS \"{schema.Replace("\"", "\"\"", StringComparison.Ordinal)}\"", connection);
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         if (stores.Contains(StoreKind.State))
@@ -104,7 +105,7 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
             foreach (var statement in Statements(EmbeddedSql("state-tables.sql")))
             {
                 await using var command = new NpgsqlCommand(statement, connection);
-                await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
         }
     }
@@ -125,7 +126,7 @@ internal sealed class PostgresProvider(PostgresDataSources sources, TimeProvider
             tables.AddRange(PostgresTables.Of(EmbeddedSql("module-revisions.sql")));
         }
 
-        await using var connection = await sources.Get(db).OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await sources.Get(db).OpenAsync(ct).ConfigureAwait(false);
         return await PostgresTables.MissingAsync(connection, tables, schemas, ct).ConfigureAwait(false);
     }
 

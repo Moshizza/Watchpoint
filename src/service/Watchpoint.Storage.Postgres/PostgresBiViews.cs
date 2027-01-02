@@ -43,7 +43,7 @@ internal static class PostgresBiViews
             return false;
         }
 
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var find = new NpgsqlCommand($"SELECT string_agg(c.oid::regclass::text, ', ') FROM pg_class c WHERE c.relnamespace = to_regnamespace('{Schema}') AND c.relkind = 'v' AND c.relname ~ '^v[0-9]+_'", connection);
         if (await find.ExecuteScalarAsync(ct).ConfigureAwait(false) is not string views)
         {
@@ -54,7 +54,7 @@ internal static class PostgresBiViews
 #pragma warning disable CA2100
         await using var drop = new NpgsqlCommand($"DROP VIEW IF EXISTS {views} CASCADE", connection);
 #pragma warning restore CA2100
-        await drop.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await drop.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         return true;
     }
 

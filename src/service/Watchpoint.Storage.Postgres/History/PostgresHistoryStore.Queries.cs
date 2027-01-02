@@ -539,12 +539,12 @@ internal sealed partial class PostgresHistoryStore
     {
         try
         {
-            await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+            await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
             await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
             await using (var set = new NpgsqlCommand("SELECT set_config('statement_timeout', @ms, true)", connection, transaction))
             {
                 set.Parameters.AddWithValue("ms", ((long)timeout.TotalMilliseconds).ToString(CultureInfo.InvariantCulture));
-                await set.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await set.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
 
             await using var command = new NpgsqlCommand(sql, connection, transaction);

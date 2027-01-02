@@ -194,6 +194,44 @@ public sealed class AnalyzerTests
             new SyncDatabaseAccessAnalyzer(), "public static class C { public static void M(System.Data.Common.DbConnection c) => c.Open(); }", testCode: true)).ShouldBeEmpty();
 
     [Fact]
+    public Task TST_U_025_WP0008_reports_writes_of_the_driver_that_nobody_asks_about() => AnalyzerHarness.VerifyAsync(
+        new UnconfirmedWriteAnalyzer(),
+        """
+        using System.Data.Common;
+        using System.Threading.Tasks;
+        namespace Npgsql
+        {
+            public class NpgsqlDataSource { public Task OpenConnectionAsync() => Task.CompletedTask; public Task OpenAsync() => Task.CompletedTask; }
+            public class NpgsqlCommand { public Task<int> ExecuteNonQueryAsync() => Task.FromResult(1); public Task<object> ExecuteScalarAsync() => null; }
+            public class NpgsqlBatch { public Task<int> ExecuteNonQueryAsync() => Task.FromResult(1); }
+            public abstract class NpgsqlTransaction : DbTransaction { }
+        }
+        namespace Microsoft.EntityFrameworkCore.Storage { public interface IDbContextTransaction { Task CommitAsync(); } }
+        public static class C
+        {
+            public static async Task M(Npgsql.NpgsqlDataSource source, Npgsql.NpgsqlCommand command, Npgsql.NpgsqlBatch batch, Npgsql.NpgsqlTransaction own, DbTransaction transaction,
+                Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction ef)
+            {
+                await [|transaction.CommitAsync()|];
+                await [|own.CommitAsync()|];
+                await [|command.ExecuteNonQueryAsync()|];
+                await [|batch.ExecuteNonQueryAsync()|];
+                await [|source.OpenConnectionAsync()|];
+
+                await source.OpenAsync();
+                await command.ExecuteScalarAsync();
+                await transaction.RollbackAsync();
+                await ef.CommitAsync();
+            }
+        }
+        """);
+
+    [Fact]
+    public async Task TST_U_025_WP0008_does_not_apply_to_tests() =>
+        (await AnalyzerHarness.GetDiagnosticsAsync(
+            new UnconfirmedWriteAnalyzer(), "public static class C { public static object M(System.Data.Common.DbTransaction t) => t.CommitAsync(); }", testCode: true)).ShouldBeEmpty();
+
+    [Fact]
     public Task TST_U_013_WP0005_reports_Thread_Sleep_in_a_test_project() => AnalyzerHarness.VerifyAsync(
         new SleepInTestsAnalyzer(),
         """

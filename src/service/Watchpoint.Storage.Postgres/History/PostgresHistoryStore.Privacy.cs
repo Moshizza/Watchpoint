@@ -74,7 +74,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task<IHistoryPurgeSession?> TryBeginPurgeAsync(CancellationToken ct)
     {
-        var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         try
         {
             await using var command = new NpgsqlCommand($"SELECT pg_try_advisory_lock({PurgeLock})", connection);
@@ -96,7 +96,7 @@ internal sealed partial class PostgresHistoryStore
     public async Task<IReadOnlyDictionary<string, long>> CountPersonalRowsAsync(
         DateTimeOffset before, IReadOnlyCollection<HistoryPersonalField> fields, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         // Counted with the fields known now, as a purge would first remember them. The transaction is not committed.
@@ -104,7 +104,7 @@ internal sealed partial class PostgresHistoryStore
         await using (var learn = new NpgsqlCommand(LearnSql("wp_history.events", "t.time < @to"), connection, transaction) { CommandTimeout = PurgeTimeoutSeconds })
         {
             learn.Parameters.Add(Time("to", before));
-            await learn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await learn.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         var result = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -148,7 +148,7 @@ internal sealed partial class PostgresHistoryStore
             "INSERT INTO wp_history.personal_fields (kind, field) SELECT * FROM unnest(@kinds, @fields) ON CONFLICT DO NOTHING", connection, transaction);
         command.Parameters.Add(new NpgsqlParameter<string[]>("kinds", [.. fields.Select(f => f.Kind)]));
         command.Parameters.Add(new NpgsqlParameter<string[]>("fields", [.. fields.Select(f => f.Field)]));
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -192,7 +192,7 @@ internal sealed partial class PostgresHistoryStore
         await using var insert = new NpgsqlCommand("INSERT INTO tmp_pseudonyms SELECT * FROM unnest(@references, @pseudonyms)", connection, transaction);
         insert.Parameters.Add(new NpgsqlParameter<string[]>("references", [.. references]));
         insert.Parameters.Add(new NpgsqlParameter<string[]>("pseudonyms", [.. references.Select(r => map[r])]));
-        await insert.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await insert.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "ANALYZE tmp_pseudonyms", ct).ConfigureAwait(false);
     }
 
@@ -223,7 +223,7 @@ internal sealed partial class PostgresHistoryStore
             {
                 await using (var turn = new NpgsqlCommand(DayLock, connection, transaction) { CommandTimeout = PurgeTimeoutSeconds })
                 {
-                    await turn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    await turn.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
                 }
 
                 await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
@@ -259,13 +259,13 @@ internal sealed partial class PostgresHistoryStore
                 {
                     await using var update = RowsCommand(UpdateSql(table, $"t.{table.Segment} = ANY(@segments)"), transaction, day);
                     update.Parameters.Add(new NpgsqlParameter<Guid[]>("segments", segments));
-                    rows += await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    rows += await update.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
                 }
 
                 if (unsegmented)
                 {
                     await using var update = RowsCommand(UpdateSql(table, $"t.{table.Segment} IS NULL"), transaction, day);
-                    rows += await update.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    rows += await update.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
                 }
 
                 if (timescale)
@@ -336,7 +336,7 @@ internal sealed partial class PostgresHistoryStore
                 transaction,
                 day);
             command.Parameters.AddWithValue("table", day.Table);
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
     }
 
@@ -392,7 +392,7 @@ internal sealed partial class PostgresHistoryStore
             if (string.Equals(day.Table, "events", StringComparison.Ordinal))
             {
                 await using var learn = Command(LearnSql("wp_history.events", "t.time >= @from AND t.time < @to"), transaction, day);
-                await learn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await learn.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
 
             var rows = await CleanAsync(transaction, day, pseudonyms, ct).ConfigureAwait(false);
@@ -409,10 +409,10 @@ internal sealed partial class PostgresHistoryStore
                 done.Parameters.AddWithValue("table", day.Table);
                 done.Parameters.Add(new NpgsqlParameter<DateOnly>("day", day.Day));
                 done.Parameters.AddWithValue("rows", rows);
-                await done.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await done.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
 
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
             return rows;
         }
 
@@ -429,7 +429,7 @@ internal sealed partial class PostgresHistoryStore
                     """,
                     Connection);
                 command.Parameters.AddWithValue("table", table.Name);
-                await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
         }
 
@@ -438,7 +438,7 @@ internal sealed partial class PostgresHistoryStore
             try
             {
                 await using var command = new NpgsqlCommand($"SELECT pg_advisory_unlock({PurgeLock})", Connection);
-                await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+                await command.ExecuteConfirmedAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
             {

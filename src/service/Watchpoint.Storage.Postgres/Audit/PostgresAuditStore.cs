@@ -16,11 +16,11 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
     private async Task MakeSchemaAsync(CancellationToken ct)
     {
         var script = PostgresProvider.EmbeddedSql("audit-schema.sql");
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using (var lockCommand = new NpgsqlCommand("SELECT pg_advisory_xact_lock(hashtext('wp_audit_schema'))", connection, transaction))
         {
-            await lockCommand.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await lockCommand.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         // Under the lock: a newer node may have come in while this one waited for it.
@@ -32,10 +32,10 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
 
         await using (var command = new NpgsqlCommand(script, connection, transaction))
         {
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<AuditChainHead?> GetHeadAsync(string chainId, CancellationToken ct)
@@ -54,7 +54,7 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
             return;
         }
 
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using (var importer = await connection.BeginBinaryImportAsync(
             "COPY wp_audit.records (chain_id, sequence, occurred_at, recorded_at, action, outcome, severity, actor, actor_id, objects, object_ids, reason, details, correlation_id, prev_hash, hash, record_id) FROM STDIN (FORMAT BINARY)", ct).ConfigureAwait(false))
@@ -84,7 +84,7 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
             await importer.CompleteAsync(ct).ConfigureAwait(false);
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlySet<Guid>> FindRecordIdsAsync(IReadOnlyCollection<Guid> recordIds, CancellationToken ct)
@@ -222,7 +222,7 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
         command.Parameters.Add(new NpgsqlParameter { Value = checkpoint.At.UtcDateTime, NpgsqlDbType = NpgsqlDbType.TimestampTz });
         command.Parameters.Add(new NpgsqlParameter { Value = checkpoint.Signature });
         command.Parameters.Add(new NpgsqlParameter { Value = checkpoint.KeyId });
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<AuditCheckpointRow>> GetCheckpointsAsync(string chainId, CancellationToken ct)
@@ -266,16 +266,16 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
         command.Parameters.Add(new NpgsqlParameter { Value = state.LastVerifiedSequence });
         command.Parameters.Add(new NpgsqlParameter { Value = state.LastFullVerificationAt?.UtcDateTime ?? (object)DBNull.Value, NpgsqlDbType = NpgsqlDbType.TimestampTz });
         command.Parameters.Add(new NpgsqlParameter { Value = state.LastResultJson ?? (object)DBNull.Value, NpgsqlDbType = NpgsqlDbType.Text });
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<long> PurgeUpToAsync(string chainId, long sequence, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using (var role = new NpgsqlCommand("SET LOCAL ROLE wp_audit_maint", connection, transaction))
         {
-            await role.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await role.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         long deleted;
@@ -283,10 +283,10 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
         {
             command.Parameters.Add(new NpgsqlParameter { Value = chainId });
             command.Parameters.Add(new NpgsqlParameter { Value = sequence });
-            deleted = await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            deleted = await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         return deleted;
     }
 

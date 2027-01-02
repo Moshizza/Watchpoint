@@ -49,7 +49,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task<HistoryGapState> BeginGapsAsync(DateTimeOffset now, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_gaps'))", ct).ConfigureAwait(false);
         await using (var begin = new NpgsqlCommand(
@@ -69,20 +69,20 @@ internal sealed partial class PostgresHistoryStore
             begin.Parameters.Add(new NpgsqlParameter<Guid>("everything", HistoryGaps.Everything));
             begin.Parameters.Add(new NpgsqlParameter("first", NpgsqlDbType.TimestampTz) { Value = _beforeAll });
             begin.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = Utc(now) });
-            await begin.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await begin.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         // The place first: a change stored after it is refused by the place, one before it is in the gaps read next.
         var position = await PositionAsync(connection, transaction, ct).ConfigureAwait(false);
         var open = await OpenAsync(new NpgsqlCommand("SELECT entity_id, path, started FROM wp_history.value_gaps WHERE ended IS NULL", connection, transaction), ct).ConfigureAwait(false);
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         return new HistoryGapState(open, position);
     }
 
     public async Task<IReadOnlyList<HistoryGap>?> WriteGapsAsync(HistoryGapChange change, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(change);
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         if (await PositionAsync(connection, transaction, ct).ConfigureAwait(false) != change.Expected)
         {
@@ -135,7 +135,7 @@ internal sealed partial class PostgresHistoryStore
         command.Parameters.Add(new NpgsqlParameter("merged", NpgsqlDbType.Interval) { Value = HistoryGaps.Merged });
         command.Parameters.Add(new NpgsqlParameter<int>("generation", change.Position.Generation));
         command.Parameters.Add(new NpgsqlParameter<long>("seq", change.Position.Sequence));
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
 
         var read = new NpgsqlCommand(
             """
@@ -148,13 +148,13 @@ internal sealed partial class PostgresHistoryStore
         read.Parameters.Add(new NpgsqlParameter<Guid[]>("entities", [.. ends.Select(e => e.EntityId), .. gaps.Select(g => g.EntityId)]));
         read.Parameters.Add(new NpgsqlParameter<string[]>("paths", [.. ends.Select(e => e.Path), .. gaps.Select(g => g.Path)]));
         var open = await OpenAsync(read, ct).ConfigureAwait(false);
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         return open;
     }
 
     public async Task<IReadOnlyDictionary<Guid, Guid?>> GetHomesAsync(CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("SELECT device_id, home FROM wp_history.device_homes", connection);
         Dictionary<Guid, Guid?> homes = [];
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -186,14 +186,14 @@ internal sealed partial class PostgresHistoryStore
                 command.Parameters.Add(new NpgsqlParameter<Guid[]>("moved", [.. homes.Where(h => h.Moved).Select(h => h.DeviceId)]));
                 command.Parameters.Add(new NpgsqlParameter("first", NpgsqlDbType.TimestampTz) { Value = _beforeAll });
                 command.Parameters.Add(new NpgsqlParameter("at", NpgsqlDbType.TimestampTz) { Value = Utc(at) });
-                return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                return await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
     }
 
     public async Task ResumedAsync(DateTimeOffset runningSince, DateTimeOffset? lastBefore, TimeSpan tolerance, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             """
             INSERT INTO wp_history.value_gaps (entity_id, path, started, ended)
@@ -205,16 +205,16 @@ internal sealed partial class PostgresHistoryStore
         command.Parameters.Add(new NpgsqlParameter("since", NpgsqlDbType.TimestampTz) { Value = Utc(runningSince) });
         command.Parameters.Add(new NpgsqlParameter("last", NpgsqlDbType.TimestampTz) { Value = lastBefore is { } last ? Utc(last) : DBNull.Value });
         command.Parameters.Add(new NpgsqlParameter("tolerance", NpgsqlDbType.Interval) { Value = tolerance });
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     public async Task RecordedAsync(DateTimeOffset until, DateTimeOffset now, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("UPDATE wp_history.recorded SET seen = greatest(seen, @until), alive = greatest(alive, @now)", connection);
         command.Parameters.Add(new NpgsqlParameter("until", NpgsqlDbType.TimestampTz) { Value = Utc(until) });
         command.Parameters.Add(new NpgsqlParameter("now", NpgsqlDbType.TimestampTz) { Value = Utc(now) });
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>The place in the log up to which the gaps are made; held until the transaction ends, so that one node at a time changes them.</summary>
@@ -291,6 +291,6 @@ internal sealed partial class PostgresHistoryStore
             """,
             connection);
         command.Parameters.Add(new NpgsqlParameter("cutoff", NpgsqlDbType.TimestampTz) { Value = Utc(now - (values > hours ? values : hours)) });
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 }

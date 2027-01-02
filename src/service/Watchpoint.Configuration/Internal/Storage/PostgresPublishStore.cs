@@ -257,7 +257,7 @@ internal sealed class PostgresPublishStore(IStoreConnectionFactory connections, 
             }
         }
 
-        public Task CommitAsync(CancellationToken ct) => _transaction.CommitAsync(ct);
+        public Task CommitAsync(CancellationToken ct) => _transaction.CommitConfirmedAsync(ct);
 
         public async Task RollbackAsync() => await _transaction.DisposeAsync().ConfigureAwait(false);
 

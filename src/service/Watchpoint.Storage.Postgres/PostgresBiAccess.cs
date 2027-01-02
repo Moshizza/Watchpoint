@@ -67,7 +67,7 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
 
     public async Task<bool> InstallAsync(CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await LockAsync(connection, ct).ConfigureAwait(false);
         var views = await InstallAsync(connection, transaction, ct).ConfigureAwait(false);
@@ -76,20 +76,20 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
             return false;
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         return views == ViewsState.Ready;
     }
 
     public async Task<BiAccessState> StateAsync(CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         return await StateAsync(connection, ct).ConfigureAwait(false);
     }
 
     public async Task<BiAccessOutcome> EnableAsync(string password, string? seen, string version, CancellationToken ct)
     {
         var verifier = ScramVerifier.Of(password);
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using (var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false))
         {
             await LockAsync(connection, ct).ConfigureAwait(false);
@@ -120,7 +120,7 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
             await ExecuteAsync(connection, RoleSettings, ct).ConfigureAwait(false);
             await ExecuteAsync(connection, $"ALTER ROLE {Role} WITH LOGIN CONNECTION LIMIT 10 PASSWORD '{verifier}'", ct).ConfigureAwait(false);
             await StampAsync(connection, version, ct).ConfigureAwait(false);
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         await EndConnectionsAsync(connection, ct).ConfigureAwait(false);
@@ -129,7 +129,7 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
 
     public async Task<BiAccessOutcome> DisableAsync(string version, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using (var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false))
         {
             await LockAsync(connection, ct).ConfigureAwait(false);
@@ -147,7 +147,7 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
 
             await ExecuteAsync(connection, $"ALTER ROLE {Role} WITH NOLOGIN PASSWORD NULL", ct).ConfigureAwait(false);
             await StampAsync(connection, version, ct).ConfigureAwait(false);
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         await EndConnectionsAsync(connection, ct).ConfigureAwait(false);
@@ -363,6 +363,6 @@ internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gat
     private static async Task ExecuteAsync(NpgsqlConnection connection, string sql, CancellationToken ct)
     {
         await using var command = new NpgsqlCommand(sql, connection);
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 }
