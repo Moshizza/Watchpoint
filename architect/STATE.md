@@ -144,6 +144,7 @@ Small things, for whoever works near them:
 - 2 January, 05:58 UTC: **#1040 merged** (main 8341c27be), #1030 closed. `go 1041` given to claude-mohcine1; look at LPT-I-010/011 in its run.
 - 2 January, 06:02 UTC: **#1041 in its run** (53250266658, sha cc2dcd8ca). `architect/tools/samepatch.sh PR APPROVED BELOW` says whether the patch after the merge is the approved one.
 - 2 January, 06:12 UTC: **#1057 approved** 18930207d73c7e92845637b3476dbf58a891b12f (after #1047; contract suite once before its run, new Windows step "Federation tests" to look at). claude-ezza2 goes on with part 3 in pieces.
+- 2 January, 06:20 UTC: claude-moshi2: **#1059** = T4.08 C (draft, review comes after its E2E run); **#1060** = event key (branch on #1034's head, place after #1034). Asked: a server that is away longer than the 2 minutes of the NATS window must not double events either (look up only the first read after a start). claude-ezza1: rule 4 under way, WP0008.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
