@@ -11,9 +11,9 @@ between the machines, 10.88.k.0/24 to the clients, so that a primary can lose th
 import asyncio, base64, json, os, random, socket, statistics, subprocess, sys, time, urllib.request, uuid
 import asyncpg
 
-IMAGE = os.environ.get("WPHA_IMAGE", "wpha:1")
+IMAGE = os.environ.get("WPHA_IMAGE", "wpha:2")
 MACHINES = {"a": 11, "b": 12, "w": 13}
-SETTINGS = {"TTL": "20", "LOOP": "2", "RETRY": "5", "FAILSAFE": "false", "SKEW_a": "8", "SKEW_b": "-7"}
+SETTINGS = {"TTL": "20", "LOOP": "2", "RETRY": "5", "FAILSAFE": "true", "SKEW_a": "8", "SKEW_b": "-7"}
 
 
 def sh(*args, check=True, timeout=120):
@@ -102,8 +102,19 @@ class Cluster:
     def heal(self, m): self.rules(m, "-F")
     def docker(self, verb, m, *opts): sh("docker", verb, *opts, self.name(m))
 
-    def patroni_signal(self, m, sig):
-        sh("docker", "exec", self.name(m), "sh", "-c", f"kill -{sig} $(ps -o pid,args | awk '/bin\\/patroni /&&!/awk/&&!/gosu/{{print $1}}')")
+    def signal(self, m, program, sig):
+        """program: 'patroni' or 'major' (etcd or nats-server)."""
+        sh("docker", "exec", self.name(m), "sh", "-c", f"kill -{sig} $(cat /tmp/{program}.pid)")
+
+    def dcs_leader(self):
+        """The machine whose etcd leads, or whose nats-server leads the stream with Patroni's keys."""
+        if self.dcs() == "nats":
+            return nats_request(self.ip("w"), "$JS.API.STREAM.INFO.KV_wp_postgres", {})["cluster"]["leader"]
+        for m in MACHINES:
+            with urllib.request.urlopen(f"http://{self.ip(m)}:2379/v3/maintenance/status", b"{}", timeout=2) as r:
+                s = json.load(r)
+            if s["leader"] == s["header"]["member_id"]:
+                return m
 
     def dcs(self):
         if not hasattr(self, "_dcs"):
@@ -265,7 +276,7 @@ async def one_run(c, case, run):
             await do(c.docker, "pause", primary); await asyncio.sleep(60); await do(c.docker, "unpause", primary); healed = time.monotonic(); note["woke"] = healed - t0
             await asyncio.sleep(15)
         elif case == "patroni-hangs":
-            await do(c.patroni_signal, primary, "STOP"); await asyncio.sleep(45); await do(c.patroni_signal, primary, "CONT"); healed = time.monotonic(); note["woke"] = healed - t0
+            await do(c.signal, primary, "patroni", "STOP"); await asyncio.sleep(45); await do(c.signal, primary, "patroni", "CONT"); healed = time.monotonic(); note["woke"] = healed - t0
             await asyncio.sleep(10)
         elif case == "postgres-dies":
             await do(sh, "docker", "exec", c.name(primary), "sh", "-c", "kill -9 $(head -1 /data/pg/postmaster.pid)"); await asyncio.sleep(25); healed = t0
@@ -277,6 +288,17 @@ async def one_run(c, case, run):
             t0 = time.monotonic(); await do(c.docker, "start", "w"); await wait_write(load, standby, t0, 90); await do(c.docker, "start", primary); healed = time.monotonic()
         elif case == "standby":
             await do(c.docker, "kill", standby); await asyncio.sleep(25); await do(c.docker, "start", standby); healed = time.monotonic()
+        elif case == "patroni-dies":
+            await do(c.signal, primary, "patroni", "KILL"); await asyncio.sleep(30); healed = t0
+        elif case == "dcs-leader-dies":
+            note["dcs_leader"] = lead = await do(c.dcs_leader); t0 = time.monotonic(); await do(c.signal, lead, "major", "KILL"); await asyncio.sleep(30); healed = t0
+        elif case == "dcs-no-majority":
+            for m in ("w", standby): await do(c.signal, m, "major", "STOP")
+            await asyncio.sleep(60)
+            for m in ("w", standby): await do(c.signal, m, "major", "CONT")
+            healed = time.monotonic(); await asyncio.sleep(5)
+        elif case == "nothing":
+            await asyncio.sleep(60); healed = t0
         elif case == "standby-cut":
             await do(c.cut, standby, True); await asyncio.sleep(30); await do(c.heal, standby); healed = time.monotonic()
         elif case == "switchover":
@@ -348,13 +370,13 @@ def report(files):
             r = json.loads(line)
             rows.setdefault(r["case"], []).append(r)
     mmm = lambda v: " / ".join(f"{x:.1f}" for x in (min(v), statistics.median(v), max(v))) if v else "-"
-    print("| Case | Runs | No write answered, waits: min / median / max s | the same, local | Answered and lost: waits | local (most in a run) | "
-          "Two primaries: runs, waits | runs, local | longest s | Whole again, s |\n|---|---|---|---|---|---|---|---|---|---|")
+    print("| Case | Runs | Other primary after it | No write answered, waits: min / median / max s | the same, local | Answered and lost: waits | local (most in a run) | "
+          "Two primaries: runs, waits | runs, local | longest s | Whole again, s |\n|---|---|---|---|---|---|---|---|---|---|---|")
     for case, rs in rows.items():
         g = {k: [r[k]["gap"] for r in rs if r[k]["gap"] is not None] for k in ("waits", "local")}
         s = lambda k, f: sum(r[k][f] for r in rs)
-        print(f"| {case} | {len(rs)} | {mmm(g['waits'])} | {mmm(g['local'])} | {s('waits', 'lost')} | {s('local', 'lost')} ({max(r['local']['lost'] for r in rs)}) | "
-              f"{sum(1 for r in rs if r['waits']['two_primaries'])} | {sum(1 for r in rs if r['local']['two_primaries'])} | {max(r[k]['two_primaries_s'] for r in rs for k in ('waits', 'local')):.1f} | "
+        print(f"| {case} | {len(rs)} | {sum(1 for r in rs if r['before'] != r['after'])} | {mmm(g['waits'])} | {mmm(g['local'])} | {s('waits', 'lost')} | {s('local', 'lost')} ({max(r['local']['lost'] for r in rs)}) | "
+              f"{sum(1 for r in rs if r['waits']['two_primaries'])} | {sum(1 for r in rs if r['local']['two_primaries'])} | {max((r[k]['two_primaries_last_at'] or 0) - (r[k]['two_primaries_first_at'] or 0) for r in rs for k in ('waits', 'local')):.1f} | "
               f"{mmm([r['whole_again'] for r in rs if r.get('whole_again') is not None])} |")
 
 

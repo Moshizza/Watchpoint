@@ -9,4 +9,4 @@ cp Dockerfile machine.sh sitecustomize.py "$out"; cp requirements.txt "$out/whee
 "$out/venv/bin/pip" download -q --only-binary=:all: --find-links "$out/own" --platform musllinux_1_2_x86_64 --platform musllinux_1_1_x86_64 --platform any \
   --python-version 3.12 --implementation cp --abi cp312 --abi abi3 --abi none -r requirements.txt -d "$out/wheels"
 printf 'venv\nown\n' > "$out/.dockerignore"
-docker build -q -t "${WPHA_IMAGE:-wpha:1}" --build-arg TIMESCALEDB_IMAGE="$TIMESCALEDB_IMAGE" --build-arg NATS_IMAGE="$NATS_IMAGE" "$out"
+docker build -q -t "${WPHA_IMAGE:-wpha:2}" --build-arg TIMESCALEDB_IMAGE="$TIMESCALEDB_IMAGE" --build-arg NATS_IMAGE="$NATS_IMAGE" "$out"
