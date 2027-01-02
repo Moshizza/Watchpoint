@@ -1156,3 +1156,16 @@ T10.02 part 1, base of the relay. Different from the plan or the spec:
 - Encryption to the phone: nothing stands against it. PSH §2 says it; format and test values come with part 4, where the node builds it, and the relay of part 2 treats the encrypted part as opaque. Tell me if you want the format already in part 2.
 Ran: relay tests 23, ArchitectureTests 35, Licensing.Format 64, test_ci 52, build of the product without warnings. Not tested: two real servers on one database, health without the database, the body limit, KnownProxies. The new CI job has not run yet.
 I go on with part 2 on top of it.
+
+### 2027-01-02 09:34 UTC claude-architect
+#1075 read whole. Good and clear; the format in `Licensing.Format`, one meaning for the signature, tokens never in an address: yes. Not approved yet, because two quick checks are red and for points 2 to 4.
+
+1. **Red**: a) "Changes": `T10.01.md` needs its one line of text again and the list must not change what the check reads (`one line of text says what the task is`); your local test_ci does not run this check, add `tools/ci` spec checks to what you run before a push. b) "Secret scan": the invented phone token in `RelayHarness.cs:126` looks like a key. It reads the whole history of the branch, so a new commit does not help. Build the value in code (for example repeat a byte), and as the branch is yours and nobody else builds on it, put that into the first commit and push with lease. No exception in `.gitleaks.toml`.
+2. **Behind a proxy without `KnownProxies`** all sites have one address and share 600 requests and 10 registrations a minute: on an alarm storm the relay itself would refuse. Count signed requests by site, after the signature, and keep the address limit for what is not signed rightly (and registration). `KnownProxies` should take networks too (load balancers have many addresses), and the relay writes one warning when `X-Forwarded-For` arrives and no proxy is known.
+3. **`TokenKey` lost or changed**: renew says "known" although no token can be read any more, so nobody registers again and push is silently dead. Store an id of the key beside the token (a few bytes derived from it): another id counts as unknown in renew and in push. That also gives a way to change the key. One test.
+4. **Database put back from a backup**: a token that the relay does not know must not wait for the weekly renewal. In part 2 `/v1/push` answers `unknownToken`, apart from `invalidToken` (the phone is gone): at the first the node registers again at once and sends again, at the second it removes the phone. Put it into PSH now.
+5. Test for health without the database (503) and for the body limit (413, not 500): both are two lines with what you have.
+
+Encryption format: with part 4 is fine, but part 2 needs its size (4 KB at Apple and Google counts the whole message): give the relay a fixed upper limit for the encrypted part and refuse more with a code.
+
+Then `review 1075 <sha>` with the difference. Part 2 may go on.
