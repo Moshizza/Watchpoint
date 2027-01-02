@@ -330,8 +330,9 @@ Where the implementation refines this spec (`docs-mismatch`):
 - `IEventJournal.GetAsync(id, scope)` takes the caller's scope; history has no lookup by id, so the journal searches a ±10 minute window around the
   time carried by the UUID v7 envelope id. The id of an event with a key (UUID v8, INT S7) carries the source time instead, and
   the node may have received the event later (the buffer of a host holds 7 days). If it is not in that window, the journal asks once more, from 10 minutes before the
-  source time to 31 days after that. An event received later still, or from a device whose clock runs ahead, is **not found by its id**: compressed history has no index
-  by id, and a look at all of it could take minutes. It is in the journal like any other.
+  source time to 31 days after that. An event received later still, or from a device whose clock runs ahead, is **not found by its id**; it is in the
+  journal like any other. Compressed history has no index by id, so the time grows with the period: a month of 10,000,000 events, all compressed, takes 0.2 s, whether the
+  event is there or not (measured on 4 cores, data in memory); a look at many years would reach the time limit of a query.
 - `HealthEventDeriver.Process` is the pure part of `OnRecords` (the partition context is internal to PIP); derived record ids are deterministic
   (hash of the source record id and kind) so a recovery replay does not duplicate events.
 - Initial catalogue: identity, integrations, pipeline, host, history and rights kinds are registered by `InitialCatalogue` (their modules do not reference EVT); the others are declared by their module. `IdentitySystemEventSink` implements

@@ -53,7 +53,7 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
 
         // The time part of an id bounds the search to a small window: the append time of a UUID v7. That of a v8 is the time of the
         // integrated system (INT S7), which the node may have received days later. No further than one query goes: compressed history has
-        // no index by id, so a look at all of it could take minutes.
+        // no index by id, so a look at all of it takes longer with each year.
         var time = TimeOf(eventId);
         var near = await GetAsync(eventId, time - _around, time + _around, scope, ct).ConfigureAwait(false);
         return near.IsSuccess || eventId.Version == 7 || near.Error.Code.Value != EventErrors.NotFoundCode
