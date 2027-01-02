@@ -326,7 +326,7 @@ and the portal hands the file out no more. A site that never checks in is not re
   settings of the relay (`PushRelay:RegistrationKeys`). Rotation: the new public half beside the old one first, then the portal, and the old
   one goes after 7 days.
 - **A licence that was taken back** is told to the relay at once (PSH §3.9), and every ten minutes again until the relay has answered, also after a
-  restart. Taking it back does not wait for that.
+  restart. Taking it back does not wait for that, and a licence that the relay refuses (6055) does not hold up the others.
 
 ## 9. Portal UI (T7.04)
 
@@ -443,6 +443,7 @@ proxy. How to run it: `docs/operations/licensing-portal.md`.
 | 6052 | Critical | Signer refused to sign: more than {Limit} signatures in an hour |
 | 6053 | Warning | Signer started with a new signature file. After the first start this means that the old one is missing: stop and put it back |
 | 6054 | Warning | The push relay was not told which licences were taken back; it is tried again: {Error} |
+| 6055 | Warning | The push relay refused to hear that licence {LicenceId} was taken back ({Status}); it is tried again |
 
 Health: `/health/live`, `/health/ready` (the database answers).
 

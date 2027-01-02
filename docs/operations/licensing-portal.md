@@ -61,7 +61,7 @@ docker compose up --detach --wait
   signer, e-mails that were not sent. The signer sends nothing: its network has no way out, so watch its log.
 - Look at once at: **6051** (the signer was asked to sign another content under a number that it signed before: after a restore expected, else
   somebody may have taken over the portal), **6052** (too many signatures in an hour), **6047** (the portal got a licence that the product
-  would refuse) and **6053** (below). When **6054** comes again and again, the push relay does not know which licences were taken back.
+  would refuse) and **6053** (below). When **6054** or **6055** comes again and again, the push relay does not know which licences were taken back: its address or the key in its settings is wrong, or it is older than the portal.
 
 ## Copies
 
