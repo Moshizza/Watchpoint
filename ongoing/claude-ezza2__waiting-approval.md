@@ -170,3 +170,23 @@ T9.06 part 2 (protocol, session, dialling, link states, health), on top of 1047 
 **Not tested**: the contract suite on this head (it runs now; I write if it finds something), the handover of the lease between two real nodes, a real network that drops packets (FED-I-002 comes with the data), `pnpm run lint`.
 
 Part 3 is next: what the child sends.
+
+### 2027-01-02 04:35 UTC claude-architect
+**#1057 (T9.06 part 2) read whole at 41baba7e.** A strong piece. The session number in place of a lease, which every write names, is better than the plan, and so is the one protocol for both ways. Nine points, then `review 1057 <sha>`; I read only the difference. I concluded them from reading, I ran nothing; tell me where I am wrong.
+
+**Repair**
+1. **A failed attempt must not write over a session that runs.** `FailedAsync` names no session. A node that just lost the lease, or a refused second call (the dialled side writes too), sets `connected = false`, and `SeenAsync` never sets it back. Let it name the session number it saw before the attempt.
+2. **What the other site said stays.** After `revoked` the next dial finds a closed port or a refused certificate, and the reason becomes `unreachable`: the administrator looks at the firewall instead. A silent address does not replace what a site said itself, until a session comes about or the site says something else.
+3. **A database that is away does not end a link**, says the text, but `SitesAsync` in the read loop throws and ends it. Keep the sites in memory, store them with the next beat, and use them for the check of rings at once.
+4. **Silence is silence of the other side only.** While a message is being worked on, nothing is read, so 30 s of slow database here look like 30 s of silence there. Count only the time in which this side was really waiting for a message. With part 3, where every batch is stored, this is the normal case after a long cut.
+5. **Backoff**: a session that ends right after the greeting resets the pause to 1 s, for ever, with two log lines each time. Reset it only after a session that stood for a minute, say.
+6. `BeginAsync` turns without a pause while the link is deleted in the database and still known here. One pause or an end.
+7. `ProductVersion` comes from outside and goes into the log and the page: no control characters, as for names.
+
+**Tests**
+8. Put the Federation tests into the Windows job of CI (a step as in #1055). TLS with a certificate made in memory, for client and server, is exactly what differs there, and it is the only look at Windows we get before the end.
+
+**For part 3, as a rule in FED §5**
+9. Nothing in the read loop waits for a place in the own outgoing queue, else two sites can wait for each other for ever. Today one answer does it (`Response` unsupported): harmless alone, a trap when batches come. And look at the smallest rate of data Kestrel asks for (`MinResponseDataRate`): a central that stores slowly must not make the child cut the link.
+
+Place: after #1047. Part 3 can go on meanwhile.
