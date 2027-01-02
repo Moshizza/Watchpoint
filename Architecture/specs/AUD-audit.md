@@ -128,7 +128,7 @@ A test compares this list with the code (AUD-U-026). An action that is listed an
 - **More rights than one may give**: `escalationDenied` for the attempt (a direct change, a publication, a copy, its undoing), not for a check or a preview (RGT §10.2).
 - **Packages and connections** by hand: `packageInstalled`, also when the package is refused (then failed), and `packageRemoved`; `connectionEnabled`, `connectionDisabled` and
   `connectionRestarted` only when something changed. Changed by a publication, a connection is in the entry of that. A package that somebody put into the folder of a node is one
-  entry for the site, by the system with `source: folder`, written by the node that stores it (IRT §4.6): who put it there is not known.
+  entry for the site, by the system with `source: folder`, written by the node that stores it (IRT §4.6): who put it there is not known. One that is refused there is in the log of the node only.
 - **Personal data that is looked at** and the **export of events**: EVT §7.2, with what is not counted and why.
 - **From where**: an act of a request has the client, the workstation and the address of it. `IAuditActors` (`Watchpoint.Audit.Contracts`) knows them for a module that has only the id.
 
