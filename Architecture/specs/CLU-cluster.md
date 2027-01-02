@@ -599,10 +599,8 @@ public interface IPlacementSource                                               
 
 ## 11. PostgreSQL HA (T9.04)
 
-- Spike compares **Patroni** (needs etcd/consul: run etcd on the same three members, etcd on the
-  witness) and **pg_auto_failover** (monitor on the witness): failover time, operational
-  simplicity on Windows and Linux, packaging, licence (both PostgreSQL/BSD-like), behaviour with
-  the witness offline → decision record `Architecture/decisions/ADR-0xx-postgres-ha.md`.
+- The spike compared **Patroni** with etcd, Patroni with the JetStream servers of the cluster, and the node itself; **pg_auto_failover** does not run on Windows. Measurements, licences and
+  the decision: [ADR-006](../decisions/ADR-006-postgres-ha.md).
 - Product integration either way: connection string with multiple hosts and
   `target_session_attrs=read-write` (Npgsql), retry policy on failover errors (STO resilience),
   health checks of replication lag in HLT, backup/restore procedures, witness package installs
