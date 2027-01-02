@@ -245,7 +245,7 @@ An installation with one database has none of these programs, so a hole in them 
 1. **Patroni with etcd (A)**, on Linux and on Windows. Both keep the hard rules and B has fewer programs, but what decides is who wrote the dangerous part; A is also calmer when a network comes back. An etcd that fails costs the automatic change, not the database and not the data: with
    failsafe mode the primary goes on, and no commit is answered that a promoted server does not have.
 2. **Windows is released only after the list in [real-machines.md](../tests/real-machines.md)** is done on real machines. If etcd fails there, B takes its place: the configuration of Patroni changes, nothing else. The adapter stays in the spike.
-3. **Every commit waits for the standby**; the product sets `synchronous_commit` nowhere. While the standby is missing the site goes on, and health says so at once, with the time since when.
+3. **Every commit waits for the standby**: with two servers each connection of a node starts with `synchronous_commit=on`, whatever the server has set. While the standby is missing the site goes on, and health says so at once, with the time since when.
 4. **A commit with the notice of §4.4 counts as unanswered.** One place in the storage layer does this for all modules, before anything is switched to two servers.
 5. **A node does not read from a server whose timeline is older than the newest it knows**; it looks when it opens a connection and at least every 2 s. This limits old reading, it does not replace rule 3.
 6. Patroni: `ttl` 20 s, `loop_wait` 2 s, `retry_timeout` 5 s, synchronous mode (not strict), failsafe mode. PostgreSQL: both replication timeouts 5 s.

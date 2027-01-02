@@ -9,7 +9,7 @@ namespace Watchpoint.Storage.Postgres;
 /// The BI access of one PostgreSQL database (spec RPT §7.1). The role gets each view by name and never "all tables" or a default privilege: what a later
 /// migration adds is not readable. The views run with the rights of their owner, the user of the node.
 /// </summary>
-internal sealed class PostgresBiAccess(NpgsqlDataSource source, DatabaseGate gate, IReadOnlyCollection<StoreKind> stores) : IBiAccess
+internal sealed class PostgresBiAccess(PostgresSource source, DatabaseGate gate, IReadOnlyCollection<StoreKind> stores) : IBiAccess
 {
     public const string Role = "watchpoint_bi";
     public const string Schema = PostgresBiViews.Schema;

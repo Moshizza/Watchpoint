@@ -10,7 +10,7 @@ namespace Watchpoint.Storage.Postgres.History;
 /// partitions otherwise. Bulk writes use binary COPY into a temporary table and one <c>INSERT … SELECT … ON CONFLICT</c>
 /// per batch, in one transaction.
 /// </summary>
-internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, DatabaseGate gate) : IHistoryStore, IHistoryPrivacyStore, IHistoryArchiveStore
+internal sealed partial class PostgresHistoryStore(PostgresSource source, DatabaseGate gate) : IHistoryStore, IHistoryPrivacyStore, IHistoryArchiveStore
 {
     private const string EventColumns =
         "time, id, seq, kind, category, severity, source_time, entity_id, entity_kind, server_id, location_id, location_ids, type_id, tag_keys, " +

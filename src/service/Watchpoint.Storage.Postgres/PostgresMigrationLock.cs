@@ -4,7 +4,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Storage.Postgres;
 
 /// <summary>Session advisory lock <c>hashtext('watchpoint.migrations')</c> on a dedicated connection (spec STO §6.3).</summary>
-internal sealed class PostgresMigrationLock(NpgsqlDataSource source, TimeProvider clock) : IMigrationLock
+internal sealed class PostgresMigrationLock(PostgresSource source, TimeProvider clock) : IMigrationLock
 {
     internal const string LockSql = "SELECT pg_try_advisory_lock(hashtext('watchpoint.migrations'))";
     internal const string UnlockSql = "SELECT pg_advisory_unlock(hashtext('watchpoint.migrations'))";

@@ -6,7 +6,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Storage.Postgres.Audit;
 
 /// <summary>The audit store on PostgreSQL (spec AUD §8): append-only records written with binary COPY in one transaction.</summary>
-internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate gate) : IAuditStore
+internal sealed class PostgresAuditStore(PostgresSource source, DatabaseGate gate) : IAuditStore
 {
     private const string Columns =
         "id, chain_id, sequence, occurred_at, recorded_at, action, outcome, severity, actor::text, actor_id, objects::text, object_ids, reason, details::text, correlation_id, prev_hash, hash, record_id";
@@ -107,8 +107,9 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
 
     public async Task<IReadOnlyList<AuditRow>> ReadChainAsync(string chainId, long fromSequence, long? toSequence, int limit, CancellationToken ct)
     {
-        await using var command = source.CreateCommand(
-            $"SELECT {Columns} FROM wp_audit.records WHERE chain_id = $1 AND sequence >= $2 AND ($3::bigint IS NULL OR sequence <= $3) ORDER BY sequence LIMIT $4");
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(
+            $"SELECT {Columns} FROM wp_audit.records WHERE chain_id = $1 AND sequence >= $2 AND ($3::bigint IS NULL OR sequence <= $3) ORDER BY sequence LIMIT $4", connection);
         command.Parameters.Add(new NpgsqlParameter { Value = chainId });
         command.Parameters.Add(new NpgsqlParameter { Value = fromSequence });
         command.Parameters.Add(new NpgsqlParameter<long?> { TypedValue = toSequence, NpgsqlDbType = NpgsqlDbType.Bigint });
@@ -118,7 +119,8 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
 
     public async Task<IReadOnlyList<string>> ListChainsAsync(CancellationToken ct)
     {
-        await using var command = source.CreateCommand("SELECT chain_id FROM wp_audit.records UNION SELECT chain_id FROM wp_audit.checkpoints ORDER BY 1");
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand("SELECT chain_id FROM wp_audit.records UNION SELECT chain_id FROM wp_audit.checkpoints ORDER BY 1", connection);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         List<string> chains = [];
         while (await reader.ReadAsync(ct).ConfigureAwait(false))
@@ -202,14 +204,16 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
         sql.Append(System.Globalization.CultureInfo.InvariantCulture, $" ORDER BY occurred_at {direction}, id {direction} LIMIT @limit");
         parameters.Add(new NpgsqlParameter("limit", NpgsqlDbType.Integer) { Value = limit });
         var text = sql.ToString();
-        await using var command = source.CreateCommand(text);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand(text, connection);
         command.Parameters.AddRange(parameters.ToArray());
         return await ReadRowsAsync(command, ct).ConfigureAwait(false);
     }
 
     public async Task<AuditRow?> GetAsync(long id, CancellationToken ct)
     {
-        await using var command = source.CreateCommand($"SELECT {Columns} FROM wp_audit.records WHERE id = $1");
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand($"SELECT {Columns} FROM wp_audit.records WHERE id = $1", connection);
         command.Parameters.Add(new NpgsqlParameter { Value = id });
         var rows = await ReadRowsAsync(command, ct).ConfigureAwait(false);
         return rows.Count == 0 ? null : rows[0];
@@ -232,7 +236,8 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
 
     public async Task<IReadOnlyList<AuditCheckpointRow>> GetCheckpointsAsync(string chainId, CancellationToken ct)
     {
-        await using var command = source.CreateCommand("SELECT chain_id, sequence, hash, at, signature, key_id FROM wp_audit.checkpoints WHERE chain_id = $1 ORDER BY sequence");
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand("SELECT chain_id, sequence, hash, at, signature, key_id FROM wp_audit.checkpoints WHERE chain_id = $1 ORDER BY sequence", connection);
         command.Parameters.Add(new NpgsqlParameter { Value = chainId });
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         List<AuditCheckpointRow> result = [];
@@ -246,7 +251,8 @@ internal sealed class PostgresAuditStore(NpgsqlDataSource source, DatabaseGate g
 
     public async Task<AuditVerificationState?> GetVerificationStateAsync(string chainId, CancellationToken ct)
     {
-        await using var command = source.CreateCommand("SELECT chain_id, last_verified_sequence, last_full_verification_at, last_result::text FROM wp_audit.verification_state WHERE chain_id = $1");
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand("SELECT chain_id, last_verified_sequence, last_full_verification_at, last_result::text FROM wp_audit.verification_state WHERE chain_id = $1", connection);
         command.Parameters.Add(new NpgsqlParameter { Value = chainId });
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))

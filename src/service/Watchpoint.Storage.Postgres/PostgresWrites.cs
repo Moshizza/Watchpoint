@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Npgsql;
@@ -23,30 +22,6 @@ internal static class PostgresWrites
             UnconfirmedWrite.Note(connection);
         }
     };
-
-    /// <summary>What each database owes, by the source of its connections.</summary>
-    private static readonly ConditionalWeakTable<NpgsqlDataSource, PostgresConfirmation> _confirmations = [];
-
-    /// <summary>What a database owes.</summary>
-    public static PostgresConfirmation Confirmation(this NpgsqlDataSource source) =>
-        _confirmations.GetValue(source, static s => new PostgresConfirmation(new NpgsqlConnectionStringBuilder(s.ConnectionString).Host?.Contains(',', StringComparison.Ordinal) == true));
-
-    /// <summary>Opens a connection whose writes are watched.</summary>
-    public static async ValueTask<NpgsqlConnection> OpenAsync(this NpgsqlDataSource source, CancellationToken ct)
-    {
-        var connection = source.CreateConnection();
-        Watch(connection, source.Confirmation());
-        try
-        {
-            await connection.OpenAsync(ct).ConfigureAwait(false);
-            return connection;
-        }
-        catch
-        {
-            await connection.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
 
     /// <summary>Runs a command that may be a transaction of its own.</summary>
     /// <exception cref="UnconfirmedWriteException">The write is on one server only.</exception>
@@ -93,14 +68,32 @@ internal sealed class PostgresConfirmation(bool hasSecond) : WriteConfirmation
 }
 
 /// <summary>The same for everything that goes through EF Core: each transaction, and each command that is one of its own.</summary>
-internal sealed class ConfirmedWrites(PostgresConfirmation confirmation)
+internal sealed class ConfirmedWrites(PostgresSource source)
     : IDbConnectionInterceptor, IDbTransactionInterceptor, IDbCommandInterceptor, ISaveChangesInterceptor
 {
+    /// <summary>With several servers the source chooses the one; with one EF Core goes on as always.</summary>
+    public InterceptionResult<DbConnection> ConnectionCreating(ConnectionCreatingEventData eventData, InterceptionResult<DbConnection> result) =>
+        source.HasSeveral ? InterceptionResult<DbConnection>.SuppressWithResult(source.CreateConnection()) : result;
+
+    /// <summary>A context made before a change of server, or before any server was known, gets a connection to the one of now.</summary>
+    public async ValueTask<InterceptionResult> ConnectionOpeningAsync(
+        DbConnection connection, ConnectionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+    {
+        if (source.HasSeveral && connection is NpgsqlConnection own && !await source.IsNewestAsync(own, cancellationToken).ConfigureAwait(false))
+        {
+            var newest = source.CreateConnection();
+            PostgresWrites.Watch(newest, source.Confirmation);
+            eventData.Context!.Database.SetDbConnection(newest, contextOwnsConnection: true);
+        }
+
+        return result;
+    }
+
     public DbConnection ConnectionCreated(ConnectionCreatedEventData eventData, DbConnection result)
     {
         if (result is NpgsqlConnection connection)
         {
-            PostgresWrites.Watch(connection, confirmation);
+            PostgresWrites.Watch(connection, source.Confirmation);
         }
 
         return result;

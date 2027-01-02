@@ -605,8 +605,9 @@ public interface IPlacementSource                                               
   the decision: [ADR-006](../decisions/ADR-006-postgres-ha.md).
 - Writes go on within 30 s after **one** failure. It takes as long as the repair when the primary loses its network just after it has given up a missing standby (the standby may lack answered writes
   and is not promoted by itself), and when the witness and the primary are both gone.
-- Product integration either way: connection string with multiple hosts and
-  `target_session_attrs=read-write` (Npgsql), retry policy on failover errors (STO resilience),
+- The node goes on by itself after a change (STO §7.8): it uses the primary of the newest timeline, and a write without an answer is not repeated blindly (STO §7.7).
+  CLU-I-016 tests this with two real servers, without the tool: four writers, the first server freezes, the second one is promoted, the first one wakes up again.
+- Product integration either way:
   health checks of replication lag in HLT, backup/restore procedures, witness package installs
   the chosen monitor/etcd.
 - SQL Server provider (M11): uses Always On availability groups listener (documented, no CLU code).

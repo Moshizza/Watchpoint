@@ -11,7 +11,7 @@ internal static class PostgresBiViews
     public const string Schema = "wp_bi";
 
     /// <summary>Runs a script of a store, once more without the views when they were in its way.</summary>
-    public static async Task RunAsync(NpgsqlDataSource source, Func<Task> script, CancellationToken ct)
+    public static async Task RunAsync(PostgresSource source, Func<Task> script, CancellationToken ct)
     {
         try
         {
@@ -30,7 +30,7 @@ internal static class PostgresBiViews
 
     /// <summary>Removes the views when they can be the reason of a failure, and what somebody else has built on them.</summary>
     /// <returns>Whether there were any: then it is worth trying again.</returns>
-    public static async Task<bool> RemoveAsync(NpgsqlDataSource source, Exception failure, CancellationToken ct)
+    public static async Task<bool> RemoveAsync(PostgresSource source, Exception failure, CancellationToken ct)
     {
         var cause = failure;
         while (cause is not null and not PostgresException)

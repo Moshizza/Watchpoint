@@ -118,7 +118,7 @@ public sealed partial class BiAccessTests
         }
         else
         {
-            await PostgresBiViews.RunAsync(source, () => BiNodeFixture.ExecuteAsync(db.ConnectionString, migration, Ct), Ct);
+            await PostgresBiViews.RunAsync(new PostgresSource(source), () => BiNodeFixture.ExecuteAsync(db.ConnectionString, migration, Ct), Ct);
         }
 
         await BiNodeFixture.ExecuteAsync(db.ConnectionString, back, Ct); // The views of this program read the column as it was.

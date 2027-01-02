@@ -174,8 +174,7 @@ outside Development.
 
 - One `NpgsqlDataSource` per database definition (built with `NpgsqlDataSourceBuilder`),
   `Pooling=true`, `Maximum Pool Size` from settings (default 50), `Timeout=15`,
-  `Command Timeout=30`, `Keepalive=30`, `Target Session Attributes=primary` when
-  `AdditionalHosts` is non-empty.
+  `Command Timeout=30`, `Keepalive=30`. With `AdditionalHosts` there is one for each server, with other times (§7.8).
 - The probe lists installed extensions; **optional** `timescaledb` sets the `TimeSeriesExtension`
   capability (and compression/continuous aggregates). Missing `timescaledb` is a warning
   (`STO1203`), not an error. `pgcrypto` is not required: `gen_random_uuid()` is built into
@@ -545,6 +544,26 @@ in any other way (the connection was lost) is owed too. While nothing is owed th
 **Limits.** Who only reads can see a write that one server has, and it can be gone after a change of server. The memory of what is owed is that of the process: another node that finds the
 row does not know of it. When a node is stopped while the audit trail waits for an answer, the batch goes to its file and may be in the trail twice, never not at all.
 
+### 7.8 Which of several servers a node works with (T9.04, ADR-006)
+
+Only with `AdditionalHosts`. With one server nothing of this section runs: the same data source, the same settings, no query more.
+
+- The node chooses the server itself (`PostgresServers`), not the driver. It asks each one every 2 s, on a connection of its own (`watchpoint-watch`), whether it is a primary and on which **timeline**:
+  each promotion begins a new one with a higher number. Connections go to the **primary of the newest timeline** the node knows, and to no other one. An old primary that
+  nobody has stopped still answers, with old rights and old settings; it is not used, not even when the new one is away, and the log says so (1242).
+- A new connection is asked the same before it is used. When the server changes, the idle connections to the old one are closed, and the others when they are given back. A context of EF Core
+  that was made before gets a connection to the new one when it opens the next time.
+- A server without an answer for 6 s is not used any more. Who needs a connection while there is none waits up to 3 s, which is enough for an ordered change, and then gets a failure that passes, as
+  with a database that is away. A node that starts asks all servers once before it takes one.
+- **Every commit waits for the second server**: each connection starts with `synchronous_commit=on`, which counts more than the setting of the server, the database or the user. A server with `off` would answer without
+  waiting, and without the warning of §7.7. Whether there is a second server to wait for is the setting of the server.
+- **A write that hangs** on a server that is gone is given up before the other one takes its place: `Command Timeout` 20 s instead of 30, and 5 s instead of 15 to connect. The driver
+  tries to end the command on the server on a new connection first, so it is over after 25 s, at most 27 s. A commit waits 7 s at most for a standby that has just lost its network (ADR-006 §4.1). `ExtraOptions` can change both times. What was
+  given up is unanswered (§7.5, §7.7), and its connection does not go back to the pool.
+
+**Limits.** An old primary can be read for up to 2 s after a promotion, longer by what was already being read. What the node knows is in its memory: one that starts while only the old primary can be reached
+takes that one. After a restore into a new server, whose timelines begin again at 1, the nodes have to be started again.
+
 ## 8. Settings
 
 | Key | Type | Default | Notes |
@@ -557,7 +576,7 @@ row does not know of it. When a node is stopped while the audit trail waits for 
 | `Database:Databases:<key>:PasswordRef` | string | `bootstrap:database.default` | SEC bootstrap secret reference |
 | `Database:Databases:<key>:PasswordDev` | string | — | Development only |
 | `Database:Databases:<key>:Tls` | enum | `Prefer` (Production bundled: `Require`) | |
-| `Database:Databases:<key>:AdditionalHosts` | list | [] | `host:port` |
+| `Database:Databases:<key>:AdditionalHosts` | list | [] | `host:port` of the other servers of the same database (§7.8) |
 | `Database:Databases:<key>:MaxPoolSize` | int | 50 | 5–500 |
 | `Database:Stores:Configuration` / `State` / `History` / `Audit` | string | `default` | database key |
 | `Database:StartupWait` | duration | `PT5M` | How long start-up waits for the database before exit 75 |
@@ -605,6 +624,9 @@ row does not know of it. When a node is stopped while the audit trail waits for 
 | 1230 | Critical | The update of the database to a newer version has not finished: what this program misses (§6.3) |
 | 1231 | Information | The database is of a newer version: this program changes none of its tables (§6.3) |
 | 1232 | Warning | Nothing written in {Part}: the database ended the write because of another one (§7.5) |
+| 1240 | Information | Database {Key} is used on server {Server} (timeline {Timeline}), §7.8 |
+| 1241 | Warning | Server {Server} is not the primary any more, and no other one is yet |
+| 1242 | Error | Server {Server} still answers as the primary with an old timeline; it is not used |
 
 Metrics (`Watchpoint.Storage`): `watchpoint.storage.snapshot.duration` (ms, tag `consumer`),
 `watchpoint.storage.snapshot.items` (counter), `watchpoint.storage.pool.busy` (gauge, tag

@@ -5,7 +5,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Storage.Postgres;
 
 /// <summary>The revisions of the configuration (spec STO §7.4): one row per part, raised by a trigger before every statement that writes a table of the part.</summary>
-internal sealed class PostgresRevisionStore(NpgsqlDataSource source) : IRevisionStore
+internal sealed class PostgresRevisionStore(PostgresSource source) : IRevisionStore
 {
     /// <summary>The name of the trigger on every table.</summary>
     public const string TriggerName = "wp_module_revision";

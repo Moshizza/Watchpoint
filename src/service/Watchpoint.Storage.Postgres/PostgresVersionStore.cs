@@ -4,7 +4,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Storage.Postgres;
 
 /// <summary>The version of the configuration database and of the programs that run on it (spec STO §6.3). Times are the database's: the clocks of the nodes differ.</summary>
-internal sealed class PostgresVersionStore(NpgsqlDataSource source) : IVersionStore
+internal sealed class PostgresVersionStore(PostgresSource source) : IVersionStore
 {
     /// <summary>A program that has not said for so long that it runs does not count: three beats.</summary>
     internal const int SilentAfterSeconds = 180;
