@@ -9,6 +9,8 @@ internal class FederationDbContext(DbContextOptions options, StorageContextInfo 
 
     public DbSet<LinkRecord> Links => Set<LinkRecord>();
 
+    public DbSet<LinkStateRecord> LinkStates => Set<LinkStateRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -40,6 +42,27 @@ internal class FederationDbContext(DbContextOptions options, StorageContextInfo 
 
             // One link between two sites: the database has the last word when two nodes pair at once.
             b.HasIndex(e => e.PeerSiteId).IsUnique().HasFilter("peer_site_id IS NOT NULL AND revoked_at IS NULL");
+        });
+        modelBuilder.Entity<LinkStateRecord>(b =>
+        {
+            b.ToTable("link_states");
+            b.HasKey(e => e.LinkId);
+            b.Property(e => e.LinkId).HasColumnName("link_id").ValueGeneratedNever();
+            b.Property(e => e.Session).HasColumnName("session");
+            b.Property(e => e.Node).HasColumnName("node").IsRequired();
+            b.Property(e => e.Connected).HasColumnName("connected");
+            b.Property(e => e.Since).HasColumnName("since");
+            b.Property(e => e.SeenAt).HasColumnName("seen_at");
+            b.Property(e => e.Reason).HasColumnName("reason");
+            b.Property(e => e.PeerVersion).HasColumnName("peer_version");
+            b.Property(e => e.Protocol).HasColumnName("protocol");
+            b.Property(e => e.ClockDifferenceMs).HasColumnName("clock_difference_ms");
+            b.Property(e => e.Sites).HasColumnName("sites").IsRequired();
+            b.HasOne<LinkRecord>().WithOne().HasForeignKey<LinkStateRecord>(e => e.LinkId).OnDelete(DeleteBehavior.Cascade);
+            if (postgres)
+            {
+                b.Property(e => e.Sites).HasColumnType("jsonb");
+            }
         });
     }
 }
@@ -87,4 +110,36 @@ internal sealed class LinkRecord : IVersioned
     public DateTimeOffset? RevokedAt { get; set; }
 
     public long RowVersion { get; set; }
+}
+
+/// <summary>How a link stands, written by the node that has its session; no configuration.</summary>
+internal sealed class LinkStateRecord
+{
+    public Guid LinkId { get; set; }
+
+    /// <summary>Counts the sessions: only the newest one may write for the link, here and in every table that its session fills.</summary>
+    public long Session { get; set; }
+
+    public string Node { get; set; } = string.Empty;
+
+    public bool Connected { get; set; }
+
+    /// <summary>Since when it is connected, or not.</summary>
+    public DateTimeOffset Since { get; set; }
+
+    /// <summary>When something last came from the other site.</summary>
+    public DateTimeOffset? SeenAt { get; set; }
+
+    /// <summary>The error code of why it is not connected.</summary>
+    public string? Reason { get; set; }
+
+    public string? PeerVersion { get; set; }
+
+    public int? Protocol { get; set; }
+
+    /// <summary>The clock of the other site minus the one of this.</summary>
+    public long? ClockDifferenceMs { get; set; }
+
+    /// <summary>On the central: the child and the sites whose data reaches it, a JSON array; kept while the link is down.</summary>
+    public string Sites { get; set; } = "[]";
 }

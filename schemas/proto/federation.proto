@@ -1,0 +1,109 @@
+// Link between two independent sites (spec FED §5). The site that dials is the gRPC client, whichever its role is.
+// Field numbers are frozen: FED-U-079 compares them with schemas/proto/descriptors/federation.pb.
+// What the sites tell each other (items, requests) is a kind and a JSON document: a site of another release answers or skips
+// a kind it does not know, and reads a document with fields it does not know or misses.
+syntax = "proto3";
+
+package watchpoint.federation.v1;
+
+option csharp_namespace = "Watchpoint.Federation.Protocol";
+
+service SiteLink {
+  // One per link. Both sides say Hello first, the dialling one begins.
+  rpc Session(stream Envelope) returns (stream Envelope);
+}
+
+message Envelope {
+  oneof body {
+    Hello hello = 1;
+    // The last message: why the sender ends the session.
+    Refused refused = 2;
+    Heartbeat heartbeat = 3;
+    // Child: its sites have changed since its Hello.
+    Sites sites = 4;
+    // Child to central.
+    Batch batch = 5;
+    // Central to child: everything up to here is stored.
+    Position stored = 6;
+    // Central to child.
+    Request request = 7;
+    // Child to central.
+    Response response = 8;
+  }
+}
+
+message Hello {
+  // The newest and the oldest protocol version the sender speaks.
+  uint32 protocol = 1;
+  uint32 oldest_protocol = 2;
+  // What the sender can do beyond the protocol version.
+  repeated string features = 3;
+  string link_id = 4;
+  string site_id = 5;
+  string site_name = 6;
+  string product_version = 7;
+  // "child" or "central".
+  string role = 8;
+  // The clock of the sender, Unix milliseconds.
+  int64 now = 9;
+  // Child: itself and every site whose data reaches it.
+  repeated string sites = 10;
+  // Central: where it wants the child to go on, for each log of the child.
+  repeated Position positions = 11;
+}
+
+message Refused {
+  // An error code (spec FED §11).
+  string code = 1;
+}
+
+message Heartbeat {
+  int64 now = 1;
+}
+
+message Sites {
+  repeated string sites = 1;
+}
+
+// A place in a log of the child. A log that was made anew has another incarnation, and its positions begin again.
+message Position {
+  string log = 1;
+  string incarnation = 2;
+  uint64 position = 3;
+}
+
+message Batch {
+  // The place after these items; it also moves on when the filters let nothing through.
+  Position upto = 1;
+  repeated Item items = 2;
+}
+
+message Item {
+  string kind = 1;
+  // The id of the record at the site it comes from: an item that comes twice counts once.
+  string id = 2;
+  // When it happened, by the clock of the site it comes from, Unix milliseconds.
+  int64 at = 3;
+  // The sites it came through, the one it comes from first.
+  repeated string site_path = 4;
+  bytes document = 5;
+}
+
+message Request {
+  string id = 1;
+  string kind = 2;
+  // Who asks, on the central site.
+  string user_id = 3;
+  string user_name = 4;
+  string site_id = 5;
+  string site_name = 6;
+  uint32 timeout_ms = 7;
+  bytes document = 8;
+}
+
+message Response {
+  string id = 1;
+  // An error code, or empty.
+  string error = 2;
+  bytes document = 3;
+}

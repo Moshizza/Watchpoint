@@ -237,7 +237,7 @@ public sealed class PairingTests : IAsyncDisposable
         (await TryAcceptAsync(_central, otherWay.Text)).ShouldFailWith(FedErrors.LinkExistsCode);
 
         // A node that has not read the new link yet is stopped by the database.
-        var (links, listener, service) = _central.Node();
+        var (links, listener, service, _, _, _, _) = _central.Node();
         using (links)
         {
             await using (listener)

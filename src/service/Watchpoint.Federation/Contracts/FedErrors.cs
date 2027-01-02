@@ -21,6 +21,42 @@ public static class FedErrors
     /// <summary>The code of <see cref="RateLimited"/>.</summary>
     public const string RateLimitedCode = "fed.pairing.rate_limited";
 
+    /// <summary>The link is switched off at the site that says so.</summary>
+    public const string LinkSuspendedCode = "fed.link.suspended";
+
+    /// <summary>The link was ended at the site that says so.</summary>
+    public const string LinkRevokedCode = "fed.link.revoked";
+
+    /// <summary>The administrator of the child has not confirmed the central site yet.</summary>
+    public const string LinkUnconfirmedCode = "fed.link.unconfirmed";
+
+    /// <summary>No address of the other site answers, or it does not know this one.</summary>
+    public const string LinkUnreachableCode = "fed.link.unreachable";
+
+    /// <summary>The other site, or the network on the way, went away.</summary>
+    public const string LinkLostCode = "fed.link.lost";
+
+    /// <summary>The other site sent nothing any more.</summary>
+    public const string LinkSilentCode = "fed.link.silent";
+
+    /// <summary>A newer connection of the same link took its place.</summary>
+    public const string LinkReplacedCode = "fed.link.replaced";
+
+    /// <summary>The node that had the connection is stopping.</summary>
+    public const string LinkStoppingCode = "fed.link.stopping";
+
+    /// <summary>The other site is not the one this link was made with: another site id or role.</summary>
+    public const string PeerMismatchCode = "fed.link.peer_mismatch";
+
+    /// <summary>What came does not follow the protocol.</summary>
+    public const string ProtocolInvalidCode = "fed.protocol.invalid";
+
+    /// <summary>The two sites have no protocol version in common.</summary>
+    public const string ProtocolUnsupportedCode = "fed.protocol.unsupported";
+
+    /// <summary>The child does not know this kind of request.</summary>
+    public const string RequestUnsupportedCode = "fed.request.unsupported";
+
     /// <summary>There is no such link.</summary>
     /// <param name="id">The link.</param>
     /// <returns>The error.</returns>

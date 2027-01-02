@@ -1,3 +1,4 @@
+using System.Reflection;
 using Watchpoint.Federation;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Hosting;
@@ -21,7 +22,7 @@ public sealed class FederationModule : IWatchpointModule
         {
             var site = sp.GetRequiredService<IRegistryReader>().Site;
             return (site.Id, site.Name.Default);
-        });
+        }, context.Node.Node.Name, Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0");
         services.AddSingleton<IFederationLicence>(sp => new Licence(sp.GetService<ILicenceGate>()));
         services.AddStartupTask<LoadTask>();
         services.AddStartupTask<ListenTask>();
@@ -65,12 +66,12 @@ public sealed class FederationModule : IWatchpointModule
         public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Federation.FederationModule.LoadAsync(services, ct);
     }
 
-    /// <summary>Phase <c>Runtime</c>: opens the port for other sites when a link needs it.</summary>
+    /// <summary>Phase <c>Runtime</c>: opens the port for other sites when a link needs it, and dials the links of this site.</summary>
     private sealed class ListenTask(IServiceProvider services) : IStartupTask
     {
         public StartupPhase Phase => StartupPhase.Runtime;
 
-        public string Name => "Federation: listen for other sites";
+        public string Name => "Federation: connect to other sites";
 
         public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Federation.FederationModule.StartAsync(services, ct);
     }
@@ -79,7 +80,7 @@ public sealed class FederationModule : IWatchpointModule
     {
         public StartupPhase Phase => StartupPhase.Runtime;
 
-        public string Name => "Federation: close the port for other sites";
+        public string Name => "Federation: end the connections to other sites";
 
         public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Federation.FederationModule.StopAsync(services, ct);
     }

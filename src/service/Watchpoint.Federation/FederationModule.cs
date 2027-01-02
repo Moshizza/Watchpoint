@@ -5,9 +5,11 @@ using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Pairing;
+using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Federation.Internal.Storage;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Storage.Contracts;
 
@@ -20,8 +22,11 @@ public static class FederationModule
     /// <param name="services">The service collection.</param>
     /// <param name="options">The settings.</param>
     /// <param name="site">Reads the id and the name of this site.</param>
+    /// <param name="node">The name of this node.</param>
+    /// <param name="version">The product version of this node.</param>
     /// <returns>The same collection.</returns>
-    public static IServiceCollection AddWatchpointFederation(this IServiceCollection services, FederationOptions options, Func<IServiceProvider, (SiteId Id, string Name)> site)
+    public static IServiceCollection AddWatchpointFederation(
+        this IServiceCollection services, FederationOptions options, Func<IServiceProvider, (SiteId Id, string Name)> site, string node, string version)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
@@ -29,12 +34,17 @@ public static class FederationModule
         services.AddModuleStorage<FederationDbContext>(FederationDbContext.ModuleName, providers => providers.Add<FederationPostgresDbContext>("postgres"));
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(options);
-        services.AddSingleton(sp => new LocalSite(() => site(sp)));
+        services.AddSingleton(sp => new LocalSite(() => site(sp), node, version));
         services.AddSingleton<LinkStore>();
         services.AddSingleton<IFederationLinks>(sp => sp.GetRequiredService<LinkStore>());
+        services.AddSingleton<LinkStates>();
+        services.AddSingleton<IFederationConnections>(sp => sp.GetRequiredService<LinkStates>());
+        services.AddSingleton<LinkSessions>();
+        services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
+        services.AddSingleton<LinkDialer>();
         services.AddSingleton<IPairingClient, PairingClient>();
         services.AddSingleton<LinkService>();
-        services.AddSingleton(sp => new FederationListener(sp.GetRequiredService<LinkStore>(), options, sp.GetRequiredService<ISiteCertificateService>(),
+        services.AddSingleton(sp => new FederationListener(sp.GetRequiredService<LinkStore>(), sp.GetRequiredService<LinkSessions>(), sp.GetRequiredService<LinkStates>(), options, sp.GetRequiredService<ISiteCertificateService>(),
             sp.GetRequiredService<LinkService>, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILoggerFactory>()));
         services.AddSingleton<IFederationListener>(sp => sp.GetRequiredService<FederationListener>());
         services.AddSingleton(sp => new FederationStepUp(new SingleUseStepUp(sp.GetRequiredService<IAuthenticationService>(), sp.GetRequiredService<TimeProvider>())));
@@ -48,17 +58,25 @@ public static class FederationModule
     /// <returns>A task.</returns>
     public static Task LoadAsync(IServiceProvider services, CancellationToken ct) => services.GetRequiredService<LinkStore>().ReloadAsync(ct);
 
-    /// <summary>Opens the port for other sites when a link needs it; the host calls it once the node works.</summary>
+    /// <summary>Opens the port for other sites when a link needs it, and dials; the host calls it once the node works.</summary>
     /// <param name="services">The node service provider.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task.</returns>
-    public static Task StartAsync(IServiceProvider services, CancellationToken ct) => services.GetRequiredService<FederationListener>().StartAsync(ct);
+    public static async Task StartAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await services.GetRequiredService<FederationListener>().StartAsync(ct).ConfigureAwait(false);
+        services.GetRequiredService<LinkDialer>().Start();
+    }
 
-    /// <summary>Closes it; the host calls it when the node stops.</summary>
+    /// <summary>Ends the sessions and closes the port; the host calls it when the node stops.</summary>
     /// <param name="services">The node service provider.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task.</returns>
-    public static Task StopAsync(IServiceProvider services, CancellationToken ct) => services.GetRequiredService<FederationListener>().StopAsync(ct);
+    public static async Task StopAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await services.GetRequiredService<LinkDialer>().StopAsync().ConfigureAwait(false);
+        await services.GetRequiredService<FederationListener>().StopAsync(ct).ConfigureAwait(false);
+    }
 }
 
 /// <summary>The step-up proofs of the federation: each counts once.</summary>

@@ -1432,7 +1432,23 @@
     "link": {
       "not_found": "Cette liaison avec un autre site n’existe pas.",
       "status": "Ce n’est pas possible tant que la liaison est dans l’état {status}.",
-      "exists": "Il existe déjà une liaison avec {site}."
+      "exists": "Il existe déjà une liaison avec {site}.",
+      "suspended": "La liaison est suspendue sur l’autre site.",
+      "revoked": "Il a été mis fin à la liaison.",
+      "unconfirmed": "Le site enfant n’a pas encore confirmé la liaison.",
+      "unreachable": "Aucune adresse de l’autre site ne répond.",
+      "lost": "La connexion avec l’autre site a été perdue.",
+      "silent": "L’autre site n’envoie plus rien.",
+      "replaced": "Une connexion plus récente de cette liaison a pris sa place.",
+      "stopping": "Le nœud qui avait la connexion s’arrête.",
+      "peer_mismatch": "L’autre site n’est pas celui avec lequel cette liaison a été créée."
+    },
+    "protocol": {
+      "invalid": "L’autre site a envoyé quelque chose que ce site ne comprend pas.",
+      "unsupported": "Les versions des deux sites sont trop éloignées. Mettez à niveau la plus ancienne."
+    },
+    "request": {
+      "unsupported": "L’autre site ne sait pas faire cela. Sa version est peut-être plus ancienne."
     },
     "invitation": {
       "invalid": "Cette invitation n’est pas valable. Elle a peut-être déjà été utilisée ou retirée : demandez-en une nouvelle à l’autre site.",

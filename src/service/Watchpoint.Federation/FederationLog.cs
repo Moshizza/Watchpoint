@@ -5,6 +5,24 @@ namespace Watchpoint.Federation;
 
 internal static partial class FederationLog
 {
+    [LoggerMessage(EventId = 3600, Level = LogLevel.Information, Message = "Federation link {LinkId} to {Peer} connected (session {Session}, version {Version}, protocol {Protocol})")]
+    public static partial void Connected(ILogger logger, Guid linkId, string peer, long session, string version, int protocol);
+
+    [LoggerMessage(EventId = 3601, Level = LogLevel.Warning, Message = "Federation link {LinkId} disconnected: {Reason}")]
+    public static partial void Disconnected(ILogger logger, Guid linkId, string reason);
+
+    [LoggerMessage(EventId = 3604, Level = LogLevel.Warning, Message = "The clock of {Peer} on federation link {LinkId} differs by {Seconds} s from the one of this node")]
+    public static partial void ClockDiffers(ILogger logger, string peer, Guid linkId, int seconds);
+
+    [LoggerMessage(EventId = 3605, Level = LogLevel.Debug, Message = "Federation link {LinkId}: {Address} does not answer")]
+    public static partial void NoAnswer(ILogger logger, Exception exception, Guid linkId, string address);
+
+    [LoggerMessage(EventId = 3606, Level = LogLevel.Warning, Message = "The state of federation link {LinkId} could not be stored; the link goes on")]
+    public static partial void StateNotStored(ILogger logger, Exception exception, Guid linkId);
+
+    [LoggerMessage(EventId = 3607, Level = LogLevel.Error, Message = "Dialling federation link {LinkId} failed; tried again")]
+    public static partial void DiallingFailed(ILogger logger, Exception exception, Guid linkId);
+
     [LoggerMessage(EventId = 3630, Level = LogLevel.Information, Message = "Invitation for federation link {LinkId} created, valid until {ExpiresAt}")]
     public static partial void Invited(ILogger logger, Guid linkId, DateTimeOffset expiresAt);
 

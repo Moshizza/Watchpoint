@@ -419,6 +419,25 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_125_Links_to_other_sites()
+    {
+        var (up, late, down, clock) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        var items = await RunAsync(new FederationCollector(new FakeFederation(
+            new FederationLinkSample(up, "Plant 1", true, T0.AddDays(-3), null, TimeSpan.FromSeconds(-29)),
+            new FederationLinkSample(late, "Plant 2", false, T0.AddMinutes(-4), "fed.link.lost", null),
+            new FederationLinkSample(down, "Plant 3", false, T0.AddMinutes(-6), "fed.link.unreachable", null),
+            new FederationLinkSample(clock, "Plant 4", true, T0.AddDays(-3), null, TimeSpan.FromSeconds(-31)))));
+
+        (items[$"federation.{up:N}"].Status, items[$"federation.{up:N}"].Message).ShouldBe((HealthStatus.Ok, null));
+        items[$"federation.{late:N}"].Status.ShouldBe(HealthStatus.Ok, "it is dialled again");
+        items[$"federation.{down:N}"].Status.ShouldBe(HealthStatus.Warning);
+        items[$"federation.{down:N}"].Message!.Args!["reason"].ShouldBe("unreachable");
+        items[$"federation.{clock:N}"].Status.ShouldBe(HealthStatus.Warning);
+        items[$"federation.{clock:N}"].Message!.Key.ShouldBe("health.messages.federationLinkClock");
+        (await new FederationCollector(null).CollectAsync(T0, Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task HLT_U_008_Scripts()
     {
         (await RunAsync(new ScriptsCollector(new FakeScripts(new ScriptHostSample(true, 0, 0)))))["scripts.host"].Status.ShouldBe(HealthStatus.Ok);
@@ -817,6 +836,11 @@ public sealed class CollectorTests
     private sealed class FakeVideo(IReadOnlyList<GatewaySample> gateways) : IVideoHealthSource
     {
         public ValueTask<IReadOnlyList<GatewaySample>> GatewaysAsync(CancellationToken ct) => ValueTask.FromResult(gateways);
+    }
+
+    private sealed class FakeFederation(params FederationLinkSample[] links) : IFederationHealthSource
+    {
+        public ValueTask<IReadOnlyList<FederationLinkSample>> LinksAsync(CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<FederationLinkSample>>(links);
     }
 
     private sealed class FakeScripts(ScriptHostSample sample) : IScriptHostHealthSource

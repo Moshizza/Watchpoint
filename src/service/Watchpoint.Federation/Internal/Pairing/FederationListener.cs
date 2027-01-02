@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal.Links;
+using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Secrets.Contracts;
 
 namespace Watchpoint.Federation.Internal.Pairing;
@@ -27,10 +28,11 @@ internal interface IFederationListener
 /// needs none. It is open only while this site has an open invitation or a link that the other site dials.
 /// </summary>
 internal sealed class FederationListener(
-    LinkStore links, FederationOptions options, ISiteCertificateService certificates, Func<LinkService> service, TimeProvider time, ILoggerFactory loggers)
+    LinkStore links, LinkSessions sessions, LinkStates states, FederationOptions options, ISiteCertificateService certificates, Func<LinkService> service, TimeProvider time, ILoggerFactory loggers)
     : IFederationListener, IAsyncDisposable
 {
     private const int MaxRequestBytes = 32_768;
+    private const int MaxMessageBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan _validity = TimeSpan.FromDays(90);
 
     private readonly ILogger _logger = loggers.CreateLogger<FederationListener>();
@@ -117,10 +119,18 @@ internal sealed class FederationListener(
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton(loggers);
+        builder.Services.AddSingleton(links);
+        builder.Services.AddSingleton(sessions);
+        builder.Services.AddSingleton(states);
+        builder.Services.AddSingleton(time);
+        builder.Services.AddGrpc(grpc => (grpc.MaxReceiveMessageSize, grpc.MaxSendMessageSize) = (MaxMessageBytes, MaxMessageBytes));
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.AddServerHeader = false;
+            // Of the request to pair; a session has the limit of its messages.
             kestrel.Limits.MaxRequestBodySize = MaxRequestBytes;
+            kestrel.Limits.Http2.KeepAlivePingDelay = TimeSpan.FromSeconds(20);
+            kestrel.Limits.Http2.KeepAlivePingTimeout = TimeSpan.FromSeconds(20);
             foreach (var url in options.Urls)
             {
                 var uri = new Uri(url);
@@ -144,6 +154,7 @@ internal sealed class FederationListener(
             }
         });
         var app = builder.Build();
+        app.MapGrpcService<SiteLinkService>();
         app.MapPost(PairingClient.Path, async (HttpContext http, PairRequest? request) =>
         {
             var answer = await service().PairAsync(request, http.Connection.RemoteIpAddress, http.RequestAborted).ConfigureAwait(false);
@@ -181,6 +192,7 @@ internal sealed class FederationListener(
 
         _app = null;
         Addresses = [];
+        sessions.EndListened();
         await app.DisposeAsync().ConfigureAwait(false);
         FederationLog.Closed(_logger);
     }

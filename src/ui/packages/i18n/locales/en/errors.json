@@ -1432,7 +1432,23 @@
     "link": {
       "not_found": "There is no such link to another site.",
       "status": "This is not possible while the link is {status}.",
-      "exists": "There is already a link with {site}."
+      "exists": "There is already a link with {site}.",
+      "suspended": "The link is switched off at the other site.",
+      "revoked": "The link has been ended.",
+      "unconfirmed": "The child site has not confirmed the link yet.",
+      "unreachable": "No address of the other site answers.",
+      "lost": "The connection to the other site was lost.",
+      "silent": "The other site sent nothing any more.",
+      "replaced": "A newer connection of this link took its place.",
+      "stopping": "The node that had the connection is stopping.",
+      "peer_mismatch": "The other site is not the one this link was made with."
+    },
+    "protocol": {
+      "invalid": "The other site sent something this site does not understand.",
+      "unsupported": "The versions of the two sites are too far apart. Upgrade the older one."
+    },
+    "request": {
+      "unsupported": "The other site cannot do this. Its version may be older."
     },
     "invitation": {
       "invalid": "This invitation is not valid. It may have been used already or taken back: ask the other site for a new one.",

@@ -76,6 +76,26 @@ public interface IFederationLinks
     event Action? Changed;
 }
 
+/// <summary>How the connection of a link stands.</summary>
+/// <param name="Link">The link.</param>
+/// <param name="Connected">Whether the two sites are connected.</param>
+/// <param name="Since">Since when.</param>
+/// <param name="Reason">The error code of why they are not (spec FED §11), or <see langword="null"/>.</param>
+/// <param name="Node">The node that has the connection, or tried last.</param>
+/// <param name="PeerVersion">The product version of the other site, as last seen.</param>
+/// <param name="ClockDifference">How far the clock of the other site is ahead of this one, as last measured.</param>
+public sealed record FederationConnection(
+    FederationLinkId Link, bool Connected, DateTimeOffset Since, string? Reason, string Node, string? PeerVersion, TimeSpan? ClockDifference);
+
+/// <summary>The connections of the links, whichever node has them.</summary>
+public interface IFederationConnections
+{
+    /// <summary>Reads them from the database. A link that was never tried has none.</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The connections.</returns>
+    Task<IReadOnlyList<FederationConnection>> ReadAsync(CancellationToken ct);
+}
+
 /// <summary>The licence gate of the federation (LIC, option <c>opt.federation.central</c>); the host implements it.</summary>
 public interface IFederationLicence
 {

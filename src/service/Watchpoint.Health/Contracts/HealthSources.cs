@@ -361,6 +361,24 @@ public interface IVideoHealthSource
     ValueTask<IReadOnlyList<GatewaySample>> GatewaysAsync(CancellationToken ct);
 }
 
+/// <summary>A link to another site that should be connected.</summary>
+/// <param name="Id">The link.</param>
+/// <param name="Name">Its name.</param>
+/// <param name="Connected">Whether the two sites are connected.</param>
+/// <param name="Since">Since when.</param>
+/// <param name="Reason">The error code of why they are not, or null.</param>
+/// <param name="ClockDifference">How far the clock of the other site is ahead, or null.</param>
+public sealed record FederationLinkSample(Guid Id, string Name, bool Connected, DateTimeOffset Since, string? Reason, TimeSpan? ClockDifference);
+
+/// <summary>Lists the links to other sites (FED).</summary>
+public interface IFederationHealthSource
+{
+    /// <summary>Reads them.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The links that should be connected; the same on every node.</returns>
+    ValueTask<IReadOnlyList<FederationLinkSample>> LinksAsync(CancellationToken ct);
+}
+
 /// <summary>The script host health.</summary>
 /// <param name="Up">Whether the script host process runs.</param>
 /// <param name="Suspended">Scripts suspended by their limits.</param>
