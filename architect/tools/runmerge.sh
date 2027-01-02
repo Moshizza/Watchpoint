@@ -9,7 +9,7 @@ while [ $SECONDS -lt $end ]; do
     completed*)
       bad=$(gh api "$R/jobs?per_page=100" -q '.jobs[]|select(.conclusion=="failure" or .conclusion=="cancelled")|select(.name!="ci-ok")|"\(.id) \(.name): \(.conclusion) "+([.steps[]|select(.conclusion=="failure" or .conclusion=="cancelled")|.name]|join(","))')
       echo "$(date -u +%H:%M) $s"; echo "$bad"
-      if [ -n "$bad" ] && [ $n -lt 2 ] && ! grep -qvE ': failure (Download output|Upload )[^,]*(,(Download output|Upload )[^,]*)*$' <<<"$bad"; then
+      if [ -n "$bad" ] && [ $n -lt 2 ] && ! grep -qvE ': failure (Download output|Upload )[^,]*(,(Download output|Upload )[^,]*)*$' <<<"${bad//, second try/}"; then
         n=$((n+1)); gh api -X POST $R/rerun-failed-jobs >/dev/null && echo "repeated ($n)"; sleep 60; continue; fi
       exit 1;;
   esac; sleep 45
