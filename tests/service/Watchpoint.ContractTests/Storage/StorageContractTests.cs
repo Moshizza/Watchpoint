@@ -112,8 +112,8 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
 
     /// <summary>
     /// Every <see cref="IVersioned"/> entity of every module: two contexts load the same row, the first update wins and the
-    /// second raises <c>storage.concurrency.conflict</c>. The rows come from the dev seed, plus a connection for IRT and a
-    /// calendar and a holiday set for SCH.
+    /// second raises <c>storage.concurrency.conflict</c>. The rows come from the dev seed, plus a connection for IRT, a
+    /// calendar and a holiday set for SCH and a link for FED.
     /// </summary>
     [Fact]
     public async Task X_ALL_STO_C_002_Every_versioned_entity_raises_a_concurrency_conflict_on_stale_update()
@@ -121,6 +121,8 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
         await using var node = await ContractNode.StartAsync(postgres, nameof(X_ALL_STO_C_002_Every_versioned_entity_raises_a_concurrency_conflict_on_stale_update), Ct);
         await CreateConnectionAsync(node, "contract-token-c002");
         await CreateCalendarAsync(node);
+        (await node.Services.GetRequiredService<Federation.Internal.Links.LinkStore>().AddAsync(
+            new Federation.Internal.Storage.LinkRecord { Id = Guid.CreateVersion7(), Name = "contract", CreatedAt = DateTimeOffset.UtcNow }, Ct)).IsSuccess.ShouldBeTrue();
 
         var tested = new List<string>();
         var empty = new List<string>();
