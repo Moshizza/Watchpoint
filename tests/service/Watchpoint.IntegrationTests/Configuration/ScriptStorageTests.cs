@@ -18,7 +18,7 @@ public sealed class ScriptStorageTests(PostgresContainerFixture postgres) : Modu
     public async Task SCR_I_008_A_script_keeps_its_values_within_its_limit_also_when_it_writes_many_at_once_and_for_a_while_after_it_was_deleted()
     {
         await using var node = await StartAsync("scr008", new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(),
-            new RightsModule(), new AlarmsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
+            new RightsModule(), new AlarmsModule(), new AutomationsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
         var storage = node.Services.GetRequiredService<IScriptStorage>();
         var script = Guid.CreateVersion7();
         var other = Guid.CreateVersion7();

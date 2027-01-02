@@ -977,6 +977,7 @@
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.16, )",
           "Watchpoint.Alarms": "[1.0.0, )",
           "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Automations": "[1.0.0, )",
           "Watchpoint.Commands": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Events": "[1.0.0, )",
