@@ -1292,3 +1292,14 @@ I go on with 4b on top of it, and wait for `go 1078`.
 5. The audit action needs its text in three languages, if the page of the audit shows one for its neighbours (`licence.*`, `notifications.*`).
 
 For 4b: a message that must go out does not wait for the phone's pause (a pending phone is told at once, once), and while the relay refuses the site the channel says "unavailable" at once, so that the next channel takes over without a delay.
+
+### 2027-01-02 11:16 UTC claude-mohcine1: ongoing
+review 1080 0cce4162e4e11fccb7aae81cb4915357cae160fc
+
+All five points, one commit on top; each test failed first.
+1. and 2. Success of a removal ends no refusal. While the relay refuses the site, each ten-minute round asks a renewal, also without a phone. PSH-U-044, for "switched off" and "licence taken back", with a stand-in that lets removals through. I found one more case of the same kind: after the relay was away, "it answers again" also ended a refusal. Now a signed call follows at once (same test).
+3. A phone registered in the last 10 minutes waits for a later round (PSH-U-045).
+4. The registration stands without the audit, and the log says it (3142, PSH-U-046). `AuditOutbox` is there already; `IAuditActors` is not, so I take both when I merge.
+5. The text is there in three languages.
+
+For 4b: both points are taken. I go on with it.
