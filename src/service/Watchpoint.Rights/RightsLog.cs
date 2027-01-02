@@ -36,4 +36,10 @@ internal static partial class RightsLog
 
     [LoggerMessage(EventId = 2812, Level = LogLevel.Warning, Message = "Rights copy {OperationId}: fields of {Target} not written ({Code})")]
     public static partial void CopyFieldsFailed(ILogger logger, Guid operationId, Guid target, string code);
+
+    [LoggerMessage(EventId = 2821, Level = LogLevel.Warning, Message = "The audit did not take a record about rights or a group; it is tried again")]
+    public static partial void AuditWaits(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2822, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
+    public static partial void AuditLost(ILogger logger, string action, long lost);
 }

@@ -64,7 +64,9 @@ public static class RightsModule
         services.TryAddSingleton(sp => new EscalationGuard(sp.GetRequiredService<IGrantStore>(), sp.GetRequiredService<IRightsUserLookup>(),
             sp.GetRequiredService<IPermissionCatalogue>(), sp.GetRequiredService<RightsEvaluator>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EscalationGuard>>()));
-        services.TryAddSingleton(sp => new RightsAudit(sp.GetService<IAuditSink>(), sp.GetService<IAuditActors>()));
+        services.TryAddSingleton(sp => new RightsAudit(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RightsAudit>>(),
+            sp.GetService<IAuditSink>(), sp.GetService<IAuditActors>()));
+        services.AddSingleton<IAuditQueueStatistics>(sp => sp.GetRequiredService<RightsAudit>());
         services.TryAddSingleton<IRightsDelegation, RightsDelegation>();
         services.TryAddSingleton<BeyondGiver>();
         services.TryAddSingleton(sp => new RightsCopyService(sp.GetRequiredService<IGrantStore>(), sp.GetRequiredService<ICopyDirectory>(),

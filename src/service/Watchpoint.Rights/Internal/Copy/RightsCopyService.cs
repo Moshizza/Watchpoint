@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
@@ -61,7 +62,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
         _versions = versions;
         _documents = types is null ? null : new CopyDocuments(types);
         _audit = audit;
-        _changes = changes ?? new RightsAudit(audit);
+        _changes = changes ?? new RightsAudit(time, NullLogger<RightsAudit>.Instance);
         _time = time;
         _logger = logger;
     }
