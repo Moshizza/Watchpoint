@@ -442,6 +442,38 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task PIP_U_183_What_may_not_wait_is_done_too_when_another_stream_refuses_its_record_for_good()
+    {
+        _handlerB.AtOnce = true;
+        _handlerB.Written = Task.FromResult(false);
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+
+        (await DoneAsync(AskAsync("no device"))).ShouldBe(("ran no device", false), "the same answer as for a record of the partition");
+        (_handlerB.Runs, _handlerB.TakenBack).ShouldBe((1, 1), "the handler is told, and says it in the log");
+    }
+
+    [Fact]
+    public async Task PIP_U_184_What_another_stream_did_not_get_because_the_partition_went_is_done_once_by_the_next_owner()
+    {
+        var written = new TaskCompletionSource<bool>();
+        (_handlerA.AtOnce, _handlerB.AtOnce, _handlerB.Written) = (true, true, written.Task);
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+        var asked = AskAsync("no device");
+        await Eventually.UntilAsync(() => _handlerB.Runs == 1, ct: Ct);
+
+        _ownsB.Lose(_p);
+        written.SetResult(false);
+        (await Should.ThrowAsync<PipelineException>(DoneAsync(asked))).Error.Code.Value.ShouldBe(PipelineErrors.OperationNotConfirmedCode);
+        _handlerB.TakenBack.ShouldBe(0, "it is not refused");
+
+        await GainAsync(_a, _ownsA, 8);
+        (await DoneAsync(AskAsync("no device"))).ShouldBe(("ran no device", true));
+        (_handlerA.Runs, _handlerB.Runs).ShouldBe((1, 1));
+    }
+
+    [Fact]
     public async Task PIP_U_176_What_may_not_wait_for_the_log_is_late_but_never_lost_behind_a_record_that_waits_for_it()
     {
         await using var single = new IngestHarness();

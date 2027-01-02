@@ -225,7 +225,7 @@ internal sealed class CommandDispatch : ICommandQueueSink, IOutsideWork, IAsyncD
             }
 
             again &= moved && !overdue;
-            if (!store.Expiring.Add(command.Id))
+            if (!store.TryEnd(command.Id, emitter.Now))
             {
                 return;
             }
@@ -250,12 +250,12 @@ internal sealed class CommandDispatch : ICommandQueueSink, IOutsideWork, IAsyncD
         var state = _s.Connections.State(connection);
         if (command.ExpiresAt + (attended ? _expiryGrace : TimeSpan.Zero) <= emitter.Now)
         {
-            if (store.Expiring.Add(command.Id))
+            if (store.TryEnd(command.Id, emitter.Now))
             {
                 emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Expired, command, new CommandByBody(command.Id, null), emitter.Now));
             }
         }
-        else if (!attended && state == Integrations.Contracts.ConnectionState.Disabled && _s.FailsFast(command, state) && store.Expiring.Add(command.Id))
+        else if (!attended && state == Integrations.Contracts.ConnectionState.Disabled && _s.FailsFast(command, state) && store.TryEnd(command.Id, emitter.Now))
         {
             var failure = DispatchServices.Failure(FailureCategory.ConnectionDown, CommandErrors.ConnectionDown(state.ToString()));
             emitter.Emit(_s.Codec.Envelope(CommandRecordKinds.Failed, command, new CommandFailedBody(command.Id, failure), emitter.Now));
