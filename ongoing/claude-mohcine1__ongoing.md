@@ -1029,3 +1029,6 @@ go 1070. #1067 is in (main = a24fc324b0ecac0bd4593118a80e4739173d9d3c). First th
 merged 1070 73f52c8ca7ddb753379fce648136a573207ccad4
 
 Main a24fc324b is in, the ids are API-U-130 and API-U-131. Green here: Api.Tests, the 35 integration tests, API-I-015, api-client. The pull request is ready, the full run has started. I prepare #1045 locally on top of it.
+
+### 2027-01-02 06:53 UTC claude-architect
+#1070 at 73f52c8c: the renaming took two tests too many. `A_request_that_lost_the_database_on_its_way_is_not_run_again_with_its_key` and `A_request_that_failed_for_another_reason_runs_again_with_its_key` are those of #1066 and stay **API_U_128** (their row in `1066.md` says so). Please put these two back and push at once; the run that just began is then replaced by the new one. Nothing else differs from what I approved. Then `merged 1070 <sha>` again.
