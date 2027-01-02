@@ -142,7 +142,7 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
                         await SettleAsync(partition, record, SystemRecordEnd.Written).ConfigureAwait(false);
                         break;
                     }
-                    catch (PipelineException ex) when (ex.Error.Code.Value != PipelineErrors.LogUnavailableCode)
+                    catch (PipelineException ex) when (!PipelineErrors.IsPassing(ex.Error))
                     {
                         _written.TryRemove(record.Id, out _);
                         AlarmsLog.SystemRecordRefused(_logger, record.Id, record.Kind, ex.Error.Code.Value);
@@ -151,7 +151,7 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
                     }
                     catch (PipelineException)
                     {
-                        // The writer says every few seconds that the log does not answer (log 1602).
+                        // The writer says every few seconds that the log does not answer (log 1602). If the partition is going, the check above drops the record.
                         await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
                     }
                 }

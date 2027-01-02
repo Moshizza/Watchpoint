@@ -1066,6 +1066,82 @@ public sealed class SystemAlarmTests : AlarmRig
         await node.StopAsync();
     }
 
+    public static TheoryData<string> Passing => [PipelineErrors.LogUnavailableCode, PipelineErrors.FencedOutCode, PipelineErrors.PartitionNotOwnedCode];
+
+    [Theory]
+    [MemberData(nameof(Passing))]
+    public async Task ALM_U_332_A_record_of_a_system_alarm_waits_for_what_passes_and_is_dropped_when_the_partition_goes(string code)
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var owns = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        owns.Gain(partition, 1);
+        var logger = new EventIds();
+        using var node = new SystemNode(this, stream, owns, logger: logger);
+        await node.StartAsync();
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => stream.Count == 2, ct: Ct);
+        var raised = node.Current!;
+        Task<bool> Act(AlarmActionVerb verb) => node.Act(partition, new AlarmAction(verb, [raised.Id], _op) { Text = "seen" });
+
+        // It waits, and is written when that is over.
+        stream.RefusesWith = Error.Create(ErrorKind.Unavailable, code);
+        stream.Refuses = true;
+        var waits = Act(AlarmActionVerb.Comment);
+        await Eventually.UntilAsync(() => stream.Refused > 0, ct: Ct);
+        waits.IsCompleted.ShouldBeFalse();
+        stream.Refuses = false;
+        (await waits.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
+        logger.Ids.ShouldBeEmpty();
+
+        // The partition goes meanwhile: the next owner has done it itself.
+        stream.Refuses = true;
+        var refused = stream.Refused;
+        var dropped = Act(AlarmActionVerb.Acknowledge);
+        await Eventually.UntilAsync(() => stream.Refused > refused, ct: Ct);
+        owns.Lose(partition);
+        (await dropped.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeFalse();
+        logger.Ids.ShouldNotContain(2661);
+        stream.Count.ShouldBe(3);
+        await node.StopAsync();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALM_U_333_An_alarm_without_a_device_that_the_log_refuses_for_good_is_answered_like_one_on_a_device(bool byScript)
+    {
+        var script = new ScriptCause(ScriptId.New(), null, 1);
+        var automation = AutomationId.New();
+        var alarm = byScript
+            ? new AutomationAlarm(AlarmId.New(), null, null, "No visitors left", 300, null, UserId.New()) { Script = script, ScriptRule = "script.doors" }
+            : new AutomationAlarm(AlarmId.New(), automation, AutomationRunId.New(), "No visitors left", 300, null, UserId.New());
+        var partition = AutomationAlarmHandler.PartitionOf(alarm);
+        var stream = new SystemStream { RefusesForGood = kind => kind == "alarm.raised" };
+        var owns = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        owns.Gain(partition, 1);
+        var logger = new EventIds();
+        using var logs = new Watchpoint.Testing.Logging.LogCollector();
+        using var factory = Microsoft.Extensions.Logging.LoggerFactory.Create(b => b.Services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(logs));
+        using var node = new SystemNode(this, stream, owns, logger: logger) { Raising = new Microsoft.Extensions.Logging.Logger<AutomationAlarmHandler>(factory) };
+        await node.StartAsync();
+
+        // The owner of the partition answers "done" and calls Refused (PIP-U-183): the alarm stays, and the log names who raised it.
+        var answer = node.Ask(alarm);
+        (await answer.Written!.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeFalse();
+        answer.Refused!();
+        logger.Ids.ShouldBe([2661]);
+        logs.WithEventId(2660).ShouldHaveSingleItem().RenderedMessage.ShouldContain(byScript ? $"script {script.Id.Value}" : $"automation {automation.Value}");
+        await Eventually.UntilAsync(() => node.Current?.Id == alarm.Id, ct: Ct);
+
+        // Asked again it is the same alarm, and not a second one.
+        node.Ask(alarm).Body.ToArray().ShouldBe(answer.Body.ToArray());
+        node.Current!.Count.ShouldBe(1);
+        stream.Count.ShouldBe(0);
+        await node.StopAsync();
+    }
+
     [Fact]
     public async Task ALM_U_293_What_a_script_does_to_an_alarm_without_a_device_is_in_the_audit_once_through_the_system_stream()
     {
@@ -1153,10 +1229,16 @@ public sealed class SystemAlarmTests : AlarmRig
         }
 
         /// <summary>Raises what a script asks for; ends with whether it is in the stream.</summary>
-        public Task<bool> Raise(AutomationAlarm alarm) =>
-            new AutomationAlarmHandler(_runtime, new FakeRights(), TimeProvider.System, _log).Run(
+        public Task<bool> Raise(AutomationAlarm alarm) => Ask(alarm).Written.ShouldNotBeNull();
+
+        /// <summary>The same, with the whole answer.</summary>
+        public PartitionOperationAnswer Ask(AutomationAlarm alarm) =>
+            new AutomationAlarmHandler(_runtime, new FakeRights(), TimeProvider.System, _log, logger: Raising).Run(
                 new FakeEmitter(AutomationAlarmHandler.PartitionOf(alarm), _t0, []),
-                new PartitionOperation(alarm.Id.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(alarm, AlarmJson.Info<AutomationAlarm>())))!.Written.ShouldNotBeNull();
+                new PartitionOperation(alarm.Id.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(alarm, AlarmJson.Info<AutomationAlarm>())))!;
+
+        /// <summary>Where the raisings of automations and scripts are logged.</summary>
+        public Microsoft.Extensions.Logging.ILogger<AutomationAlarmHandler>? Raising { get; init; }
 
         public async Task StartAsync()
         {
@@ -1283,6 +1365,9 @@ public sealed class SystemAlarmTests : AlarmRig
         /// <summary>The stream takes no record of a node.</summary>
         public bool Refuses { get => _refuses; set => _refuses = value; }
 
+        /// <summary>What it says then.</summary>
+        public Error RefusesWith { get; set; } = PipelineErrors.LogUnavailable("test");
+
         /// <summary>The kinds of records it will never take.</summary>
         public Func<string, bool>? RefusesForGood { get; set; }
 
@@ -1305,7 +1390,7 @@ public sealed class SystemAlarmTests : AlarmRig
             }
 
             Interlocked.Increment(ref _refused);
-            throw new PipelineException(PipelineErrors.LogUnavailable("test"));
+            throw new PipelineException(RefusesWith);
         }
 
         /// <summary>A gate before and after what a node reads at once, and one before it follows; open without one.</summary>
