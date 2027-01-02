@@ -325,7 +325,11 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   `POST …/api/v1/checkin { installationId, licenceId, version, sentAt (UTC), usage, nodePublicKey, signature }` (signature
   over the canonical JSON of the rest; `sentAt` lets the portal refuse an old or repeated one); a newer licence in the answer is imported.
   A check-in on its way when the node stops has 5 s more for the answer and 2 s for saving it and its licence (#924). An answer flagging `revoked` or `duplicate` is
-  audited and is not a successful check-in. A next check-in, or the next question about a request, that is planned further ahead than is ever waited was planned
+  audited. `revoked` is not a successful check-in; `duplicate` is one, as it restricts nothing (§7). **Why the last one failed** is kept (`check_in.failure`) until one
+  succeeds, logged when it changes (3437), and shown on the licence page with what to do: `unreachable` (no answer, or asked to come later), `clock` (the portal says
+  `portal.checkIn.clock`: the system clock is more than 5 minutes away from its own), `refused` (it does not accept this licence for this installation), `unexpected` (a refusal that is not the portal's, as
+  of a proxy), `revoked`, `key` (the installation key cannot be read). Of a refusal only its code is read, and only if it is one of these. **Without a portal** (`Licensing:PortalUrl`)
+  such a licence is imported all the same, because the address can be set later; the answer to the import and the licence page say at once (`portalMissing`) that it needs one. A next check-in, or the next question about a request, that is planned further ahead than is ever waited was planned
   by a wrong clock and is due at once. Valid for 30 days from the last successful one (or the first import of that
   version; of one that is not newly issued, §10, the day it was issued), then restricted mode (grace banners from day 23); a site that was off all the time has 14 days more (§10).
 - **Trial**: the first evaluation of an installation that never had a licence starts it: Professional
@@ -455,6 +459,9 @@ LIC knows `ILicenceWarningPort`, which the host connects to NOT: no server and n
   `notifications.*`, `history.*` or `scheduling.*`, updates an existing connection, or changes only who an alarm rule
   notifies; the rollback of the last version passes whole. In any state, a draft that raises the device units above the
   limit is refused (`config.licence.quota_exceeded`); one that does not raise them passes.
+- **Scripts** (SCR §6) are treated as automations are: what is published goes on while restricted, also after a restart (`ILicenceGate.MayGoOn`), and the publish gate
+  above refuses a new or changed one. After the trial no licence says what the site has: then an option that was published goes on. Where a licence says it
+  and has no `opt.scripting`, scripts do not start and none is published.
 - **New connections** (`IConnectionAdmission`, create only): refused while restricted (`licensing.restricted.connection`) or without
   the package's feature (`licensing.feature.missing`; the trial includes any two). Starts, restores, updates and
   upgrades never ask.
@@ -569,6 +576,7 @@ matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.
 | 3434 | Warning | A copy of the licence record does not verify on node {Node} and was made good from another one: {Copy} |
 | 3435 | Warning | The mobile users could not be counted; the sign-in is allowed |
 | 3436 | Information | Parts of the hardware that node {Node} cannot name for the licence: {Parts} |
+| 3437 | Warning | The check-in of licence {LicenceId} with the portal failed: {Reason}; it is tried again |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).

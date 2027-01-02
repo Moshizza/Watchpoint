@@ -6042,6 +6042,14 @@ export interface components {
             success: boolean;
             detail: null | string;
         };
+        CheckInDto: {
+            portalMissing: boolean;
+            /** Format: date-time */
+            lastSuccessAt: null | string;
+            failure: null | components["schemas"]["CheckInFailure"];
+        };
+        /** @enum {unknown} */
+        CheckInFailure: "unreachable" | "clock" | "refused" | "unexpected" | "revoked" | "key" | null;
         /** @enum {unknown} */
         ChipState: "present" | "missing" | "virtual" | "unusable" | "notSupported";
         /**
@@ -7590,11 +7598,12 @@ export interface components {
             imported: number;
             leftOut: null | components["schemas"]["ImportLeftOutDto"];
         };
-        ImportedLicence: {
+        ImportedLicenceDto: {
             licenceId: string;
             /** Format: int32 */
             version: number;
             clockReset: boolean;
+            portalMissing: boolean;
         };
         ImportItemDto: {
             source: components["schemas"]["RefDto"];
@@ -7978,6 +7987,7 @@ export interface components {
                 [key: string]: string;
             };
             weakNodes: null | components["schemas"]["WeakNodeDto"][];
+            checkIn: null | components["schemas"]["CheckInDto"];
         };
         LicenceSummary: {
             licenceId: string;
@@ -7988,6 +7998,7 @@ export interface components {
             /** Format: date-time */
             validUntil: null | string;
             nodeMatches: components["schemas"]["NodeFootprintMatch"][];
+            online?: boolean;
         };
         LicenceWarningsDto: {
             settings: components["schemas"]["LicenceWarningSettings"];
@@ -27912,7 +27923,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportedLicence"];
+                    "application/json": components["schemas"]["ImportedLicenceDto"];
                 };
             };
             /** @description Problem details (RFC 9457) */

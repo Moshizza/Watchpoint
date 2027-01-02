@@ -47,6 +47,7 @@ const status = {
   licensedFeatures: ['opt.scripting'],
   nodeNames: { 'node-1': 'Server room' },
   weakNodes: [] as { nodeId: string; name: string; missing: string[] }[],
+  checkIn: null,
   quotas: { deviceUnits: 500, desktopSeats: 5, webSeats: null, mobileUsers: 0, nodes: 1, remoteHosts: 0 },
 };
 
@@ -367,6 +368,47 @@ describe('licence panel', () => {
     const line = (await screen.findByTestId('licence-issue-footprintMismatch')).textContent;
     expect(line).toContain(en.config.licence.issues.partsUnreadable);
     expect(line).not.toContain(en.config.licence.issues.footprintMismatch);
+  });
+
+  it('LIC-U-289 the page says when the licence checked in, and why the last check-in failed', async () => {
+    const texts = en.config.licence.checkIn;
+    let checkIn: unknown = { portalMissing: false, lastSuccessAt: '2026-12-24T09:30:00Z', failure: null };
+    const show = async () => {
+      const { unmount } = await open({ 'GET /api/v1/licensing/status': () => ({ ...status, issues: [], checkIn }) });
+      const part = await screen.findByTestId('licence-check-in');
+      const text = plain(part.textContent);
+      expectNoUntranslatedText(part);
+      unmount();
+      return text;
+    };
+
+    const fine = await show();
+    expect(fine).toMatch(/^Last check-in with the portal: .*24/);
+    expect(fine).not.toContain('failed');
+
+    for (const [failure, reason] of Object.entries(texts.reasons)) {
+      checkIn = { portalMissing: false, lastSuccessAt: '2026-12-24T09:30:00Z', failure };
+      expect(await show()).toContain(`The last check-in failed. ${reason}`);
+    }
+
+    // Without a portal nothing else counts.
+    checkIn = { portalMissing: true, lastSuccessAt: null, failure: 'unreachable' };
+    const missing = await show();
+    expect(missing).toContain(texts.none);
+    expect(missing).toContain(texts.portalMissing);
+    expect(missing).not.toContain(texts.reasons.unreachable);
+  });
+
+  it('LIC-U-289 the import says at once that the licence needs a portal and none is set', async () => {
+    const user = userEvent.setup();
+    await open({ 'POST /api/v1/licensing/licence': () => json({ portalMissing: true }, 200) });
+    fireEvent.change(await screen.findByTestId('licence-file'), {
+      target: { files: [new File(['{"signed":1}'], 'site.wplic')] },
+    });
+    await verify(user);
+
+    expect(await screen.findByText('The licence was imported.')).toBeTruthy();
+    expect(screen.getByText(en.config.licence.checkIn.portalMissing)).toBeTruthy();
   });
 
   it('LIC-U-080 every licence text exists in English, French and Arabic', () => {

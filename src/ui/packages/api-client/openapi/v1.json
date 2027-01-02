@@ -16348,7 +16348,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ImportedLicence"
+                  "$ref": "#/components/schemas/ImportedLicenceDto"
                 }
               }
             }
@@ -26058,6 +26058,47 @@
           }
         }
       },
+      "CheckInDto": {
+        "required": [
+          "portalMissing",
+          "lastSuccessAt",
+          "failure"
+        ],
+        "type": "object",
+        "properties": {
+          "portalMissing": {
+            "type": "boolean"
+          },
+          "lastSuccessAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CheckInFailure"
+              }
+            ]
+          }
+        }
+      },
+      "CheckInFailure": {
+        "enum": [
+          "unreachable",
+          "clock",
+          "refused",
+          "unexpected",
+          "revoked",
+          "key",
+          null
+        ]
+      },
       "ChipState": {
         "enum": [
           "present",
@@ -32326,11 +32367,12 @@
           }
         }
       },
-      "ImportedLicence": {
+      "ImportedLicenceDto": {
         "required": [
           "licenceId",
           "version",
-          "clockReset"
+          "clockReset",
+          "portalMissing"
         ],
         "type": "object",
         "properties": {
@@ -32342,6 +32384,9 @@
             "format": "int32"
           },
           "clockReset": {
+            "type": "boolean"
+          },
+          "portalMissing": {
             "type": "boolean"
           }
         }
@@ -33579,7 +33624,8 @@
           "quotas",
           "licensedFeatures",
           "nodeNames",
-          "weakNodes"
+          "weakNodes",
+          "checkIn"
         ],
         "type": "object",
         "properties": {
@@ -33652,6 +33698,16 @@
             "items": {
               "$ref": "#/components/schemas/WeakNodeDto"
             }
+          },
+          "checkIn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CheckInDto"
+              }
+            ]
           }
         }
       },
@@ -33691,6 +33747,9 @@
             "items": {
               "$ref": "#/components/schemas/NodeFootprintMatch"
             }
+          },
+          "online": {
+            "type": "boolean"
           }
         }
       },

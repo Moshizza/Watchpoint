@@ -46,6 +46,9 @@ export function ImportLicence() {
           {t('config.licence.import.done')}
         </p>
       ) : null}
+      {run.data?.portalMissing === true ? (
+        <Message tone="warning">{t('config.licence.checkIn.portalMissing')}</Message>
+      ) : null}
       {chosen === undefined ? null : (
         <StepUpDialog
           open

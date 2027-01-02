@@ -12,6 +12,7 @@ using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Notices;
 using Watchpoint.Licensing.Internal.Portal;
 using Watchpoint.Licensing.Internal.Requests;
+using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
 using Watchpoint.Licensing.Tests.Internal.Activation;
@@ -472,5 +473,80 @@ public sealed class OnlineTests : IDisposable
         Answers(new { });
         await _checkIn.RunDueAsync(Ct);
         (await EvaluateAsync()).State.ShouldBe(LicenceState.Licensed);
+    }
+
+    private async Task<CheckInRecord> CheckInAsync()
+    {
+        await _checkIn.RunDueAsync(Ct);
+        await using var db = _node.Database.CreateDbContext();
+        return await db.CheckIns.SingleAsync(Ct);
+    }
+
+    [Fact]
+    public async Task LIC_U_286_A_site_that_the_portal_marks_as_a_duplicate_is_told_and_goes_on_for_as_long_as_it_checks_in()
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        Answers(new { duplicate = true });
+        for (var day = 0; day < 45; day++)
+        {
+            var row = await CheckInAsync();
+            (row.Flag, row.Failures, row.Failure).ShouldBe(("duplicate", 0, null));
+            _node.Time.Advance(TimeSpan.FromDays(1) + TimeSpan.FromHours(3));
+        }
+
+        _portal.Calls.Count.ShouldBe(45, "once a day, and not more often");
+        var status = await EvaluateAsync();
+        (status.State, string.Join(",", status.Issues.Select(i => i.Kind))).ShouldBe((LicenceState.Licensed, "LicenceCopied"));
+        _node.Audit.Records.Count(r => r.Action.Value == "licence.checkInFlagged").ShouldBe(1);
+
+        Answers(new { });
+        await CheckInAsync();
+        (await EvaluateAsync()).Issues.ShouldBeEmpty("the portal took it back");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, """{"code":"portal.checkIn.clock"}""", CheckInFailure.Clock)]
+    [InlineData(HttpStatusCode.UnprocessableEntity, """{"code":"portal.checkIn.refused"}""", CheckInFailure.Refused)]
+    [InlineData(HttpStatusCode.BadRequest, """{"code":"portal.checkIn.invalid"}""", CheckInFailure.Refused)]
+    [InlineData(HttpStatusCode.Forbidden, "<html>Blocked by the proxy</html>", CheckInFailure.Unexpected)]
+    [InlineData(HttpStatusCode.NotFound, """{"code":"something.else"}""", CheckInFailure.Unexpected)]
+    [InlineData(HttpStatusCode.BadRequest, """{"code":7}""", CheckInFailure.Unexpected)]
+    [InlineData(HttpStatusCode.BadRequest, "[]", CheckInFailure.Unexpected)]
+    [InlineData(HttpStatusCode.BadRequest, "", CheckInFailure.Unexpected)]
+    [InlineData(HttpStatusCode.TooManyRequests, """{"code":"portal.too_many_requests"}""", CheckInFailure.Unreachable)]
+    [InlineData(HttpStatusCode.ServiceUnavailable, "{}", CheckInFailure.Unreachable)]
+    [InlineData(HttpStatusCode.OK, """{"revoked":true,"duplicate":true}""", CheckInFailure.Revoked)]
+    public async Task LIC_U_287_Why_a_check_in_failed_is_kept_until_one_succeeds(HttpStatusCode status, string body, CheckInFailure failure)
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        _portal.Answer = (_, _, _) => (status, body);
+        var row = await CheckInAsync();
+        (row.Failure, row.Failures, row.LastSuccessAt).ShouldBe((failure, 1, null));
+
+        _node.Time.Advance(TimeSpan.FromHours(2));
+        Answers(new { });
+        row = await CheckInAsync();
+        (row.Failure, row.Failures, row.LastSuccessAt).ShouldBe((null, 0, _node.Time.GetUtcNow()));
+    }
+
+    [Fact]
+    public async Task LIC_U_287_An_endless_refusal_is_not_read_to_its_end()
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        _portal.Answer = (_, _, _) => (HttpStatusCode.BadRequest, $$"""{"code":"portal.checkIn.clock","more":"{{new string('x', PortalClient.MaxAnswer)}}"}""");
+
+        (await CheckInAsync()).Failure.ShouldBe(CheckInFailure.Unexpected);
+    }
+
+    [Fact]
+    public async Task LIC_U_287_Another_licence_begins_without_the_failure_of_the_one_before()
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        await CheckInAsync();
+        await ImportAsync(LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(licenceId: "WP-OTHER", type: "onlineValidated", installationId: ImportHarness.Site.ToString("D"))));
+        Answers(new { });
+
+        var row = await CheckInAsync();
+        (row.LicenceId, row.Failure, row.Failures).ShouldBe(("WP-OTHER", null, 0));
     }
 }

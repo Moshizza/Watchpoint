@@ -118,7 +118,11 @@ public sealed record LicenceSummary(
     string Edition,
     LicenceModelKind ModelKind,
     DateTimeOffset? ValidUntil,
-    IReadOnlyList<NodeFootprintMatch> NodeMatches);
+    IReadOnlyList<NodeFootprintMatch> NodeMatches)
+{
+    /// <summary>Gets a value indicating whether the licence checks in with the portal (spec LIC §9).</summary>
+    public bool Online { get; init; }
+}
 
 /// <summary>One node's footprint match result, for the nodes table of the UI panel (spec LIC §11).</summary>
 /// <param name="NodeId">The node id.</param>

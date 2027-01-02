@@ -4286,6 +4286,20 @@
           "nic": "carte réseau"
         }
       },
+      "checkIn": {
+        "last": "Dernière vérification auprès du portail : {time}",
+        "none": "Cette licence ne s’est pas encore vérifiée auprès du portail.",
+        "portalMissing": "Cette licence doit se vérifier chaque jour auprès du portail, et aucun portail n’est défini sur ce serveur. Sans vérification, le site est restreint après 30 jours. Définissez l’adresse https du portail (Licensing:PortalUrl) sur le serveur, ou demandez une licence qui fonctionne sans le portail.",
+        "failed": "La dernière vérification a échoué. {reason}",
+        "reasons": {
+          "unreachable": "Le portail n’a pas répondu. Il est interrogé de nouveau automatiquement ; si cela dure, vérifiez la connexion de ce serveur à Internet.",
+          "clock": "L’horloge de ce serveur est fausse : elle s’écarte de plus de cinq minutes de l’heure du portail. Réglez l’heure du serveur.",
+          "refused": "Le portail n’accepte pas cette licence pour cette installation. Contactez votre fournisseur.",
+          "unexpected": "La réponse ne venait pas du portail. Vérifiez l’adresse du portail et le proxy qui y mène.",
+          "revoked": "La licence a été révoquée. Contactez votre fournisseur.",
+          "key": "Ce site ne peut pas lire sa propre clé, avec laquelle il signe la vérification. Vérifiez le coffre de secrets du serveur."
+        }
+      },
       "chip": {
         "matches": "La puce de sécurité a la clé de la licence",
         "differs": "Cette entrée désigne une clé que la puce de sécurité de ce serveur n’a pas",
