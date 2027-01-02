@@ -7,7 +7,7 @@ using Watchpoint.Licensing.Format;
 namespace Watchpoint.Portal.Requests;
 
 /// <summary>What a site says at a check-in (spec LIC §9), without the signature.</summary>
-internal sealed record CheckInDocument(string InstallationId, string LicenceId, int Version, string SentAt, RequestUsage Usage, string NodePublicKey);
+internal sealed record CheckInDocument(string InstallationId, string LicenceId, int Version, string SentAt, string Nonce, RequestUsage Usage, string NodePublicKey);
 
 /// <summary>
 /// Reads what sites send. The signature says who wrote it, not that it is any good: every field must be known, there and of a
@@ -39,8 +39,8 @@ internal static partial class SiteDocuments
     public static (CheckInDocument CheckIn, DateTimeOffset SentAt, SignedLicenceRequest Signed)? ReadCheckIn(string body) =>
         LicenceRequestFile.VerifyCheckIn(body).TryGetValue(out var signed, out _)
         && Read<CheckInDocument>(signed.Document) is { } checkIn
-        && InstallationId().IsMatch(checkIn.InstallationId) && IsLine(checkIn.LicenceId, 100) && checkIn.Version >= 1 && IsGood(checkIn.Usage)
-        && DateTimeOffset.TryParseExact(checkIn.SentAt, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var sentAt)
+        && InstallationId().IsMatch(checkIn.InstallationId) && IsLine(checkIn.LicenceId, 100) && checkIn.Version >= 1 && IsGood(checkIn.Usage) && Nonce().IsMatch(checkIn.Nonce)
+        && DateTimeOffset.TryParseExact(checkIn.SentAt, CheckInAnswerDocument.TimeFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var sentAt)
             ? (checkIn, sentAt, signed) : null;
 
     /// <summary>A stored text, which was read this way when it came.</summary>
@@ -89,4 +89,7 @@ internal static partial class SiteDocuments
 
     [GeneratedRegex(@"\A[0-9a-f]{32}\z")]
     private static partial Regex Hash();
+
+    [GeneratedRegex(@"\A[0-9a-f]{32}\z")]
+    private static partial Regex Nonce();
 }

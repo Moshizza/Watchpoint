@@ -19,6 +19,7 @@ services:
       <<: *limits
       TEST_KEY_ID: lic-test-run
       TEST_PUBLIC_KEY: ${TEST_PUBLIC_KEY}
+      TEST_ANSWER_KEY: ${TEST_ANSWER_KEY}
     entrypoint: [dotnet, /test/Watchpoint.Portal.TestHost.dll]
     ports: !override ['127.0.0.1:${TEST_PORTAL_PORT}:8080']
     volumes: ['./mail.crt:/run/certificates/mail.crt:ro', '${TEST_HOST_FOLDER}:/test:ro']

@@ -39,7 +39,7 @@ export interface LicenceStatus {
     /** No portal is set on this server: it cannot check in. */
     portalMissing: boolean;
     lastSuccessAt: string | null;
-    failure: 'unreachable' | 'clock' | 'refused' | 'unexpected' | 'revoked' | 'key' | null;
+    failure: 'unreachable' | 'clock' | 'refused' | 'unexpected' | 'revoked' | 'key' | 'noAnswerKey' | null;
   } | null;
 }
 

@@ -82,6 +82,9 @@ Watchpoint.Licensing/
   backup in a second one that is kept offline; in production it is never in a file, and never in this repository, in CI or on a build machine. Only the public key and its id are added to `EmbeddedKeys`.
   Until then the release set is empty and a licence is refused (`licensing.licence.no_release_key`); `RetiredKeyIds` are
   refused always and never used again. No setting, environment variable or table adds a key; tests use keys made in the run.
+- **The key of the portal's answers** to check-ins (§9) is another one, in a list of its own (`EmbeddedKeys.AnswerKeys`, more than one while it is changed). A key is never in
+  both lists, and neither list is used for the other's documents. It has no test key in any build.
+- **Before a release that has a key for licences**: `AnswerKeys` holds the portal's key (LPT §8), else no online-validated licence can check in. LIC-U-313 fails without it.
 - Unknown payload fields are ignored (forward compatibility); `format` major version must be 1.
 - The file is untrusted: at most 256 Ki characters, no duplicate properties, and the order is format, signature over the
   payload as it is, then the payload's content.
@@ -322,13 +325,16 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   (`licensing/installation-id`, now only read): a licence that matches it stays valid, and the licence row remembers it
   (`accepted_installation_id`) so that nodes without that file agree.
 - **Online-validated**: `CheckInService` every 24 h (an hour, then up to 6, after a failure) →
-  `POST …/api/v1/checkin { installationId, licenceId, version, sentAt (UTC), usage, nodePublicKey, signature }` (signature
+  `POST …/api/v1/checkin { installationId, licenceId, version, sentAt (UTC), nonce, usage, nodePublicKey, signature }` (signature
   over the canonical JSON of the rest; `sentAt` lets the portal refuse an old or repeated one); a newer licence in the answer is imported.
+  **The answer of the portal is signed and belongs to one question**: `{ format: "watchpoint-check-in-answer/1", keyId, installationId, licenceId, version, sentAt, nonce, licence, revoked,
+  duplicate, signature }`, signed over the canonical JSON of the rest with a key of `AnswerKeys` (§4). It repeats the question, whose `nonce` (16 random bytes, hex) is new each time
+  and is not kept. An answer that is not signed, lacks a field or belongs to another question is `unexpected` and no check-in.
   A check-in on its way when the node stops has 5 s more for the answer and 2 s for saving it and its licence (#924). An answer flagging `revoked` or `duplicate` is
   audited. `revoked` is not a successful check-in; `duplicate` is one, as it restricts nothing (§7). **Why the last one failed** is kept (`check_in.failure`) until one
   succeeds, logged when it changes (3437), and shown on the licence page with what to do: `unreachable` (no answer, or asked to come later), `clock` (the portal says
   `portal.checkIn.clock`: the system clock is more than 5 minutes away from its own), `refused` (it does not accept this licence for this installation), `unexpected` (a refusal that is not the portal's, as
-  of a proxy), `revoked`, `key` (the installation key cannot be read). Of a refusal only its code is read, and only if it is one of these. **Without a portal** (`Licensing:PortalUrl`)
+  of a proxy), `revoked`, `key` (the installation key cannot be read), `noAnswerKey` (this build has no key to check an answer with, so it does not ask). Of a refusal only its code is read, and only if it is one of these. **Without a portal** (`Licensing:PortalUrl`)
   such a licence is imported all the same, because the address can be set later; the answer to the import and the licence page say at once (`portalMissing`) that it needs one. A next check-in, or the next question about a request, that is planned further ahead than is ever waited was planned
   by a wrong clock and is due at once. Valid for 30 days from the last successful one (or the first import of that
   version; of one that is not newly issued, §10, the day it was issued), then restricted mode (grace banners from day 23); a site that was off all the time has 14 days more (§10).

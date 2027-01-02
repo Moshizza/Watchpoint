@@ -115,6 +115,8 @@ internal static class PortalApp
         services.AddScoped<ReportService>();
         services.AddSingleton<SignerClient>();
         services.TryAddSingleton(new ProductReader(LicenceDocument.Parse));
+        services.TryAddSingleton(new ProductAnswerReader(CheckInAnswerDocument.Verify));
+        services.AddSingleton<AnswerKey>();
         services.TryAddSingleton<IMailSender, SmtpMailSender>();
         services.AddSingleton<MailQueue>();
         services.AddHostedService(provider => provider.GetRequiredService<MailQueue>());

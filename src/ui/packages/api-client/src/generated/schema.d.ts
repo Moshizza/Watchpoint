@@ -6066,7 +6066,7 @@ export interface components {
             failure: null | components["schemas"]["CheckInFailure"];
         };
         /** @enum {unknown} */
-        CheckInFailure: "unreachable" | "clock" | "refused" | "unexpected" | "revoked" | "key" | null;
+        CheckInFailure: "unreachable" | "clock" | "refused" | "unexpected" | "revoked" | "key" | "noAnswerKey" | null;
         /** @enum {unknown} */
         ChipState: "present" | "missing" | "virtual" | "unusable" | "notSupported";
         /**
