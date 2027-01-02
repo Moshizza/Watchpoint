@@ -89,7 +89,7 @@ internal sealed class NotificationsHarness : IDisposable
         _client = new RelayClient(Options, Clock, Relay, Relay);
         Site = new PushSite(Factory, _client, Config, Audit, Clock, NullLogger<PushSite>.Instance);
         Phones = new PushPhones(Factory, Site, Users, Clock, Vault);
-        Sender = new PushSender(Factory, Site, Phones, Outbox, Timeline, () => "Main site", Clock);
+        Sender = new PushSender(Factory, Site, Phones, Outbox, Timeline, () => "Main site", new QuietHours(Calendar), Clock, Alarms);
         Keeper = new PushKeeper(Site, Phones, Sender, Users, new NotificationsReady(), Clock, NullLogger<PushKeeper>.Instance);
     }
 
@@ -336,6 +336,9 @@ internal sealed class FailingInterceptor : Microsoft.EntityFrameworkCore.Diagnos
 {
     public bool Armed { get; set; }
 
+    /// <summary>Gets or sets when the database refuses to save.</summary>
+    public Func<Microsoft.EntityFrameworkCore.DbContext, bool>? FailWhen { get; set; }
+
     /// <summary>Gets or sets which requests the database refuses.</summary>
     public Func<RequestRecord, bool> Refuses { get; set; } = _ => false;
 
@@ -347,6 +350,11 @@ internal sealed class FailingInterceptor : Microsoft.EntityFrameworkCore.Diagnos
         {
             Armed = false;
             throw new DbUpdateException("injected failure");
+        }
+
+        if (eventData.Context is { } context && FailWhen?.Invoke(context) == true)
+        {
+            throw new DbUpdateException("refused");
         }
 
         if (eventData.Context?.ChangeTracker.Entries<RequestRecord>().Any(e => Refuses(e.Entity)) == true)
@@ -559,6 +567,9 @@ internal sealed class FakeVault : ISecretVault
 {
     public Dictionary<SecretId, byte[]> Secrets { get; } = [];
 
+    /// <summary>Gets or sets with which code it reads nothing.</summary>
+    public string? Refuses { get; set; }
+
     public SecretId Add(string value)
     {
         var id = SecretId.New();
@@ -576,7 +587,7 @@ internal sealed class FakeVault : ISecretVault
     }
 
     public Task<Result<SecretValue>> ReadAsync(SecretId id, SecretOwner caller, string purpose, CancellationToken ct) =>
-        Task.FromResult(Secrets.TryGetValue(id, out var v) ? (Result<SecretValue>)SecretValue.Copy(v) : Error.NotFound("secrets.secret.not_found", ("id", id)));
+        Task.FromResult(Refuses is { } code ? Error.Unavailable(code) : Secrets.TryGetValue(id, out var v) ? (Result<SecretValue>)SecretValue.Copy(v) : SecretsErrors.NotFound(id.ToString()));
 
     public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct)
     {

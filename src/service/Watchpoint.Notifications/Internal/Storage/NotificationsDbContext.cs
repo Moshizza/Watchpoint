@@ -104,6 +104,7 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.AdmittedAt).HasColumnName("admitted_at");
             b.Property(e => e.SummaryId).HasColumnName("summary_id");
             b.Property(e => e.OnDuty).HasColumnName("on_duty");
+            b.Property(e => e.QuietCalendar).HasColumnName("quiet_calendar");
             b.Property(e => e.CreatedAt).HasColumnName("created_at");
             b.Property(e => e.UpdatedAt).HasColumnName("updated_at");
             b.HasIndex(e => new { e.ChannelInstance, e.Status, e.Priority, e.NextAttemptAt });
@@ -382,6 +383,9 @@ internal sealed class MessageRecord
 
     /// <summary>Gets or sets whether a roster called this person: the message does not wait for room in a quota (spec NOT §11).</summary>
     public bool OnDuty { get; set; }
+
+    /// <summary>Gets or sets the quiet hours that a repeat by push keeps to (spec PSH §4.5); <see langword="null"/>: none.</summary>
+    public string? QuietCalendar { get; set; }
 
     public string? Attachments { get; set; }
 

@@ -190,6 +190,7 @@ internal sealed partial class NotificationRouter(
                     ChannelInstance = instance?.Document.InstanceId,
                     Culture = rendered.Culture,
                     TimeZone = recipient.TimeZone,
+                    QuietCalendar = channel == ChannelKind.Push ? recipient.QuietCalendar : null,
                     Subject = rendered.Subject,
                     Body = rendered.Body,
                     TextBody = rendered.TextBody,

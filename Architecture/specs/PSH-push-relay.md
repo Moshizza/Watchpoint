@@ -144,7 +144,7 @@ answer for each message, and one that fails does not hold up the others:
 | `result` | Meaning | The node |
 |---|---|---|
 | `sent` | Apple or Google took it. Whether the phone has it, nobody says | "handed over" |
-| `throttled` | The quota of the site (`relay.quota`), or Apple or Google for this phone | goes on with the escalation and the next channel; health says it |
+| `throttled` | The quota of the site (`relay.quota`), or Apple or Google for this phone | goes on with the escalation and the next channel; critical ones are sent again after 2 minutes (§4.5); health says it |
 | `error` | Not sent, or nobody knows: no answer, or a mistake of the relay's operator | sends it again with the same `id` |
 | `invalidToken` | The phone is gone; the relay has removed it | removes it |
 | `unknownToken` | The relay does not have it, for example after its database was put back from a backup, or cannot read it any more | registers the phone again at once and sends again |
@@ -296,9 +296,10 @@ person, the next call of a roster and "nobody reached" (NOT §7) begin at once. 
 | The relay says | The message | The phone |
 |---|---|---|
 | `sent` | `sent`. It was handed over to Apple or Google; whether the phone has it, nobody says | |
-| `throttled` | failed: `notifications.push.throttled` | no repeat; health says it for a day |
+| `throttled` | failed: `notifications.push.throttled` | critical: gets it again, the first time after 2 minutes, because somebody may have push only. Others: no repeat. Health says it for a day |
 | `invalidToken` | failed: `notifications.push.phone_gone` | is removed; the app registers it again when it is opened |
 | `unknownToken` | the phone is told to the relay at once, and the message sent once more | pending, if that fails |
+| (not asked) the vault no longer has the key of the phone | failed: `notifications.push.phone_gone` | is removed here and at the relay, like `invalidToken`. A vault that cannot read the key now removes nothing: `notifications.push.no_key`, and again |
 | `error`, or anything unknown | failed: `notifications.push.not_handed_over` | gets it again |
 | no answer, or it refuses the site | failed with the code of §4.2. **While that lasts the relay is not asked**, so nothing waits for it | gets it again |
 
@@ -306,6 +307,10 @@ person, the next call of a roster and "nobody reached" (NOT §7) begin at once. 
 - **Again**: in the background after 30 s, 2, 10 and 30 minutes and then every 30 minutes, for as long as the message is of use, and as soon as the relay
   can be reached again. Every repeat counts in the quota. When it arrives after all, the message becomes `sent`, the timeline of the alarm gets its line,
   and "nobody reached" is taken back. A phone that belongs to somebody else by then gets nothing.
+- **Over**: once the alarm is closed, raised, escalated and reminders are not repeated any more; the message stays failed. Acknowledged ends nothing, the alarm
+  is still open. An alarm that cannot be read ends nothing either.
+- **Quiet hours** that would hold the message back now (NOT §4.2; the calendar that counted when it was written, none for who is on duty, and never for
+  Critical): the repeat waits for their end, or ends when the message is of no use by then.
 - Messages about the licence that reached no phone are tried again as a whole, every hour (NOT §7). A test is not repeated.
 - A test goes to the phones of the person who asks for it, whatever address the call names.
 

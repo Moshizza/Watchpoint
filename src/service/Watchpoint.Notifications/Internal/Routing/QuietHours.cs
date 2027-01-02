@@ -34,4 +34,10 @@ internal sealed class QuietHours(IQuietHoursCalendar? calendar)
         var end = calendar.NextTransition(calendarKey, now);
         return end is { } e && e > now ? new QuietDecision(true, e) : QuietDecision.Drop;
     }
+
+    /// <summary>When the quiet hours end that hold a message back now, whatever its person chose for later: for one whose first try was at a fitting time.</summary>
+    /// <returns>The end, the last of all times when none is known, or <see langword="null"/> when nothing holds it back.</returns>
+    public DateTimeOffset? EndOf(string? calendarKey, NotificationPriority priority, DateTimeOffset now) =>
+        calendar is null || calendarKey is null || priority == NotificationPriority.Critical || !calendar.IsActive(calendarKey, now) ? null
+        : calendar.NextTransition(calendarKey, now) is { } end && end > now ? end : DateTimeOffset.MaxValue;
 }

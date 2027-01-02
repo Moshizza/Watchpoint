@@ -3,7 +3,9 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
+using Watchpoint.Alarms.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Notifications.Contracts;
@@ -12,6 +14,7 @@ using Watchpoint.Notifications.Contracts.Push;
 using Watchpoint.Notifications.Contracts.Templates;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels.Push;
+using Watchpoint.Notifications.Internal.Storage;
 using Xunit;
 using static Watchpoint.Notifications.Tests.NotificationsHarness;
 
@@ -418,6 +421,142 @@ public sealed class PushChannelTests : IDisposable
         (await status.PushAsync(Ct))!.Problem.ShouldBe(NotificationErrors.PushLicenceRevoked);
     }
 
+    [Theory]
+    [InlineData(AlarmState.Closed, false)]
+    [InlineData(AlarmState.Acknowledged, true)]
+    [InlineData(null, true)]
+    public async Task PSH_U_061_A_repeat_of_an_alarm_ends_when_the_alarm_is_closed(AlarmState? becomes, bool comes)
+    {
+        await RegisterSiteAsync();
+        var user = await UserAsync("Nadia", "apple-1");
+        _h.Relay.Becomes = _ => "error";
+        var alarm = FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow(), DeviceId.New());
+        if (becomes is not null)
+        {
+            _h.Alarms.Add(alarm);
+        }
+
+        await SendAsync(user, NotificationPriority.High, alarm: alarm.Id);
+        await SendAsync(user, NotificationPriority.High, NotificationKind.AlarmClosed, alarm.Id);
+        if (becomes is { } state)
+        {
+            _h.Alarms.Add(alarm with { State = state });
+        }
+
+        _h.Relay.Becomes = _ => "sent";
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await _h.Keeper.RunOnceAsync(Ct);
+        _h.Relay.Sent.Select(s => s.Message["kind"]!.GetValue<string>()).ShouldBe(comes ? ["alarm", "alarmChanged"] : ["alarmChanged"], ignoreOrder: true);
+        var raised = (await _h.MessagesAsync()).Single(m => m.Kind == NotificationKind.AlarmRaised.Value);
+        raised.Status.ShouldBe((short)(comes ? MessageStatus.Sent : MessageStatus.Failed));
+        await using var db = await _h.Factory.CreateDbContextAsync(Ct);
+        db.PushRepeats.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task PSH_U_062_A_critical_message_that_was_too_many_is_repeated()
+    {
+        await RegisterSiteAsync();
+        var user = await UserAsync("Nadia", "apple-1");
+        _h.Relay.Becomes = _ => "throttled";
+        await SendAsync(user, NotificationPriority.Critical);
+        await SendAsync(user, NotificationPriority.High);
+        (await _h.MessagesAsync()).ShouldAllBe(m => m.Status == (short)MessageStatus.Failed && m.Error == NotificationErrors.PushThrottled);
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await _h.Keeper.RunOnceAsync(Ct);
+        _h.Relay.Count("/v1/push").ShouldBe(2, "not at once: it was too much");
+
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await _h.Keeper.RunOnceAsync(Ct);
+        _h.Relay.Count("/v1/push").ShouldBe(3, "still too many");
+        _h.Relay.Becomes = _ => "sent";
+        _h.Clock.Advance(TimeSpan.FromMinutes(9));
+        await _h.Keeper.RunOnceAsync(Ct);
+        _h.Relay.Sent.ShouldBeEmpty();
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await _h.Keeper.RunOnceAsync(Ct);
+        _h.Relay.Sent.ShouldHaveSingleItem().Message["priority"]!.GetValue<string>().ShouldBe("critical");
+    }
+
+    [Theory]
+    [InlineData(NotificationPriority.Normal, 8, 0, true)]
+    [InlineData(NotificationPriority.Normal, 30, 0, false)]
+    [InlineData(NotificationPriority.Critical, 8, 1, true)]
+    public async Task PSH_U_063_A_repeat_waits_for_the_end_of_quiet_hours(NotificationPriority priority, int hours, int inQuiet, bool comes)
+    {
+        await RegisterSiteAsync();
+        var user = await UserAsync("Nadia", "apple-1");
+        await _h.Config.SaveUserSettingsAsync(user, new UserNotificationSettings(QuietCalendar: "night"), Ct);
+        _h.Relay.Becomes = _ => "error";
+        await SendAsync(user, priority, NotificationKind.ReportReady);
+        (await _h.MessagesAsync()).ShouldHaveSingleItem().Status.ShouldBe((short)MessageStatus.Failed, "the first try was at a fitting time");
+
+        // The night begins before the repeat.
+        var begins = _h.Clock.GetUtcNow().AddSeconds(10);
+        _h.Calendar.Periods["night"] = (begins, begins.AddHours(hours));
+        _h.Relay.Becomes = _ => "sent";
+        for (var minute = 0; minute < 60; minute++)
+        {
+            _h.Clock.Advance(TimeSpan.FromMinutes(1));
+            await _h.Keeper.RunOnceAsync(Ct);
+        }
+
+        _h.Relay.Sent.Count.ShouldBe(inQuiet);
+        _h.Clock.Advance(TimeSpan.FromHours(hours - 1) + TimeSpan.FromMinutes(1));
+        await _h.Keeper.RunOnceAsync(Ct);
+        _h.Relay.Sent.Count.ShouldBe(comes ? 1 : 0);
+        await using var db = await _h.Factory.CreateDbContextAsync(Ct);
+        db.PushRepeats.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task PSH_U_064_A_phone_whose_key_is_gone_is_removed_here_and_at_the_relay()
+    {
+        await RegisterSiteAsync();
+        var user = await UserAsync("Nadia", "apple-1");
+
+        // A vault that cannot read it says nothing about the key.
+        _h.Vault.Refuses = "secrets.integrity.failed";
+        await SendAsync(user, NotificationPriority.High);
+        (await _h.MessagesAsync()).ShouldHaveSingleItem().Error.ShouldBe(NotificationErrors.PushNoKey);
+        (await _h.Phones.ListAsync(user, Ct)).Count.ShouldBe(1);
+
+        _h.Vault.Refuses = null;
+        _h.Vault.Secrets.Clear();
+        await SendAsync(user, NotificationPriority.High);
+        (await _h.MessagesAsync()).Select(m => m.Error).ShouldBe([NotificationErrors.PushNoKey, NotificationErrors.PushPhoneGone], ignoreOrder: true);
+        (await _h.Phones.ListAsync(user, Ct)).ShouldBeEmpty();
+        await _h.Keeper.RunOnceAsync(Ct);
+        _h.Relay.Phones.ShouldBeEmpty();
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await _h.Keeper.RunOnceAsync(Ct);
+        await using var db = await _h.Factory.CreateDbContextAsync(Ct);
+        db.PushRepeats.ShouldBeEmpty();
+
+        // The same for one that the relay does not know yet.
+        _h.Relay.Refusal = (HttpStatusCode.BadRequest, "relay.invalid");
+        await UserAsync("Karim", "apple-2");
+        _h.Relay.Refusal = null;
+        _h.Vault.Secrets.Clear();
+        _h.Clock.Advance(TimeSpan.FromHours(1));
+        await _h.Phones.TellPendingAsync(Ct);
+        (await _h.Phones.CountAsync(Ct)).All.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task PSH_U_065_The_audit_has_the_registration_also_when_the_channel_could_not_be_saved()
+    {
+        _h.Interceptor.FailWhen = db => db.ChangeTracker.Entries<ChannelRecord>().Any();
+        await Should.ThrowAsync<DbUpdateException>(async () => await _h.Site.RegisterAsync("WPPUSH1.code", UserId.New(), Ct));
+        _h.Interceptor.FailWhen = null;
+        (await _h.Site.GetAsync(Ct)).ShouldNotBeNull();
+        _h.Audit.Records.ShouldContain(r => r.Action.Value == "notifications.push.registered");
+
+        // The next registration makes the channel.
+        await RegisterSiteAsync();
+        (await _h.Config.GetAsync(Ct)).Channels.Count.ShouldBe(1);
+    }
+
     public void Dispose() => _h.Dispose();
 
     private static PushPhoneRegistration Phone(string token) => new(PushPlatform.Apns, token, "com.example.watchpoint", "en");
@@ -455,9 +594,10 @@ public sealed class PushChannelTests : IDisposable
 
     private static NotificationContext AlarmContext() => new(Guid.NewGuid(), new NotificationIssuer("Tests"), AlarmId: AlarmId.New(), DeviceId: DeviceId.New());
 
-    private async Task SendAsync(UserId user, NotificationPriority priority)
+    private async Task SendAsync(UserId user, NotificationPriority priority, NotificationKind? kind = null, AlarmId? alarm = null)
     {
-        await _h.Router.SendAsync(Request(NotificationKind.AlarmRaised, [new RecipientRef.User(user)], priority, AlarmModelJson(), [ChannelKind.Push], AlarmContext()), Ct);
+        await _h.Router.SendAsync(Request(kind ?? NotificationKind.AlarmRaised, [new RecipientRef.User(user)], priority, AlarmModelJson(), [ChannelKind.Push],
+            AlarmContext() with { AlarmId = alarm ?? AlarmId.New() }), Ct);
         await _h.Worker.RunOnceAsync(Push, Ct);
     }
 

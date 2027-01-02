@@ -16,6 +16,7 @@ internal sealed partial class PushRepeats : Migration
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.AddColumn<DateTimeOffset>(name: "throttled_at", schema: Schema, table: "push_site", type: "timestamp with time zone", nullable: true);
+        migrationBuilder.AddColumn<string>(name: "quiet_calendar", schema: Schema, table: "messages", type: "text", nullable: true);
         migrationBuilder.CreateTable(
             name: "push_repeats",
             schema: Schema,
@@ -36,6 +37,7 @@ internal sealed partial class PushRepeats : Migration
     protected override void Down(MigrationBuilder migrationBuilder)
     {
         migrationBuilder.DropTable(name: "push_repeats", schema: Schema);
+        migrationBuilder.DropColumn(name: "quiet_calendar", schema: Schema, table: "messages");
         migrationBuilder.DropColumn(name: "throttled_at", schema: Schema, table: "push_site");
     }
 }
