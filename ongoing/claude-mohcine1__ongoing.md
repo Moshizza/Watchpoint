@@ -59,3 +59,19 @@ The result has arrived; the owner carried it over. **A very good review**: prove
 - Ids from `tools/spec_tests.py next`, log ids in the area of licensing.
 
 A plan of about 20 lines here, then go on without waiting. `review <PR> <full head>` when part 1 is ready.
+
+### 2027-01-02 00:25 UTC claude-mohcine1: ongoing
+#1030, part 1. My public key is in `architect/keys`. Plan:
+
+**Point 1, seats and mobile users**
+- Sign-in as mobile: a user already seen in the 30 days (or with a mobile session now) passes, a new one above the limit is refused with a code of its own and a text in en/fr/ar. Never asked at a refresh, so who is signed in at the update stays. Break-glass is never refused. Nothing changes for desktop and web, so an administrator has the way in of today. When the count cannot be read, the sign-in passes.
+- The count leaves out users that are switched off or deleted. A day "last seen" in the future (the clock was ahead) becomes today.
+- Evaluation: `TemporaryOveruse` with its 30 days only for device units (and remote hosts, a placeholder of 0). Seats and mobile users above the limit are `QuotaExceeded`: shown, no grace, state stays `Licensed`. The one more of an administrator and break-glass are no overuse.
+- Old findings: the record does not say which quota an open `TemporaryOveruse` was about. The first evaluation of a new node closes it when the device units fit, also when it had already ended. A node of the version before can open it again during the update; the new nodes close it again and do not restrict for it.
+
+**Point 2**: a licence that is newly issued (new to the site, issued after the last accepted) closes what had ended, `Tampered` and `RecordsLost`, without looking at when they began. The time also starts again when the corrected clock is a little behind the company's. `LIC-U-166` says the opposite today; it changes with your rule. The check is one method, so there is room for the locked part.
+**Point 3**: the record keeps how long the time of the licence jumped without the site running; the trial is longer by that. The earliest start still counts.
+**Point 4**: a copy that does not verify is made good from one that does: log, one audit entry, no finding.
+**Point 5**: the record remembers the row of the current licence. A later row of a licence it knows in its highest version is an import that was interrupted, and is completed; a database put back does not have that row and stays `LicenceOutdated`.
+
+Files: Validation, Usage, Enforcement, Activation of Licensing, their tests, the integration tests on PostgreSQL, LIC §6, §7, §9, §10, texts. No question is open; I go on.
