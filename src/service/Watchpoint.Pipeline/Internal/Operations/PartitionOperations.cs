@@ -78,7 +78,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
         while (Patience - _time.GetElapsedTime(started) is var left && left > TimeSpan.Zero)
         {
             var here = _router.RunningWorker(partition) is not null && _ownership.OwnsPartition(partition);
-            var reply = here ? await WithinAsync(RunOnceAsync(partition, operation), IsAtOnce(name) ? Timeout.InfiniteTimeSpan : left, ct).ConfigureAwait(false)
+            var reply = here ? await WithinAsync(RunOnceAsync(partition, operation), IsAtOnce(name) && !_ownership.IsClustered ? Timeout.InfiniteTimeSpan : left, ct).ConfigureAwait(false)
                 : !_ownership.IsClustered ? new OperationReply(OperationOutcome.NotTaken, default)
                 : await AskAsync(partition, operation, left < _attemptTimeout ? left : _attemptTimeout, ct).ConfigureAwait(false);
             notYet |= reply.IsNotYet; // later the owner only says that the time is over
@@ -88,7 +88,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                     return new PartitionOperationResult(reply.Body, here);
                 case OperationOutcome.Failed:
                     // The log of the owner says why. How far it came nobody knows.
-                    throw new PipelineException(PipelineErrors.OperationNotConfirmed());
+                    throw new PipelineException(PipelineErrors.OperationFailed());
                 case OperationOutcome.Unknown:
                     mayHaveRun = true;
                     break;
@@ -121,8 +121,11 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
         return OperationMessages.Write(await RunOnceAsync(partition, request).ConfigureAwait(false));
     }
 
-    /// <summary>Whether it is done without the log on a single node. It is never too late for it, and its caller waits: late is better than lost.</summary>
-    private bool IsAtOnce(string name) => !_ownership.IsClustered && _handlers.Value.TryGetValue(name, out var handler) && handler.AtOnce;
+    /// <summary>
+    /// Whether it is done without a look into the log. It is never too late for it: late is better than lost. On a single node its caller waits for it; in a cluster the
+    /// caller asks again, because another node may have the partition by then.
+    /// </summary>
+    private bool IsAtOnce(string name) => _handlers.Value.TryGetValue(name, out var handler) && handler.AtOnce;
 
     private static Error NotTaken(bool notYet) => notYet ? PipelineErrors.OperationNotYet() : PipelineErrors.OperationNotTaken();
 
@@ -199,8 +202,9 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 return new OperationReply(OperationOutcome.NotTaken, default);
             }
 
-            var atOnce = IsAtOnce(operation.Name);
+            var atOnce = IsAtOnce(operation.Name) && (!_ownership.IsClustered || handler.Knows(partition));
             var recorded = atOnce ? null : await RecordedAsync(partition, worker, handler).WaitAsync(worker.Stopped).ConfigureAwait(false);
+            var fence = _ownership.PartitionFence(partition);
             var dropped = 0L;
             var answer = await worker.InvokeAsync(
                 context =>
@@ -219,7 +223,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 return Volatile.Read(ref state) == Running ? OperationReply.NotYet : new OperationReply(OperationOutcome.NotTaken, default);
             }
 
-            if (atOnce)
+            if (atOnce && !_ownership.IsClustered)
             {
                 return new OperationReply(OperationOutcome.Done, answer.Body);
             }
@@ -229,7 +233,7 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 _ =>
                 {
                     var all = worker.DroppedRecords == dropped;
-                    if (!all)
+                    if (!all && !handler.AtOnce)
                     {
                         answer.Refused?.Invoke();
                     }
@@ -238,6 +242,18 @@ internal sealed class PartitionOperations : IPartitionOperations, IAsyncDisposab
                 },
                 worker.Stopped).ConfigureAwait(false)
                 && (answer.Written is null || await answer.Written.WaitAsync(worker.Stopped).ConfigureAwait(false));
+            if (!kept && handler.AtOnce && _ownership.OwnsPartition(partition) && _ownership.PartitionFence(partition) == fence)
+            {
+                // Refused for good while the partition is still here: no node will ever have the record, and it was done, as on a single node.
+                kept = await worker.InvokeAsync(
+                    _ =>
+                    {
+                        answer.Refused?.Invoke();
+                        return ValueTask.FromResult(true);
+                    },
+                    worker.Stopped).ConfigureAwait(false);
+            }
+
             return new OperationReply(kept ? OperationOutcome.Done : OperationOutcome.Unknown, answer.Body);
         }
         catch (Exception ex) when (ex is ChannelClosedException or OperationCanceledException or PipelineException)
