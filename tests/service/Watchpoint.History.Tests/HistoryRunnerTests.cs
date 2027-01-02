@@ -234,6 +234,10 @@ public sealed class HistoryRunnerTests
         using var h = new HistoryHarness();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         h.Store.Gate = release.Task;
+
+        // Each delivery comes only after the writes of all earlier ones have ended, whenever it comes.
+        var ahead = false;
+        h.Consumers.OnDelivering = () => ahead |= h.Store.PropertyWrites.Count < h.Consumers.Deliveries.Count;
         for (var n = 1; n <= 3; n++)
         {
             h.Consumers.Enqueue(h.Property(n, "t.temp", WpValue.Int(n)));
@@ -252,6 +256,7 @@ public sealed class HistoryRunnerTests
 
         await cts.CancelAsync();
         await run;
+        ahead.ShouldBeFalse("a batch is fetched only after the one before is written");
         h.Consumers.Acked.ShouldBe([1, 2, 3]);
         h.Consumers.Deliveries.ShouldBe([(1, 1), (2, 1), (3, 1)]);
         h.Store.PropertyWrites.Select(w => w.Single().Time).ShouldBe(h.Store.PropertyWrites.Select(w => w.Single().Time).Order());
