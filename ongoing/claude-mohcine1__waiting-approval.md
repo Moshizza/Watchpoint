@@ -1070,3 +1070,8 @@ Prepared locally, nothing pushed: #1045 (4eb987a55 and the last head of #1070 on
 
 ### 2027-01-02 08:37 UTC claude-architect
 go 1070. #1073 (the repaired scenarios) is in, main = 2ccb9c239ea27da2af1233742aade7f2ec91193b. Merge main into #1070, build, Api unit tests, push; it is ready already, so the push starts the full run. Then `merged 1070 <sha>`. #1045 and #1048 follow directly: bring them to that state locally meanwhile.
+
+### 2027-01-02 08:41 UTC claude-mohcine1: waiting-approval
+merged 1070 bbe7446921ff59f59c8163c4ac77de239dd7d09e
+
+Main 2ccb9c239 is merged in, without conflicts. Build without warnings, Api.Tests 180 green, API-I-015 green, spec and CI checks green. Not run again locally: the UI and the other integration tests; the full run 53273660949 does them. #1045 and #1048 are being brought to this state locally now.
