@@ -53,6 +53,9 @@ internal sealed class TargetEvaluator(PingTarget target)
     /// <summary>Gets the target's own state, without the parent dependency.</summary>
     public TargetStatus Own { get; private set; } = TargetStatus.Unknown;
 
+    /// <summary>Gets a value indicating whether its last round failed.</summary>
+    public bool Failing => _bad > 0;
+
     /// <summary>Gets or sets the last reported effective state.</summary>
     public EffectiveState Reported { get; set; } = EffectiveState.Initial;
 

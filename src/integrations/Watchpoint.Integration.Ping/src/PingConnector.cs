@@ -121,6 +121,20 @@ internal sealed class TargetRuntime(PingTarget target, int position)
 
         return false;
     }
+
+    /// <summary>Whether an ancestor fails its checks, but not for long enough to be down.</summary>
+    public bool ParentFailing()
+    {
+        for (var parent = Parent; parent is not null; parent = parent.Parent)
+        {
+            if (parent.Evaluator.Failing)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }
 
 /// <summary>
@@ -594,7 +608,7 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
             var runtime = pending.Pop();
             var next = runtime.Evaluator.Effective(runtime.ParentDown());
             var previous = runtime.Evaluator.Reported;
-            if (next != previous)
+            if (next != previous && !Waits(runtime, previous, next, ownRound: runtime == root))
             {
                 runtime.Evaluator.Reported = next;
                 ReportTransition(runtime, previous, next);
@@ -606,6 +620,14 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
             }
         }
     }
+
+    /// <summary>
+    /// The targets behind a switch are not checked at the same moment as it. One that seems down waits while the switch fails too, until it is
+    /// decided whether the switch is down; and after the switch came back, until its own checks say something: each would raise an alarm otherwise.
+    /// </summary>
+    private static bool Waits(TargetRuntime runtime, EffectiveState previous, EffectiveState next, bool ownRound) =>
+        next.Status == TargetStatus.Down
+        && (previous.ParentDown ? !ownRound || !runtime.Evaluator.Failing : previous.Status != TargetStatus.Down && runtime.ParentFailing());
 
     private void ReportTransition(TargetRuntime runtime, EffectiveState previous, EffectiveState next)
     {

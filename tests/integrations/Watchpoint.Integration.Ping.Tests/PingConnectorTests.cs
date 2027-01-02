@@ -192,8 +192,71 @@ public sealed class PingConnectorTests
 
         h.Check.Enqueue("sw", ScriptedCheck.Ok(1, 0));
         await h.RoundAsync(TimeSpan.FromSeconds(15));
+        await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "sw").Connectivity == Connectivity.Online);
+        h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "cam").Connectivity.ShouldBe(Connectivity.Unknown, "not checked since the switch came back");
+        h.Advance(TimeSpan.FromSeconds(15));
         await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "cam").Connectivity == Connectivity.Offline);
         h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "cam").Reason.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task PING_U_037_What_goes_and_comes_with_its_parent_is_never_reported_down()
+    {
+        // The camera is checked half an interval after the switch it is behind.
+        await using var h = await PingHarness.CreateAsync(new
+        {
+            defaults = new { downAfter = 2, upAfter = 2 },
+            targets = new object[] { new { id = "cam", address = "10.0.0.2", parent = "sw" }, new { id = "sw", address = "10.0.0.1" } },
+        });
+        await h.StartAsync();
+        h.Check.Default = ScriptedCheck.Ok(1, 0);
+        await RoundsAsync(2);
+        Health("cam").ShouldBe(Connectivity.Online);
+
+        // Everything behind the switch is gone. The camera is the first to have failed twice.
+        h.Check.Default = ScriptedCheck.Fail();
+        await CamAsync();
+        await SwAsync();
+        await CamAsync();
+        Health("cam").ShouldBe(Connectivity.Online, "the switch fails too: not decided yet");
+        await SwAsync();
+        (Health("sw"), Health("cam")).ShouldBe((Connectivity.Offline, Connectivity.Unknown));
+
+        // All back. The switch is up again before the camera is.
+        h.Check.Default = ScriptedCheck.Ok(1, 0);
+        await SwAsync();
+        await CamAsync();
+        await SwAsync();
+        (Health("sw"), Health("cam")).ShouldBe((Connectivity.Online, Connectivity.Unknown));
+        await CamAsync();
+        Health("cam").ShouldBe(Connectivity.Online);
+        h.Context.Sink.DeviceHealths.ShouldNotContain(d => d.Device.NativeId == "cam" && d.Connectivity == Connectivity.Offline);
+        h.Events("cam").ShouldBeEmpty();
+
+        // The switch stays gone for one check only, the camera for good: that is its own fault.
+        h.Check.Default = ScriptedCheck.Fail();
+        await CamAsync();
+        await SwAsync();
+        await CamAsync();
+        Health("cam").ShouldBe(Connectivity.Online);
+        h.Check.Enqueue("sw", ScriptedCheck.Ok(1, 0));
+        await SwAsync();
+        Health("cam").ShouldBe(Connectivity.Offline);
+        h.Events("cam").ShouldBe(["net.reachability.wentDown"]);
+
+        Connectivity Health(string id) => h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == id).Connectivity;
+        Task CamAsync() => CheckAsync("cam");
+        Task SwAsync() => CheckAsync("sw");
+        async Task CheckAsync(string id) => await h.Connector.RefreshAsync(
+            new RefreshScope([Handle(id)], IncludeServers: false), TestContext.Current.CancellationToken);
+        async Task RoundsAsync(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                await CamAsync();
+                await SwAsync();
+            }
+        }
     }
 
     [Fact]

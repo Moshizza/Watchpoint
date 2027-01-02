@@ -194,8 +194,9 @@ device until rules/overrides/registry change.
   referenced by a type's `defaultAlarmRules` whose type has at least one device in REG (or always
   for system templates), ensure **one site rule** exists with `TemplateKey` = template key, switched on unless the
   template has `"enabled": false`. Existing rules are never modified by templates (users may have edited them); template
-  updates are shown as "template changed" in the configuration UI (UIF). A site that runs already gets a template that is new to it in the same way, once: at the
-  start after the update, or when the package is installed. So what an administrator changed, switched off or deleted stays as it is.
+  updates are shown as "template changed" in the configuration UI (UIF). **An update on a running site**: a rule that is new to it is made once, at the
+  start after the update or when the package is installed, switched on or off as its template says; what an administrator changed, switched off or deleted stays as
+  it is.
 - **Template states** (alarm setting `templates`: key → `{ hash, dismissed }`): the SHA-256 of the
   template a site rule was installed from; `GET /api/v1/alarm-rule-templates` flags `changed`
   when the current template's hash differs (a user's edit of the rule is not a template change).

@@ -182,7 +182,9 @@ connector's `TestAsync` reports a clear message if neither works (`ping.icmp.not
   recovery.
 - Parent dependency: if the parent's own state (or that of any ancestor) is `down`, the child is
   reported `unknown` with reason `parentDown`; its own counters keep running; when the parent
-  recovers, the child's actual state is reported. A degraded round while `down` or `unknown`
+  recovers, the child's actual state is reported. Parent and child are not checked at the same moment, and nothing behind a failed switch may raise an
+  alarm of its own (#77): a child that would be reported `down` keeps its last state while the last round of an ancestor failed and it is not decided whether that
+  one is down; after the ancestor came back the child stays `parentDown` until a round of its own failed or it is up. A degraded round while `down` or `unknown`
   counts toward `upAfter` and recovers to `degraded`.
 - Events on reported transitions: → `down` `wentDown`; `down` → `up`/`degraded` `cameUp`;
   → `degraded` `degraded`. None to or from a `parentDown` state (no alarm storm) and none for the
