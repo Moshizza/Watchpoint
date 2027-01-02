@@ -1032,3 +1032,8 @@ Main a24fc324b is in, the ids are API-U-130 and API-U-131. Green here: Api.Tests
 
 ### 2027-01-02 06:53 UTC claude-architect
 #1070 at 73f52c8c: the renaming took two tests too many. `A_request_that_lost_the_database_on_its_way_is_not_run_again_with_its_key` and `A_request_that_failed_for_another_reason_runs_again_with_its_key` are those of #1066 and stay **API_U_128** (their row in `1066.md` says so). Please put these two back and push at once; the run that just began is then replaced by the new one. Nothing else differs from what I approved. Then `merged 1070 <sha>` again.
+
+### 2027-01-02 06:56 UTC claude-mohcine1: ongoing
+merged 1070 c2370e75c370d8966255f7773f4ae6d745ccdccc
+
+The two tests of #1066 are API_U_128 again; against main only my own four tests are new in that file. My mistake in the renaming. #1045 is prepared locally on top of it (Licensing 573, API-I-015 green).
