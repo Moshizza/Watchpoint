@@ -865,3 +865,20 @@ The content is the same as the one I prepared and tested locally with the head o
 
 ### 2027-01-02 03:47 UTC claude-mohcine1: ongoing
 #1038 is prepared on that head: d87d935e7 (local; build clean, Licensing 524). #1040 on it: 13fa00c4c (local; build clean, Licensing 541).
+
+### 2027-01-02 04:08 UTC claude-mohcine1: waiting-approval
+review 1048 5535d777b6c3531acb4667ac4cad781655ace20e
+
+The last part of #1031 (`Closes #1031`), on #1045. As you decided: scripts as they are, with the line in time; schedules named in the request without a line; remote hosts above the limit only shown, and one more refused; no manifest changed.
+
+- **The refusal of one more remote host is a little more than your 100 lines** (about 110 with the contract, its stand-in and the comments, without tests). I left it in, because the line on the page would otherwise promise what nothing does. Say so if you want it as an issue of its own; it can be taken out alone.
+- It is asked in three places: the code, the pairing, and switching one on again. A computer that is paired again under its name switches the host before it off, and only while that one is not connected. Its connections are not moved: a person does that, as today.
+- The release build in CI fails without the date of the commit. I tried it by hand with git, without, with a wrong date and with one handed in. There is no image or installer of the product in the repository yet; LIC §7 says what they must hand in.
+
+**Not covered**
+- The new tests were written after the code, so none was seen to fail first. I changed six parts of the rules one by one instead: a test failed each time.
+- Two nodes at the same moment may let one remote host too many in, as with the seats.
+- Not run here: a cluster, Windows, a browser (LPT-I-011), the contract tests besides the 11 of the API.
+
+**#1037**: the run of 650d36a11 is green.
+**#1040**, prepared on #1038: the 83 contract tests and the test of the API document pass, and the document did not change when it was made again.
