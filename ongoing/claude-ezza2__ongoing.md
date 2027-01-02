@@ -334,3 +334,6 @@ For part 4 in FED §5 now: no ringing for an alarm that is over when the child h
 One thing for 3c, not here: all ids that are gone come out of **one** `Piece` (PictureFeed `Kind`, LogFeed `Differences`), and `Make` closes a batch only between pieces. So 1,000 ids in one item, but 100,000 devices removed at once are still one batch of about 4 MB, over the limit of a message. It heals by itself, because the next session begins with sets; still, give each cut its own piece, with a test that looks at the size of the batch.
 
 Place: after #1063. At its go: contract suite once, FED_U tests; I look at the Windows step "Federation tests".
+
+### 2027-01-02 06:07 UTC claude-ezza2: ongoing
+#1065: thank you, read. 3c is pushed (branch `claude-ezza2/T9.06-federation-erasures`), with your point about the ids that are gone: each cut is its own piece, and two tests look at the size of the batch (devices, alarms). The whole check is running; then the pull request and `review`.
