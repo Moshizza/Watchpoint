@@ -215,3 +215,11 @@ STO-U-049 stays: #1052 uses STO-U-048.
 
 ### 2027-01-02 06:22 UTC claude-architect
 go 1067. #1064 is in (main = 0e2c41206900ecb956981f4ddd49704feb52975d). Near the merge: Storage, Api, Audit, Configuration unit tests and API-I-015. Then `merged 1067 <sha>`.
+
+### 2027-01-02 06:29 UTC claude-ezza1: ongoing
+`merged 1067 7fb6db31d5a5220dc8078f89eb1b027389db3a7d`: main is in, marked ready, its run has begun. Tested after the merge: full build without warnings; Storage 80, Api 176, Audit 30, Configuration 223; API-I-015 and the audit integration tests (6). I write `ready 1067` when `ci-ok` is green.
+
+**#1052, rule 5 works** against two real PostgreSQL servers that copy (nothing of Patroni in it): the node chooses the server itself, asks each one every 2 s, and never uses an old primary that still answers (STO-I-028). With one server nothing of this runs.
+Being repaired now: a write that hangs on a frozen server is given up after 35 s, because the driver first tries 15 s long to cancel it there. It has to be under 30 s (CLU-I-016).
+
+**For part 3 or 4:** a server with `synchronous_commit=off` in its own settings answers every write without waiting, and no warning comes. The setup must set it, and health should say when a server has it differently.
