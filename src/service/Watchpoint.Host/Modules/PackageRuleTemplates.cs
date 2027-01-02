@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Kernel.Ids;
 
 namespace Watchpoint.Host.Modules;
 
@@ -40,4 +41,13 @@ internal sealed class PackageRuleCheck : IPackageRuleCheck
 {
     /// <inheritdoc />
     public string? WhyUnusable(JsonElement document) => AlarmRuleTemplates.WhyUnusableInPackage(document.GetRawText());
+}
+
+/// <summary>The standard alarm rules of a type are made before its first device reports (spec ALM §4.4, IRT §7.4).</summary>
+/// <param name="services">The services; the alarms module may not be installed.</param>
+internal sealed class RulesOfNewTypes(IServiceProvider services) : INewDeviceTypes
+{
+    /// <inheritdoc />
+    public Task PrepareAsync(IReadOnlyCollection<TypeId> types, CancellationToken ct) =>
+        services.GetService<IDefaultAlarmRules>()?.EnsureAsync(types, ct) ?? Task.CompletedTask;
 }

@@ -93,6 +93,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     public IUpgradePolicy? Policy { get; init; }
 
+    public INewDeviceTypes? NewTypes { get; init; }
+
     public InboundRouter Router { get; }
 
     public ConnectorMeter Meter { get; }
@@ -276,7 +278,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, Admission ?? new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
             _loggers.CreateLogger<ConnectionManager>(), () => Random(), Ownership, Audit, Policy, Repository, Repository,
-            registryCatchUp: Registry);
+            registryCatchUp: Registry, newTypes: NewTypes);
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];

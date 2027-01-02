@@ -552,6 +552,10 @@ time of the last sign of life, without a change of state, a record or an entry i
   2,000. Of 20,058 devices the commands took 0.8 s (median) and 6.5 s at most. Of 50,242 they took up to 20 s and more: the
   first state of all devices passes at `Ingest:ConnectionRate` (2,000/s, PIP §8), and the result of a command and the state that
   confirms it wait behind it. It is the same at every start with nothing to import, so it is not the import.
+- **The first device of a type** (#77): before a type that the connection did not have gets into the device map, the node gets ready for it (`INewDeviceTypes`; the host has
+  the alarms module make the standard rules of the type, ALM §4.4). Until then the sink holds what the devices report, as for every device that is not in the map, and
+  also what a device reports that was found long ago and is imported by hand now. After 10 s, or when it fails, the map goes on without it (log 1834): the devices report, and
+  the alarms look at their state later. A type the node knows costs nothing.
 - **The first state of new devices** (#872) does not depend on what the sink holds: `ConnectorBase` reads the state again of the devices that
   a rebuild adds to the map (INT §9, INT-C-037). Measured with 50,242 new devices, once with the first import and once on a connection that
   ran without them: 3 s after the import every device had its values (readers of the simulator have none), also with 46,742 held
@@ -972,6 +976,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1818 | Warning | Connection {ConnectionId}: the old instance has not ended after {Patience}; no new one starts until it has |
 | 1820 (T1.16) | Information | Connection {ConnectionId} ({Name}) state {From} → {To}: {Reason} |
 | 1821–1826 (T1.16) | Error/Warning | StatusChanged handler failed; state not recorded; runtime operation failed; connection created/updated/deleted by actor (Information); connection not loaded; plain HTTP allowed |
+| 1834 (T4.08) | Warning | Connection {ConnectionId}: the standard alarm rules of {Types} were not ready in time; what the devices report goes on without them |
 | 1831–1833 (T1.16) | Warning | Reconciliation failed; inventory item skipped (type unknown); device map not rebuilt |
 | 1854 (T1.16h) | Warning | Inbound TCP connections over the limit of a listener (once a minute) |
 | 1841–1847 (T1.16) | Warning | Ingest failed (retrying); observation rejected; buffered observations dropped at stop; store failed; secret unavailable (code only); inbound request refused; inbound handler failed |

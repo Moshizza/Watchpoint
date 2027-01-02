@@ -197,7 +197,10 @@ device until rules/overrides/registry change.
   updates are shown as "template changed" in the configuration UI (UIF). **An update on a running site**: a rule that is new to it is made once, at the
   start after the update or when the package is installed, switched on or off as its template says; what an administrator changed, switched off or deleted stays as
   it is.
-- **The first look** (#77): a rule is evaluated when a record of a device comes, and the first device of a type may be down before its rule is made. So a rule that
+- **The rules come first** (#77): what the first device of a type reports is let through only after the rules of its type are made (`IDefaultAlarmRules`, IRT §7.4), so
+  they see its first event, health and value, and counts and sequences begin with it. In a cluster 3 s more pass, in which every node reads the rule (STO §7.4); no node is
+  asked, so one that is away holds up nobody. Each node does this once per type.
+- **The first look** (#77) is for what is left: an update brings new rules for devices that are there already, or the rules were not made within the limit. A rule is evaluated when a record of a device comes. So a rule that
   the installer made, that is on and that nobody saved since, looks once at the devices as they are, on the ticks after it is there: triggers `OnHealth` and
   `OnState`, each partition at its own devices, at most half of `Alarms:TickBudget` per tick, not during a recovery. What holds is raised as a record would have
   raised it, as of the time since when it is so (the connectivity: since it changed; anything else: since the device last changed), and the start delay counts

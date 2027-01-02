@@ -932,6 +932,18 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         }
     }
 
+    /// <summary>
+    /// What <paramref name="next"/> contains gets into the map soon: its reports are held again, also those of a device that was known to be unknown because
+    /// nobody had imported it.
+    /// </summary>
+    public void Expect(DeviceMapSnapshot next)
+    {
+        lock (_lock)
+        {
+            _knownUnknown.RemoveWhere(t => InMap(next, t));
+        }
+    }
+
     /// <summary>Forgets the source times and the first states of the devices and servers that are no longer in the map.</summary>
     private void ForgetTargets(DeviceMapSnapshot map)
     {

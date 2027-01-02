@@ -40,6 +40,7 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
         }
 
         services.AddSingleton<IPackageRuleCheck, PackageRuleCheck>();
+        services.AddSingleton<INewDeviceTypes, RulesOfNewTypes>();
         services.AddWatchpointIntegrations(options);
         services.AddWatchpointConnections(BindUpgrade(BindConnections(context.Configuration.GetSection("Connections")), context.Configuration.GetSection("Upgrade")));
         var hosts = BindHosts(context.Configuration.GetSection("Hosts"));

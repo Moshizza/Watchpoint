@@ -88,6 +88,9 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1833, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the device map could not be rebuilt")]
     public static partial void DeviceMapFailed(ILogger logger, Exception exception, Guid connectionId);
 
+    [LoggerMessage(EventId = 1834, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the standard alarm rules of {Types} were not ready in time; what the devices report goes on without them")]
+    public static partial void NewTypesNotReady(ILogger logger, Exception exception, Guid connectionId, string types);
+
     [LoggerMessage(EventId = 1840, Level = LogLevel.Warning, Message = "Connection {ConnectionId} dropped {Count} reports for unknown devices in the last minute")]
     public static partial void UnknownDevices(ILogger logger, Guid connectionId, long count);
 

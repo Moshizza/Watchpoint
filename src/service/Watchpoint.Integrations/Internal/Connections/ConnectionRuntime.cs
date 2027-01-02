@@ -44,6 +44,9 @@ internal sealed class ConnectionRuntimeServices
 
     public required IRegistryReader Registry { get; init; }
 
+    /// <summary>Gets what gets the node ready for the first device of a type, when there is something to do.</summary>
+    public INewDeviceTypes? NewTypes { get; init; }
+
     public required ConnectionsOptions Options { get; init; }
 
     public required TimeProvider Time { get; init; }
@@ -68,6 +71,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     /// <summary>How long an instance ended by force may take before the connection says so.</summary>
     internal static readonly TimeSpan EndingPatience = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long the first device of a type waits for the node to get ready for it: the sink holds its reports longer (<see cref="ConnectionsOptions.UnknownDeviceHold"/>).</summary>
+    internal static readonly TimeSpan NewTypePatience = TimeSpan.FromSeconds(10);
 
     private static readonly TimeSpan _sinkDrain = TimeSpan.FromSeconds(5);
 
@@ -1828,7 +1834,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return;
         }
 
-        Track(Task.Run(() =>
+        Track(Task.Run(async () =>
         {
             int served;
             do
@@ -1844,7 +1850,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 try
                 {
                     var complete = !instance.Reconciling;
-                    instance.Services!.Map.Update(DeviceMapSnapshot.Load(_services.Registry, _connection.Id));
+                    var next = DeviceMapSnapshot.Load(_services.Registry, _connection.Id);
+                    await PrepareTypesAsync(instance, next).ConfigureAwait(false);
+                    instance.Services!.Map.Update(next);
                     instance.Services.Map.MarkRebuilt(complete);
                 }
                 catch (Exception ex)
@@ -1858,6 +1866,29 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             }
             while (Interlocked.Add(ref instance.MapRequests, -served) > 0);
         }));
+    }
+
+    /// <summary>
+    /// Before the first device of a type gets into the map: what it reports is held until then (IRT §7.4), and comes after the standard alarm rules of its type
+    /// (ALM §4.4). With a limit: a node that does not get ready must not keep its devices from reporting.
+    /// </summary>
+    private async Task PrepareTypesAsync(Instance instance, DeviceMapSnapshot next)
+    {
+        if (_services.NewTypes is not { } newTypes || next.Types.Except(instance.Services!.Map.Snapshot.Types).ToList() is not { Count: > 0 } types)
+        {
+            return;
+        }
+
+        var ct = instance.Stopping.Token;
+        instance.Services.Sink.Expect(next);
+        try
+        {
+            await newTypes.PrepareAsync(types, ct).WaitAsync(NewTypePatience, _time, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            IntegrationLog.NewTypesNotReady(_logger, ex, _connection.Id.Value, string.Join(", ", types));
+        }
     }
 
     private async Task<ConnectorCommandResult> ExecuteCoreAsync(ConnectorCommand command, CancellationToken ct)

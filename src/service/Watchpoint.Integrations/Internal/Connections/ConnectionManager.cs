@@ -85,7 +85,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         InventoryCoordinator inventory, ConnectionStateRecorder recorder, ConnectionsOptions options, TimeProvider time, ILogger<ConnectionManager> logger,
         Func<double>? random = null, IWorkOwnership? ownership = null, IAuditSink? audit = null, IUpgradePolicy? policy = null,
         IConnectionUpgradeRepository? upgrades = null, IUpgradeBatchRepository? batches = null, PtzOptions? ptz = null,
-        IRegistryCatchUp? registryCatchUp = null)
+        IRegistryCatchUp? registryCatchUp = null, INewDeviceTypes? newTypes = null)
     {
         _ptz = new PtzLocks(time, (ptz ?? PtzOptions.Default).HoldTime, (connection, camera, error) => IntegrationLog.CameraNotStopped(logger, connection.Value, camera.NativeId, error));
         _upgrades = upgrades ?? repository as IConnectionUpgradeRepository;
@@ -115,6 +115,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             Inventory = inventory,
             Recorder = recorder,
             Registry = registry,
+            NewTypes = newTypes,
             Options = options,
             Time = time,
             Logger = logger,

@@ -1,8 +1,14 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Storage;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -147,6 +153,38 @@ public sealed class TemplateInstallerTests : IDisposable
         _service.List().Single(r => r.Key == "pkg.off").Enabled.ShouldBeTrue("what the administrator switched stays");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("layer", "U")]
+    public async Task ALM_U_346_The_rules_of_a_new_type_are_in_force_before_its_first_device_reports(bool cluster)
+    {
+        await _installer.InstallAsync(Ct);
+        using var provider = TemplateTests.StandardLibrary();
+        var time = new TestClock();
+        var rules = new DefaultAlarmRules(_installer, provider.GetRequiredService<ITypeCatalog>(), time, new Revisions(cluster));
+        _demand.Keys.Add("std.ac.door.forced");
+
+        // A type without standard rules asks for nothing.
+        await rules.EnsureAsync([TypeId.FromTrusted("no.such.type")], Ct);
+        _service.List().ShouldNotContain(r => r.Key == "std.ac.door.forced");
+
+        var ready = rules.EnsureAsync([TypeId.FromTrusted("ac.door")], Ct);
+        if (cluster)
+        {
+            await Eventually.UntilAsync(() => time.TimersCreated > 0, because: "the other nodes read the rule meanwhile", ct: Ct);
+            _service.List().ShouldContain(r => r.Key == "std.ac.door.forced");
+            ready.IsCompleted.ShouldBeFalse();
+            time.Advance(DefaultAlarmRules.OtherNodes);
+        }
+
+        await ready.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        _service.List().ShouldContain(r => r.Key == "std.ac.door.forced");
+
+        // The next connection with the type waits for nothing.
+        rules.EnsureAsync([TypeId.FromTrusted("ac.door")], Ct).IsCompletedSuccessfully.ShouldBeTrue();
+    }
+
     private AlarmRule Template(string key) => _templates.Rules.Single(t => t.Key == key);
 
     private sealed class Demand : IDefaultRuleDemand
@@ -161,5 +199,18 @@ public sealed class TemplateInstallerTests : IDisposable
         public List<AlarmRule> Rules { get; } = [];
 
         IReadOnlyList<AlarmRule> IAlarmRuleTemplateSource.Templates => [.. Rules];
+    }
+
+    private sealed class Revisions(bool cluster) : IConfigurationRevisions
+    {
+        public bool HasOtherNodes => cluster;
+
+        public IReadOnlyList<string> Behind => [];
+
+        public void Start()
+        {
+        }
+
+        public Task<IPublishRevisions> CatchUpAsync(IReadOnlyCollection<string> parts, CancellationToken ct) => throw new NotSupportedException();
     }
 }

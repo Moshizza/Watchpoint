@@ -25,6 +25,8 @@ internal sealed class DeviceMapSnapshot
         // The sink resolves every imported device that is not orphaned (the ingest drops disabled targets itself).
         Ids = list.Where(d => !d.Device.Orphaned).ToFrozenDictionary(d => new DeviceKey(d.ServerNativeId, d.Device.NativeId), d => d.Device.Id);
 
+        Types = list.Where(d => !d.Device.Orphaned).Select(d => d.Device.Type.Id).ToFrozenSet();
+
         // The connector sees the imported, enabled, not orphaned devices (INT §7.2).
         Handles = list.Where(d => d.Device is { Enabled: true, Orphaned: false })
             .Select(d => new DeviceHandle(new DeviceKey(d.ServerNativeId, d.Device.NativeId), d.Device.Type.Id.Value, d.Device.Type.Version.ToString(),
@@ -36,6 +38,9 @@ internal sealed class DeviceMapSnapshot
     public FrozenDictionary<string, MappedServer> Servers { get; }
 
     public FrozenDictionary<DeviceKey, DeviceId> Ids { get; }
+
+    /// <summary>Gets the types of these devices.</summary>
+    public FrozenSet<TypeId> Types { get; }
 
     public FrozenDictionary<DeviceKey, DeviceHandle> Handles { get; }
 
