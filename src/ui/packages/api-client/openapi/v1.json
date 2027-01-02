@@ -26186,6 +26186,16 @@
                 "$ref": "#/components/schemas/SmsSettings"
               }
             ]
+          },
+          "push": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PushSettings"
+              }
+            ]
           }
         }
       },
@@ -37916,6 +37926,15 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "PushSettings": {
+        "type": "object",
+        "properties": {
+          "detailed": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

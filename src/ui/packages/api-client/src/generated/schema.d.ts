@@ -6079,6 +6079,7 @@ export interface components {
             webhook?: null | components["schemas"]["WebhookSettings"];
             quota?: null | components["schemas"]["QuotaSettings"];
             sms?: null | components["schemas"]["SmsSettings"];
+            push?: null | components["schemas"]["PushSettings"];
         };
         ChannelDto: {
             /** Format: uuid */
@@ -9139,6 +9140,10 @@ export interface components {
         };
         PushRegistrationBody: {
             code: null | string;
+        };
+        PushSettings: {
+            /** @default false */
+            detailed: boolean;
         };
         PushStateDto: {
             available: boolean;

@@ -32,9 +32,13 @@ public sealed class PushChannelTests : IDisposable
         var user = await UserAsync("Nadia", "apple-1");
         await SendAsync(user, NotificationPriority.Critical);
         var wire = _h.Relay.Sent.ShouldHaveSingleItem().Message;
-        foreach (var said in new[] { "Door", "HQ", "Lobby", "Main site", "Nadia", user.Value.ToString() })
+        wire.AsObject().Select(f => f.Key).ShouldBe(["id", "relayToken", "kind", "priority", "ttlSeconds", "collapseKey", "encrypted"], ignoreOrder: true);
+        var encrypted = Encoding.UTF8.GetString(Base64Url.DecodeFromChars(wire["encrypted"]!.GetValue<string>()));
+        var open = wire.DeepClone().AsObject();
+        open.Remove("encrypted");
+        foreach (var said in new[] { "Door forced", "Door 1", "Main site", "Nadia", user.Value.ToString() })
         {
-            wire.ToJsonString().ShouldNotContain(said);
+            (encrypted + open.ToJsonString()).ShouldNotContain(said);
         }
 
         (wire["kind"]!.GetValue<string>(), wire["priority"]!.GetValue<string>(), wire["ttlSeconds"]!.GetValue<int>()).ShouldBe(("alarm", "critical", 4 * 3600));
@@ -145,7 +149,7 @@ public sealed class PushChannelTests : IDisposable
         await _h.Config.SaveRosterAsync(roster, new Internal.Rosters.RosterDocument("Guards", null,
             [new Internal.Rosters.RosterEntryDocument(1, null, null, null, null, [new(User: first.Value), new(User: second.Value)])], [new(User: second.Value)]), 0, null, Ct);
         await _h.Router.SendAsync(Request(NotificationKind.AlarmRaised, [new RecipientRef.Roster(roster, TimeSpan.FromMinutes(5))], NotificationPriority.High, AlarmModelJson(),
-            context: AlarmContext() with { AlarmId = alarm.Id }), Ct);
+            [ChannelKind.Push], AlarmContext() with { AlarmId = alarm.Id }), Ct);
         await _h.Worker.RunOnceAsync(Push, Ct);
         await _h.Calls.RunOnceAsync(Ct);
         await _h.Worker.RunOnceAsync(Push, Ct);
