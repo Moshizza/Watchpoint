@@ -49,7 +49,7 @@ public static class FederationModule
         services.AddSingleton<SiteData>();
         services.AddSingleton(sp => new ChildServices(sp.GetRequiredService<SiteData>(), sp.GetRequiredService<LinkStore>(), sp.GetRequiredService<ILogConsumerFactory>(), sp.GetRequiredService<IEventLogReader>(),
             sp.GetRequiredService<IRegistryReader>(), sp.GetRequiredService<IStateReader>(), sp.GetRequiredService<IStateChangeFeed>(), sp.GetService<IHealthReader>(), sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton<ILinkWorks, LinkWorks>();
+        services.AddSingleton<ILinkWorks>(sp => new LinkWorks(sp.GetRequiredService<ChildServices>, sp.GetRequiredService<ILogger<LinkWorks>>()));
         services.AddSingleton<LinkSessions>();
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
         services.AddSingleton<LinkDialer>();

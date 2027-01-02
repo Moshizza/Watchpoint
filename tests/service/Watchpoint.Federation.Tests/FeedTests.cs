@@ -21,6 +21,9 @@ public sealed class FeedTests : IAsyncLifetime
 {
     private static readonly FederationFilter _all = new() { Alarms = new(), Events = new(), States = new() };
 
+    /// <summary>A step of the clock for what happens once a minute.</summary>
+    private static readonly TimeSpan _pause = TimeSpan.FromSeconds(10);
+
     private readonly FakeTimeProvider _clock = TestTime.CreateProvider();
     private readonly ChildSamples _samples = new();
     private readonly ChildStates _states = new();
@@ -337,12 +340,12 @@ public sealed class FeedTests : IAsyncLifetime
         await using var central = Connect();
         await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.SetEnd).ShouldBe(1));
         var late = _samples.Open();
-        await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.Alarm).ShouldBe(1));
+        await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.Alarm).ShouldBe(1), _pause);
         central.Of("log")[^1].Read<AlarmDocument>().Id.ShouldBe(late.Id.Value);
 
         // Gone here, and no record said so.
         _samples.Data.Close(late);
-        await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.Removed).ShouldBe(1));
+        await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.Removed).ShouldBe(1), _pause);
         central.Of("log")[^1].Read<RemovedDocument>().Ids.ShouldBe([late.Id.Value]);
         central.Of("log").Count(i => i.Kind == ItemKinds.SetBegin).ShouldBe(1, "no whole set was needed");
     }
@@ -358,7 +361,7 @@ public sealed class FeedTests : IAsyncLifetime
         return connection;
     }
 
-    private Task SoonAsync(Action check) => Connected.SoonAsync(_clock, check);
+    private Task SoonAsync(Action check, TimeSpan? step = null) => Connected.SoonAsync(_clock, check, step);
 
     /// <summary>A session as the central has it.</summary>
     private sealed class Connected : IAsyncDisposable
@@ -406,9 +409,9 @@ public sealed class FeedTests : IAsyncLifetime
 
         public Task ReceivesAsync(string log, long place) => SoonAsync(_clock, () => Batches.Where(b => b.Upto.Log == log).Select(b => (long)b.Upto.Position_).LastOrDefault().ShouldBe(place));
 
-        public static Task SoonAsync(FakeTimeProvider clock, Action check) => Eventually.UntilAsync(() =>
+        public static Task SoonAsync(FakeTimeProvider clock, Action check, TimeSpan? step = null) => Eventually.UntilAsync(() =>
         {
-            clock.Advance(TimeSpan.FromMilliseconds(500));
+            clock.Advance(step ?? TimeSpan.FromMilliseconds(500));
             try
             {
                 check();
