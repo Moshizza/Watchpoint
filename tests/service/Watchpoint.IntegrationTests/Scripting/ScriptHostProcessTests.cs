@@ -30,6 +30,9 @@ public sealed class ScriptHostProcessTests
         export async function stored() { return await storage.get("k"); }
         """;
 
+    /// <summary>The id of the first handler that the code registered: its events.</summary>
+    private static string EventOf(ScriptDeployment deployment) => System.Text.Json.JsonDocument.Parse(deployment.Handlers[0]).RootElement.GetProperty("id").GetString()!;
+
     [Fact]
     public async Task SCR_I_001_Real_script_host_deploys_invokes_and_logs()
     {
@@ -41,7 +44,7 @@ public sealed class ScriptHostProcessTests
         deployment.Handlers.Count.ShouldBe(5);
         node.Manager.State.ShouldBe(HostState.Ready);
         (await node.InvokeAsync(id, "export:add", "{\"a\":2,\"b\":40}")).Result.ShouldBe("42");
-        (await node.InvokeAsync(id, "event:1", "{\"source\":\"door-7\"}")).Result.ShouldBe("1");
+        (await node.InvokeAsync(id, EventOf(deployment), "{\"source\":\"door-7\"}")).Result.ShouldBe("1");
         (await node.InvokeAsync(id, "export:stored")).Result.ShouldBe("\"value of k\"");
         await Until(() => node.Logs.Contains("event door-7"));
         node.Calls.ShouldContain(c => c.Method == "storage.get" && c.Arguments == "[\"k\"]" && c.ScriptId == id);
@@ -96,12 +99,12 @@ public sealed class ScriptHostProcessTests
     {
         await using var node = await Node.StartAsync();
         var id = Guid.NewGuid();
-        await node.DeployAsync(id, 1, Basics);
-        (await node.InvokeAsync(id, "event:1", "{\"source\":\"a\"}")).Result.ShouldBe("1");
+        var deployment = await node.DeployAsync(id, 1, Basics);
+        (await node.InvokeAsync(id, EventOf(deployment), "{\"source\":\"a\"}")).Result.ShouldBe("1");
 
         node.Launcher.Last!.Kill();
         await Until(() => node.Manager.State != HostState.Ready);
-        var buffered = Enumerable.Range(0, 3).Select(i => node.InvokeAsync(id, "event:1", $"{{\"source\":\"b{i}\"}}")).ToList();
+        var buffered = Enumerable.Range(0, 3).Select(i => node.InvokeAsync(id, EventOf(deployment), $"{{\"source\":\"b{i}\"}}")).ToList();
 
         var results = await Task.WhenAll(buffered);
         results.Select(r => r.Result).ShouldBe(["1", "2", "3"]);
@@ -124,7 +127,7 @@ public sealed class ScriptHostProcessTests
             _ => Error.Create(ErrorKind.Unprocessable, ScriptErrors.ApiUnknownMethod),
         });
         var id = Guid.NewGuid();
-        await node.DeployAsync(id, 1, """
+        var deployment = await node.DeployAsync(id, 1, """
             import { on, devices, commands, alarms, log } from "watchpoint";
             on.event({ path: "doorPosition.forced" }, async (e) => {
               const door = await devices.get(e.source);
@@ -139,7 +142,7 @@ public sealed class ScriptHostProcessTests
             });
             """);
 
-        var result = await node.InvokeAsync(id, "event:1", "{\"source\":\"door-7\",\"path\":\"doorPosition.forced\"}");
+        var result = await node.InvokeAsync(id, EventOf(deployment), "{\"source\":\"door-7\",\"path\":\"doorPosition.forced\"}");
 
         result.Result.ShouldBe("{\"moved\":[\"cam-1\"],\"alarm\":\"alarm-1\"}");
         node.Calls.Select(c => c.Method).ShouldBe(["devices.get", "devices.linked", "commands.send", "commands.send", "alarms.raise"]);

@@ -21,7 +21,9 @@ internal sealed class AlarmAudit(TimeProvider time, ILogger<AlarmAudit> logger, 
     public void Logged(LogEnvelope record, bool reportAsked)
     {
         ArgumentNullException.ThrowIfNull(record);
-        if (record.Corr.Script is not { } script || !_outbox.IsActive)
+
+        // What a script did itself: a rule that answers an event of a script is the system's doing.
+        if (record.Corr.Script is not { } script || record.Origin.Type != RecordOriginType.Script || !_outbox.IsActive)
         {
             return;
         }

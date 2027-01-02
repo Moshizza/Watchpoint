@@ -618,6 +618,14 @@
           "label": "Export video",
           "description": "Take recorded video out of the system."
         }
+      },
+      "events": {
+        "emit": {
+          "script": {
+            "label": "Emit events from scripts",
+            "description": "Let a script emit the events it declares. They can raise alarms and start other things, and stand in the journal."
+          }
+        }
       }
     },
     "family": {
@@ -898,6 +906,9 @@
       "suspended": {
         "title": "A script was suspended after repeated failures"
       }
+    },
+    "script": {
+      "title": "{title}"
     }
   },
   "signIn": {

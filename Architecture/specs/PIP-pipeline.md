@@ -745,7 +745,7 @@ Notes (T1.10):
 ```csharp
 public interface IPartitionSubscriber
 {
-    int Order { get; }                                            // STA 100, EVT 150, CMD 200, ALM 300, EVT live 350, AUT 400, SCR 450, NOT 500
+    int Order { get; }                                            // STA 100, EVT 150, CMD 200, ALM 300, EVT live 350, AUT 400, NOT 500 (scripts follow the log instead, SCR §8)
     string Name { get; }
     // Called on the partition worker thread; must not do I/O; must be fast (< 1 ms typical).
     void OnRecords(PartitionContext context, IReadOnlyList<LogRecord> records);

@@ -2,9 +2,12 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Configuration;
+using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.History.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
@@ -13,6 +16,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Scripting.Contracts;
 using SortDirection = Watchpoint.Audit.Contracts.SortDirection;
@@ -60,7 +64,7 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         string Grant(string permission, params DeviceId[] on) => $$$"""{"permission":"{{{permission}}}","scope":{"devices":[{{{string.Join(",", on.Select(d => $"\"{d.Value:D}\""))}}}]}}""";
         await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"door-robot","displayName":"Door robot","kind":"script","authSource":"none"}"""));
         await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Create, $$"""
-            {"grants":[{{Grant("operate.devices.view", door, cameras[0], cameras[2])}},{{Grant("commands.ptz.gotoPreset", cameras[0])}},{{Grant("alarms.view", door, cameras[0])}},
+            {"grants":[{{Grant("operate.devices.view", door, cameras[0], cameras[2])}},{{Grant("operate.events.view", door)}},{{Grant("commands.ptz.gotoPreset", cameras[0])}},{{Grant("alarms.view", door, cameras[0])}},
             {{Grant("alarms.raise.script", door)}},{{Grant("alarms.comment", door)}},{{Grant("alarms.close", door)}},
             {"permission":"commands.openable.open","scope":{"devices":["{{door.Value:D}}"]},"constraints":{"requireFourEyes":true} }]}
             """));
@@ -75,6 +79,8 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
                 ["main.js"] = """
                     import { on, devices, commands, alarms } from "watchpoint";
                     const said = async (ask) => { try { return await ask(); } catch (e) { return e.code; } };
+                    let last = null;
+                    export function done() { return last; }
                     on.event({ path: "doorPosition.forced" }, async (e) => {
                       const door = await devices.get(e.source);
                       const cameras = await door.linked("cameraViews");
@@ -83,7 +89,7 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
                       const open = await commands.send(door, "openable.open");
                       const alarm = await alarms.raise({ title: `Forced: ${door.name}`, priority: 200, source: door.id });
                       await alarms.comment(alarm, "Cameras moved");
-                      return { moved, door: { waits: open.awaitingApproval, outcome: open.outcome }, alarm: alarm.id, name: door.name, open: await alarms.query(),
+                      last = { moved, door: { waits: open.awaitingApproval, outcome: open.outcome }, alarm: alarm.id, name: door.name, open: await alarms.query(),
                         elsewhere: await said(() => alarms.raise({ title: "x", priority: 200, source: cameras[0].id })),
                         system: await said(() => alarms.raise({ title: "x", priority: 200 })), close: await said(() => alarms.close(alarm)) };
                     });
@@ -93,11 +99,16 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         var scripts = node.Services.GetRequiredService<IScriptHost>();
         await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(script) is { Deployed: true }), TimeSpan.FromSeconds(60), "the script runs", ct: Ct);
 
-        // The trigger itself comes with the triggers of T8.04: until then the event is handed over by the test.
-        var run = await scripts.InvokeAsync(new ScriptInvocation(script, "event:1", $$"""{"source":"{{door.Value:D}}","path":"doorPosition.forced"}""", DateTimeOffset.UtcNow), Ct);
-
-        run.Result.ShouldNotBeNull($"{run.Error} {node.Problems()}");
-        var result = JsonDocument.Parse(run.Result).RootElement;
+        // The door says so itself; the script waits for it.
+        await ListensAsync(node);
+        await node.Services.GetRequiredService<IObservationIngest>().IngestAsync(
+            [new Observation { Id = Guid.CreateVersion7(), Kind = ObservationKind.Event, Device = door, Event = Watchpoint.Model.Contracts.EventPath.FromTrusted("doorPosition.forced"), Connection = ConnectionOf(node, door) }], Ct);
+        var result = default(JsonElement);
+        await Eventually.UntilAsync(async () =>
+        {
+            result = JsonDocument.Parse((await scripts.InvokeAsync(new ScriptInvocation(script, "export:done", "null", DateTimeOffset.UtcNow), Ct)).Result ?? "null").RootElement;
+            return result.ValueKind == JsonValueKind.Object;
+        }, TimeSpan.FromSeconds(60), "the event of the door started the script", ct: Ct);
         result.GetProperty("moved").EnumerateObject().ToDictionary(c => c.Name, c => c.Value.GetString()).ShouldBe(
             new Dictionary<string, string?> { [cameras[0].Value.ToString("D")] = "succeeded", [cameras[2].Value.ToString("D")] = ScriptErrors.ApiForbidden }, ignoreOrder: true);
         // What a second person has to approve is sent to nobody, and holds the script up for nothing.
@@ -107,10 +118,11 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
             result.GetProperty(refused).GetString().ShouldBe(ScriptErrors.ApiForbidden, refused);
         }
 
-        var shown = result.GetProperty("open").EnumerateArray().ShouldHaveSingleItem();
+        // The rule of the product for a forced door raises its own alarm beside that of the script.
+        var shown = result.GetProperty("open").EnumerateArray().Where(a => a.GetProperty("rule").GetString() != "std.ac.door.forced").ShouldHaveSingleItem();
         (shown.GetProperty("id").GetGuid(), shown.GetProperty("rule").GetString(), shown.GetProperty("title").GetString()).ShouldBe(
             (result.GetProperty("alarm").GetGuid(), "script.forced-door", "Forced: " + result.GetProperty("name").GetString()));
-        var alarm = node.Services.GetRequiredService<IAlarmQuery>().GetActive(AlarmFilter.All, EverythingScope.Instance).ShouldHaveSingleItem();
+        var alarm = node.Services.GetRequiredService<IAlarmQuery>().GetActive(AlarmFilter.All, EverythingScope.Instance).Where(a => a.Source.Script is not null).ShouldHaveSingleItem();
         (alarm.Id.Value, alarm.Source, alarm.State, alarm.Priority).ShouldBe((shown.GetProperty("id").GetGuid(), new AlarmSource(door, null, ScriptId.From(script)), AlarmState.Active, 200));
 
         // The commands, the refused one too, and the alarm are in the audit, with the script, its run and its identity.
@@ -267,6 +279,146 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         (await SecretsAsync("Scripting")).ShouldBe(0);
         node.Problems().ShouldNotContain("very-secret");
     }
+
+    [Fact]
+    public async Task SCR_I_010_An_event_of_a_script_is_in_the_journal_and_raises_the_alarm_of_a_rule_that_was_published_with_it()
+    {
+        // The node restarts in this process with the same signing key: the library must not sign with the one of the node before.
+        Microsoft.IdentityModel.Tokens.CryptoProviderFactory.Default.CacheSignatureProviders = false;
+        await using var node = await StartAsync("scr010", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var robot = Guid.CreateVersion7();
+        var script = Guid.CreateVersion7();
+        string Script(string events) => $$$"""
+            {"key":"meeting-rooms","name":{"default":"Rooms"},"identity":"{{{robot:D}}}","entry":"main.js","eventTypes":{{{events}}},
+             "files":{"main.js":"import { events } from 'watchpoint'; export async function full(count) { try { await events.emit('roomFull', { count, guest: 'Ana' }); return 'ok'; } catch (e) { return e.code; } }"}}
+            """;
+        const string Events = """{"roomFull":{"title":{"default":"Room is full"},"severity":"warning","fields":{"count":{"type":"integer","required":true},"guest":{"type":"string","personal":true}}}}""";
+        var rule = new AlarmRule
+        {
+            Id = AlarmRuleId.New(),
+            Key = "site.roomFull",
+            Name = LocalizedName.Of("Room is full"),
+            Trigger = new RuleTrigger.OnEvent(["sysevent:script.meeting-rooms.roomFull"], null, new EndMode.Immediate()),
+            Scope = new RuleScope { System = true },
+            Lifecycle = new LifecyclePolicy(),
+            Priority = 300,
+        };
+        var ruleDocument = AlarmDocuments.Of(rule).Content.GetRawText();
+
+        // The rule alone names an event that nobody declares; with the script it is right.
+        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"room-robot","displayName":"Room robot","kind":"script","authSource":"none"}"""));
+        (await DraftAsync(node, admin, (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, ruleDocument))).Problems.ShouldContain(p => p.Code == AlarmErrors.RuleEventKindUnknown);
+        await PublishWithProofAsync(node, admin, (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, ruleDocument), ("scripts.script", script, EntryOperation.Create, Script(Events)));
+
+        async Task<string?> EmitAsync(object count)
+        {
+            var scripts = node.Services.GetRequiredService<IScriptHost>();
+            await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(script) is { Deployed: true }), TimeSpan.FromSeconds(60), "the script runs", ct: Ct);
+            return (await scripts.InvokeAsync(new ScriptInvocation(script, "export:full", JsonSerializer.Serialize(count), DateTimeOffset.UtcNow), Ct)).Result;
+        }
+
+        IReadOnlyList<Alarm> Alarms() => node.Services.GetRequiredService<IAlarmQuery>().GetActive(AlarmFilter.All, EverythingScope.Instance);
+        (await EmitAsync(12)).ShouldBe($"\"{ScriptErrors.ApiForbidden}\"", node.Problems());
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Create, """{"grants":[{"permission":"events.emit.script","scope":{"everything":true}}]}"""));
+        (await EmitAsync("many")).ShouldBe($"\"{ScriptErrors.ApiInvalidArguments}\"", node.Problems());
+        (await EmitAsync(12)).ShouldBe("\"ok\"", node.Problems());
+
+        await Eventually.UntilAsync(() => Task.FromResult(Alarms().Count == 1), TimeSpan.FromSeconds(30), "the rule raised its alarm", ct: Ct);
+        Alarms()[0].RuleId.ShouldBe(rule.Id);
+        IReadOnlyList<JournalEvent> journal = [];
+        await Eventually.UntilAsync(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            journal = (await node.Services.GetRequiredService<IHistoryQueries>().QueryEventsAsync(new EventQuery(now.AddHours(-1), now.AddHours(1), Kinds: ["script.*"]), new PageRequest(10), Ct)).Value.Items;
+            return journal.Count > 0;
+        }, TimeSpan.FromSeconds(60), "the journal has the event", ct: Ct);
+        var until = DateTimeOffset.UtcNow.AddHours(1);
+        (await node.Services.GetRequiredService<IHistoryQueries>().QueryEventsAsync(new EventQuery(until.AddHours(-2), until, Kinds: ["script.meeting-rooms.roomFull"]), new PageRequest(10), Ct))
+            .Value.Items.ShouldHaveSingleItem().Id.ShouldBe(journal[0].Id);
+        var shown = journal.ShouldHaveSingleItem();
+        (shown.Kind, shown.Severity, shown.TitleKey, shown.Origin).ShouldBe(
+            ("script.meeting-rooms.roomFull", Watchpoint.Model.Contracts.Severity.Warning, "events.script.title", new RecordOrigin(RecordOriginType.Script, script)));
+        shown.TitleArgs.GetRawText().ShouldContain("Room is full");
+        shown.Payload.GetRawText().ShouldContain("12");
+        shown.Payload.GetRawText().ShouldNotContain("Ana");
+
+        // The event goes only with the rule that names it.
+        var gone = await DraftAsync(node, admin, ("scripts.script", script, EntryOperation.Update, Script("{}")));
+        gone.Problems.Single(p => p.Code == ScriptErrors.EventInUse).Path.ShouldBe("/eventTypes");
+        (await DraftAsync(node, admin, ("scripts.script", script, EntryOperation.Delete, null))).Problems.ShouldContain(p => p.Code == ScriptErrors.EventInUse);
+
+        // After a start the rules find the events of the scripts again.
+        await node.RestartAsync(Ct);
+        node.Services.GetRequiredService<AlarmRuleService>().Get(rule.Id).IsSuccess.ShouldBeTrue();
+        node.Services.GetRequiredService<Watchpoint.Alarms.RuleSet>().Index.Rules.ShouldContain(r => r.Rule.Id == rule.Id, node.Problems());
+        (await EmitAsync(13)).ShouldBe("\"ok\"", node.Problems());
+        await PublishAsync(node, admin, ("scripts.script", script, EntryOperation.Delete, null), (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Delete, null));
+        node.Services.GetRequiredService<Watchpoint.Events.Contracts.ISystemEventCatalogue>().Find("script.meeting-rooms.roomFull").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task SCR_I_011_A_ring_of_scripts_events_and_an_alarm_rule_ends_at_the_limit_in_a_real_node()
+    {
+        await using var node = await StartAsync("scr011", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var robot = Guid.CreateVersion7();
+        var (events, alarms) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        string Script(string key, string emits, string code) => JsonSerializer.Serialize(new
+        {
+            key,
+            name = new { @default = key },
+            identity = robot,
+            entry = "main.js",
+            eventTypes = new Dictionary<string, object> { [emits] = new { title = new { @default = emits }, severity = "warning", fields = new { } } },
+            files = new Dictionary<string, string> { ["main.js"] = "import { on, events } from 'watchpoint';\n" + code },
+        });
+        var rule = new AlarmRule
+        {
+            Id = AlarmRuleId.New(),
+            Key = "site.ring",
+            Name = LocalizedName.Of("Ring"),
+            Trigger = new RuleTrigger.OnEvent(["sysevent:script.ring-events.asked"], null, new EndMode.Immediate()),
+            Scope = new RuleScope { System = true },
+            Lifecycle = new LifecyclePolicy(Repeat: RepeatBehaviour.NewAlarm),
+            Priority = 300,
+        };
+        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"ring-robot","displayName":"Ring robot","kind":"script","authSource":"none"}"""));
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Create, """
+            {"grants":[{"permission":"events.emit.script","scope":{"everything":true}},{"permission":"admin.systemEvents.view","scope":{"everything":true}},{"permission":"alarms.view","scope":{"everything":true}}]}
+            """));
+
+        // An alarm starts the one, its event starts the other, and the event of that raises the next alarm.
+        await PublishWithProofAsync(node, admin,
+            ("scripts.script", events, EntryOperation.Create, Script("ring-events", "asked", "on.event({ path: 'script.ring-alarms.answered' }, () => events.emit('asked'));")),
+            ("scripts.script", alarms, EntryOperation.Create, Script("ring-alarms", "answered", "on.alarm({ transition: 'raised', rule: 'site.ring' }, () => events.emit('answered'));\nexport async function begin() { await events.emit('answered'); }")),
+            (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, AlarmDocuments.Of(rule).Content.GetRawText()));
+        var scripts = node.Services.GetRequiredService<IScriptHost>();
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(events) is { Deployed: true } && scripts.GetState(alarms) is { Deployed: true }), TimeSpan.FromSeconds(60), "the scripts run", ct: Ct);
+        await ListensAsync(node);
+        (await scripts.InvokeAsync(new ScriptInvocation(alarms, "export:begin", "null", DateTimeOffset.UtcNow), Ct)).Error.ShouldBeNull(node.Problems());
+
+        // Each run counts: five answers, five questions, and the alarm of the last one starts nothing more.
+        await Eventually.UntilAsync(() => Task.FromResult(node.ProblemsNaming(ScriptErrors.LimitChain).Count > 0), TimeSpan.FromSeconds(60), "the ring ended", ct: Ct);
+        node.Services.GetRequiredService<IAlarmQuery>().GetActive(AlarmFilter.All, EverythingScope.Instance).Count.ShouldBe(5, node.Problems());
+        IReadOnlyList<JournalEvent> journal = [];
+        await Eventually.UntilAsync(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            journal = (await node.Services.GetRequiredService<IHistoryQueries>().QueryEventsAsync(new EventQuery(now.AddHours(-1), now.AddHours(1), Kinds: ["script.*"]), new PageRequest(50), Ct)).Value.Items;
+            return journal.Count >= 10;
+        }, TimeSpan.FromSeconds(60), "the journal has the events", ct: Ct);
+        journal.CountBy(e => e.Kind).OrderBy(k => k.Key).ShouldBe([new("script.ring-alarms.answered", 5), new("script.ring-events.asked", 5)]);
+    }
+
+    /// <summary>Waits until the node reads its logs for the scripts: what was before starts nothing. Events are in two, that of the devices and that of the system.</summary>
+    private static Task ListensAsync(ConnectionNode node) =>
+        Eventually.UntilAsync(() => Task.FromResult(node.Logs.Entries.Count(e => e.EventId == 3028) >= 2), TimeSpan.FromSeconds(60), "the node listens for its scripts", ct: Ct);
+
+    private static ConnectionId ConnectionOf(ConnectionNode node, DeviceId device) =>
+        node.Registry.GetServer(node.Registry.GetDevice(device).Value.ServerId).Value.ConnectionId;
 
     private static async Task PublishWithProofAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
         await PublishWithProofAsync(node, await DraftAsync(node, owner, entries));

@@ -17,6 +17,9 @@ namespace Watchpoint.Alarms.Internal.Actions;
 /// <param name="Cause">The run of an automation that made the transition.</param>
 internal sealed record AlarmActionRequest(Alarm Alarm, AlarmRule Rule, AlarmActionSpec Action, int Index, DateTimeOffset At, AutomationRunId? Cause = null)
 {
+    /// <summary>Gets the script the transition comes from, if one did it or caused it: what the action does carries it on (spec SCR §8).</summary>
+    public ScriptCause? Script { get; init; }
+
     /// <summary>Gets what the handler adds to the record of the outcome.</summary>
     public Dictionary<string, object?> Facts { get; } = [];
 }
@@ -179,7 +182,7 @@ internal sealed class AlarmActionRunner
                 continue;
             }
 
-            var request = new AlarmActionRequest(transition.Alarm, rule, action, i, transition.At, transition.Actor.Run);
+            var request = new AlarmActionRequest(transition.Alarm, rule, action, i, transition.At, transition.Actor.Run) { Script = transition.Script };
             var partition = context.Partition;
             context.EnqueueSideEffect(new SideEffect(EffectId(transition, i), Class(action.Kind), "alarm." + AlarmMetrics.Camel(action.Kind.ToString()),
                 ct => RunAsync(handler, request, partition, recorder, ct), Timeout + TimeSpan.FromSeconds(5)));

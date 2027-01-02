@@ -20,6 +20,7 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _undeploys = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<InvocationResult>> _invocations = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (Guid Script, ScriptRun Run)> _running = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<Guid, (int Depth, long At)> _deepest = new();
     private readonly ConcurrentDictionary<Guid, long> _deployed = new();
     private readonly ConcurrentDictionary<Guid, bool> _strays = new();
     private readonly Dictionary<(Guid Script, long Version), (ScriptDocument Document, DateTimeOffset? Until)> _versions = [];
@@ -48,18 +49,19 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
     private void Answered(Loading loading, DeployResult result)
     {
         var id = loading.Script.ScriptId;
-        if (!loading.Answer(result))
+        void Note()
         {
             if (result.Ok)
             {
-                Stray(id);
+                _strays.TryRemove(id, out _);
+                _deployed[id] = loading.Script.Version;
+                Retire(id, loading.Script.Version);
             }
         }
-        else if (result.Ok)
+
+        if (!loading.Answer(result, Note) && result.Ok)
         {
-            _strays.TryRemove(id, out _);
-            _deployed[id] = loading.Script.Version;
-            Retire(id, loading.Script.Version);
+            Stray(id);
         }
     }
 
@@ -189,6 +191,7 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
         var id = NextId();
         var done = Pending(_invocations, id);
         _running[id] = (invocation.ScriptId, new ScriptRun(ScriptRunId.New(), invocation.Depth));
+        _deepest.AddOrUpdate(invocation.ScriptId, _ => (invocation.Depth, time.GetTimestamp()), (_, known) => known.Depth > invocation.Depth && IsRecent(known.At) ? known : (invocation.Depth, time.GetTimestamp()));
         try
         {
             await SendOrFailAsync(
@@ -209,6 +212,14 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
 
     /// <summary>The run of an invocation, when it is one of this script and goes on; the host may name any.</summary>
     public ScriptRun? RunOf(Guid scriptId, string invocationId) => _running.TryGetValue(invocationId, out var running) && running.Script == scriptId ? running.Run : null;
+
+    /// <summary>
+    /// How many runs of scripts led to what a script does outside of a run, in a timer for instance: as many as to the deepest of its runs that began in the last
+    /// minute. Two scripts that start each other with a timer in between are counted like this too (SCR §8).
+    /// </summary>
+    public int DepthOf(Guid scriptId) => _deepest.TryGetValue(scriptId, out var known) && IsRecent(known.At) ? known.Depth : 1;
+
+    private bool IsRecent(long at) => time.GetElapsedTime(at) < TimeSpan.FromMinutes(1);
 
     /// <summary>Completes what waits for a host message; returns <see langword="false"/> for messages the manager handles.</summary>
     public bool TryComplete(HostMessage message)
@@ -351,8 +362,8 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
 
         public Task<DeployResult> Done => _done.Task;
 
-        /// <summary>Gives the answer of the host; <see langword="false"/> when it comes too late.</summary>
-        public bool Answer(DeployResult result)
+        /// <summary>Gives the answer of the host; <see langword="false"/> when it comes too late. Whoever waits hears it after the node has noted it: a call that follows at once must find the version.</summary>
+        public bool Answer(DeployResult result, Action? note = null)
         {
             lock (_done)
             {
@@ -362,6 +373,7 @@ internal sealed class HostLink(int generation, IAsyncStreamWriter<NodeMessage> w
                 }
 
                 _answer = result;
+                note?.Invoke();
                 _done.TrySetResult(result);
                 return true;
             }

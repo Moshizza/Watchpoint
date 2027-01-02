@@ -99,7 +99,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
                 }
 
                 evaluator.SystemSequence = record.Sequence;
-                var requests = evaluator.Process(new AlarmInput.EventInput(kind, null, payload, at, replay));
+                var requests = evaluator.Process(new AlarmInput.EventInput(kind, null, payload, at, replay) { Script = record.Envelope.Corr.Script });
                 if (replay)
                 {
                     Replayed(partition).Add(requests);

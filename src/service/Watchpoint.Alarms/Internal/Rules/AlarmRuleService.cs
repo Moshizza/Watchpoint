@@ -32,8 +32,9 @@ internal sealed record AlarmRuleValidation(bool Valid, IReadOnlyList<AlarmRulePr
 /// <param name="templates">The template states: deleting the rule of a template dismisses the template (ALM §4.4); <see langword="null"/> keeps none.</param>
 /// <param name="calendarUsage">The guard against a calendar that is deleted while a rule starts to use it; <see langword="null"/> without scheduling.</param>
 /// <param name="writes">The direct writes; <see langword="null"/> writes to <paramref name="store"/> alone.</param>
+/// <param name="draftEvents">The events that scripts declare once a draft is published; <see langword="null"/> without scripts.</param>
 internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compiler, RuleSet rules, OverrideResolver overrideResolver, TemplateStates? templates = null,
-    ICalendarUsage? calendarUsage = null, AlarmWrites? writes = null) : IDisposable
+    ICalendarUsage? calendarUsage = null, AlarmWrites? writes = null, IDraftEventKinds? draftEvents = null) : IDisposable
 {
     private readonly AlarmWrites _writes = writes ?? AlarmWrites.Over(store, null);
     private Dictionary<AlarmRuleId, string> _placeTypes = [];
@@ -132,6 +133,25 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         }
     }
 
+    /// <summary>Compiles the rules again when one of them names an event of a script, and the scripts declare others than before.</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public async Task EventKindsChangedAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_all.Values.Any(r => RuleEventKinds.Of(r.Trigger).Any(k => k.StartsWith(RuleEventKinds.ScriptPrefix, StringComparison.Ordinal))))
+            {
+                Rebuild();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     /// <summary>Compiles the rules again when a device change gave a rule limited to places other types (spec ALM §4.2).</summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The rules with a problem after it, or none when nothing changed.</returns>
@@ -171,7 +191,8 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     {
         ArgumentNullException.ThrowIfNull(rule);
         Func<string, bool>? exists = calendarUsage is null || draft is null ? null : key => calendarUsage.Exists(key, draft);
-        var result = compiler.Compile(rule, OtherKeys(rule), exists, mayGoOn: isRollback ? _ => true : StoredUnchecked(rule.Id));
+        var then = draftEvents is null || draft is null ? compiler : compiler.With(kind => draftEvents.Exists(kind, draft));
+        var result = then.Compile(rule, OtherKeys(rule), exists, mayGoOn: isRollback ? _ => true : StoredUnchecked(rule.Id));
         return new AlarmRuleValidation(result.Problems.Count == 0, [.. result.Problems.Select(p => new AlarmRuleProblem(p.Code, p.Path, p.Args)), .. Unchecked(result)]);
     }
 

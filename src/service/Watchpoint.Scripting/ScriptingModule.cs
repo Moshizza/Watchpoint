@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Alarms.Contracts;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Configuration.Contracts;
@@ -10,6 +11,7 @@ using Watchpoint.Scripting.Internal.Configuration;
 using Watchpoint.Scripting.Internal.Gateway;
 using Watchpoint.Scripting.Internal.Host;
 using Watchpoint.Scripting.Internal.Storage;
+using Watchpoint.Scripting.Internal.Triggers;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Scripting;
@@ -44,7 +46,8 @@ public static class ScriptingModule
                 sp.GetServices<IScriptObserver>(),
                 sp.GetRequiredService<TimeProvider>(),
                 logger,
-                sp.GetRequiredService<ScriptingMetrics>());
+                sp.GetRequiredService<ScriptingMetrics>(),
+                sp.GetService<TriggerTable>());
         });
         services.AddSingleton<IScriptHost>(sp => sp.GetRequiredService<ScriptHostManager>());
         services.AddHostedService(sp => new ScriptHostServer(sp.GetRequiredService<ScriptHostManager>(), sp.GetRequiredService<ILoggerFactory>()));
@@ -70,12 +73,24 @@ public static class ScriptingModule
         services.AddSingleton<ScriptRunner>();
         services.AddHostedService(sp => sp.GetRequiredService<ScriptRunner>());
         services.AddSingleton<IOutsideWork>(sp => sp.GetRequiredService<ScriptRunner>());
-        services.AddConfigurationPart(ConfigurationParts.Scripts, (sp, _) =>
+        services.AddSingleton<ScriptEventTypes>();
+        services.AddSingleton<IDraftEventKinds>(sp => sp.GetRequiredService<ScriptEventTypes>());
+        services.AddConfigurationPart(ConfigurationParts.Scripts, async (sp, ct) =>
         {
             sp.GetRequiredService<ScriptRunner>().Changed();
-            return Task.CompletedTask;
+            await sp.GetRequiredService<ScriptEventTypes>().LoadAsync(ct).ConfigureAwait(false);
         });
         return services;
+    }
+
+    /// <summary>Reads the events that the published scripts declare. The host calls it on every node before the alarm rules are loaded, which name them.</summary>
+    /// <param name="services">The service provider.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public static Task LoadEventTypesAsync(IServiceProvider services, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<ScriptEventTypes>().LoadAsync(ct);
     }
 
     /// <summary>Lets the scripts begin; the host calls it when the partitions run.</summary>
@@ -103,9 +118,14 @@ public static class ScriptingModule
         services.AddSingleton<IScriptApiArea, DevicesArea>();
         services.AddSingleton<IScriptApiArea, CommandsArea>();
         services.AddSingleton<IScriptApiArea, AlarmsArea>();
+        services.AddSingleton<IScriptApiArea, EventsArea>();
         services.AddSingleton<IScriptApiArea, TimeArea>();
         services.AddSingleton<IScriptApiArea, StorageArea>();
         services.AddSingleton<IScriptApiArea, HttpArea>();
+        services.AddSingleton<TriggerTable>();
+        services.AddSingleton<TriggerCalls>();
+        services.AddSingleton<TriggerMatcher>();
+        services.AddHostedService<TriggerFollower>();
         services.AddSingleton<IScriptApiDispatcher>(sp => ActivatorUtilities.CreateInstance<ScriptApiGateway>(sp, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Watchpoint.Scripting")));
         return services;
     }

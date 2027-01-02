@@ -42,7 +42,7 @@ declaration files). Main parts:
 | **Devices** | Find devices (by id, name, location, type, tag), read properties and overall state, read history |
 | **Commands** | Send commands and **await their result** (`succeeded`, `failed` with reason, `verified`) |
 | **Alarms** | Raise custom alarms, comment, acknowledge (if granted), read alarms |
-| **Events** | Emit custom events (typed by a schema the script declares) |
+| **Events** | Emit events that the script declares |
 | **Virtual devices** | Create and update **virtual devices** owned by the script (e.g. a computed "Building occupancy" counter) that appear like any device in lists, synoptics and rules |
 | **Notifications** | Send through configured channels (e-mail, SMS, push, webhook) using templates |
 | **HTTP** | `fetch` to the **HTTP entries** of the site only, with timeouts |
@@ -57,6 +57,19 @@ open a door in Building B. Rights for script identities are granted with the sam
 and rights-copy tool as for people. Every call is checked when it is made, so a right that is
 taken away holds at once; without an enabled script user a script can do nothing. What its
 identity may not see looks to the script as if it did not exist.
+
+**What starts a script**: an event, another value of a property, an alarm, the end of a command.
+
+- Its script user must be allowed to see it: *devices* for properties and commands, *events* for events of devices, *system events* for events of the system and of other scripts, *alarms* for
+  alarms. What it may not see does not start the script, and no message says so. Look there first when a handler does not start.
+- **Only what happens from now on.** When the service restarts, or another node takes over, what happened in between starts nothing. So a script that follows something reads the present state
+  when it begins (outside of functions, with `devices.get` and `prop`), and then listens to the changes.
+- A script does not start itself, also not through the alarm that a rule raises from its event. Scripts that start each other, also through an alarm rule, stop after ten runs in a row, and the log
+  of the service says so. Three cases are not noticed: when the way goes through a device (a command changes the door, and the door starts the script), when it goes through an
+  automation, and when a timer waits longer than a minute. Take care there that it ends.
+- At most 1,000 calls wait for a script. What comes on top is dropped; the log says how many, and the other scripts and the alarms go on as usual.
+- Calls begin in the order of what happened, but up to eight of them run side by side. When one must be finished before the next begins, set `concurrent` to 1.
+- A name in a filter that fits no device, and a filter with a mistake, do not stop the script from being published: the log of the service says that the handler does not start.
 
 **Commands** of a script:
 
@@ -75,6 +88,15 @@ identity may not see looks to the script as if it did not exist.
 - More than 20 alarms in a minute are counted in an open one of the script that is at least as urgent. When there is none, at most 40 are raised in a minute.
 - **Write no names of persons into titles and comments.** They are kept with the alarm, and Watchpoint does not know that they are personal.
 - The audit says which script raised, commented, acknowledged or closed an alarm, and for which script user.
+
+**Events** of a script:
+
+- The script declares each event it emits, with a title, a severity and its fields. It can emit no others. Its script user needs the right *Emit events from scripts*.
+- They stand in the journal among the system events, and an [alarm rule](events-and-alarms.md) can react to them: its event is `script.`, the key of the script and the name of the event.
+  Script and rule can be published together.
+- An event that an alarm rule uses cannot be taken away, and its script neither be deleted nor get another key, until the rule is changed. Both can be done in one publish.
+- 60 events a minute, and at most 60 at once after a quiet time, each with at most 16 KB. More are refused.
+- **Write no names of persons into titles.** A field that holds data about a person is declared as personal: only who may see personal data sees it.
 
 **Requests to other systems** go only to the *HTTP entries* of the site that the script names. An entry has an https address, the methods
 allowed, and the headers that Watchpoint adds, for example an access key. Keys are entered as secret headers: nobody can read them again, and the

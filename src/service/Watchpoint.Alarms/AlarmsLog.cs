@@ -29,6 +29,9 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2644, Level = LogLevel.Error, Message = "The rules could not be compiled again after a change of the calendars; the next change tries again")]
     public static partial void CalendarRecompileFailed(ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 2659, Level = LogLevel.Error, Message = "The rules could not be compiled again after the scripts declared other events; the next change tries again")]
+    public static partial void EventKindRecompileFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(EventId = 2630, Level = LogLevel.Warning, Message = "Alarm action {Kind} for {AlarmId} failed: {Error}")]
     public static partial void ActionFailed(ILogger logger, string kind, Guid alarmId, string error);
 

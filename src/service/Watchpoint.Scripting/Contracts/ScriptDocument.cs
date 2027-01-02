@@ -1,3 +1,4 @@
+using Watchpoint.Events.Contracts;
 using Watchpoint.Kernel.Ids;
 
 namespace Watchpoint.Scripting.Contracts;
@@ -15,6 +16,9 @@ public sealed record ScriptDocument(Guid ScriptId, string Key, long Version, str
 
     /// <summary>Gets the HTTP entries it may use (SCR §9).</summary>
     public IReadOnlyList<Guid> HttpEndpoints { get; init; } = [];
+
+    /// <summary>Gets the events it declares, and no others may it emit (SCR §7 <c>events</c>).</summary>
+    public IReadOnlyList<SystemEventDefinition> EventTypes { get; init; } = [];
 
     /// <summary>Gets the limits.</summary>
     public ScriptLimits Limits { get; init; } = ScriptLimits.Default;

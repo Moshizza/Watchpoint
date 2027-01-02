@@ -80,6 +80,22 @@ public sealed class HistoryWriterTests : IDisposable
     }
 
     [Fact]
+    public void HIS_U_103_The_title_of_an_event_of_a_script_is_the_text_of_its_author_and_carries_no_field()
+    {
+        var body = new SysEventBody("script.doors.roomFull", new Dictionary<string, WpValue> { ["count"] = WpValue.Int(12), ["guest"] = WpValue.String("Ana") }, Severity.Warning, ["guest"], "Room is full");
+        var script = Watchpoint.Testing.Ids.TestIds.Uuid(67);
+
+        var row = _h.EventMapper().Map(_h.Record(80, HistoryRecordKinds.SysEvent, body, global: true, origin: new RecordOrigin(RecordOriginType.Script, script)), LogStream.Sys).ShouldNotBeNull();
+
+        (row.Kind, row.TitleKey).ShouldBe(("script.doors.roomFull", "events.script.title"));
+        row.TitleArgsJson.ShouldContain("Room is full");
+        row.TitleArgsJson.ShouldNotContain("12");
+        row.PayloadJson.ShouldContain("12");
+        row.PayloadJson.ShouldNotContain("Ana");
+        row.PersonalJson.ShouldNotBeNull().ShouldContain("Ana");
+    }
+
+    [Fact]
     public void HIS_U_002_System_events_and_notes_from_WP_SYS_get_sequence_zero()
     {
         var body = new SysEventBody(

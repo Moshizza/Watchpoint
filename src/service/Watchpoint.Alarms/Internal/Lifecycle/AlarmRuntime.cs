@@ -174,10 +174,10 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
                     var procedure = raise.Procedure ?? rule.Procedure;
                     var version = procedure is { } p ? procedures?.Current(p)?.Version : null;
                     transitions.AddRange(lifecycle.Raise(new RaiseSpec(rule, procedure, version, raise.TitleArgs), source, raise.Priority, raise.At, Guid.Empty,
-                        NewId(rule.Id, device, raise.At)));
+                        NewId(rule.Id, device, raise.At)).Select(t => t with { Cause = raise.Script }));
                     break;
                 case AlarmRequest.Resolve resolve:
-                    transitions.AddRange(lifecycle.Resolve(rule.Id, source, resolve.At));
+                    transitions.AddRange(lifecycle.Resolve(rule.Id, source, resolve.At).Select(t => t with { Cause = resolve.Script }));
                     break;
             }
         }

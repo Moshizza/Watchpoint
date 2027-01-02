@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Events.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -48,7 +49,7 @@ internal sealed class SiteHarness : IDisposable
         services.AddSingleton(TimeProvider.System);
         services.AddWatchpointModel();
         _library = services.BuildServiceProvider();
-        var types = new WithHolder(_library.GetRequiredService<ITypeCatalog>());
+        var types = Types = new WithHolder(_library.GetRequiredService<ITypeCatalog>());
         Registry = new FakeRegistry(types);
         Root = Registry.AddLocation("Site", null);
         BuildingA = Registry.AddLocation("Building A", Root);
@@ -65,7 +66,7 @@ internal sealed class SiteHarness : IDisposable
         Gateway = new ScriptApiGateway(
             [new DevicesArea(Registry, States, History, types, new PersonalData(types), names, new Selectors(names, types), Time), new TimeArea(Calendars, Registry, Time),
                 new CommandsArea(Commands, Commands, Registry, names, new Selectors(names, types), new ScriptErrorTexts(), Time),
-                new AlarmsArea(Alarms, Alarms, Alarms, names, new FakeTitles(), Time, AlarmLog), .. more.Length > 0 ? more : [new StorageArea(Storage), new HttpArea(Scripts, Targets, Time, NullLogger<HttpArea>.Instance, Vault)]],
+                new AlarmsArea(Alarms, Alarms, Alarms, names, new FakeTitles(), Time, AlarmLog), new EventsArea(Events, Time, EventLog), .. more.Length > 0 ? more : [new StorageArea(Storage), new HttpArea(Scripts, Targets, Time, NullLogger<HttpArea>.Instance, Vault)]],
             new ScriptSchemas(), new CallRates(Time), new ScriptErrorTexts(), Users, Rights, Time, NullLogger.Instance);
     }
 
@@ -95,6 +96,8 @@ internal sealed class SiteHarness : IDisposable
 
     public FakeRegistry Registry { get; }
 
+    public ITypeCatalog Types { get; }
+
     public FakeStates States { get; }
 
     public FakeUsers Users { get; } = new();
@@ -115,6 +118,10 @@ internal sealed class SiteHarness : IDisposable
 
     public FakeLogger<AlarmsArea> AlarmLog { get; } = new();
 
+    public FakeEvents Events { get; } = new();
+
+    public FakeLogger<EventsArea> EventLog { get; } = new();
+
     public FakeTargets Targets { get; } = new();
 
     public FakeVault Vault { get; } = new();
@@ -122,10 +129,13 @@ internal sealed class SiteHarness : IDisposable
     /// <summary>Gets the HTTP entries of the script.</summary>
     public List<Guid> HttpEndpoints { get; } = [];
 
+    /// <summary>Gets the events the script declares.</summary>
+    public List<SystemEventDefinition> EventTypes { get; } = [];
+
     public ScriptApiGateway Gateway { get; }
 
     public Task<Result<string>> CallAsync(string method, string arguments, UserId? identity = null) =>
-        Gateway.DispatchAsync(new ScriptApiCall(Script, "doors", 1, identity ?? Robot, "1", method, arguments) { HttpEndpoints = [.. HttpEndpoints] }, Ct);
+        Gateway.DispatchAsync(new ScriptApiCall(Script, "doors", 1, identity ?? Robot, "1", method, arguments) { HttpEndpoints = [.. HttpEndpoints], EventTypes = [.. EventTypes] }, Ct);
 
     public Task<Result<string>> DispatchAsync(ScriptApiCall call) => Gateway.DispatchAsync(call, Ct);
 

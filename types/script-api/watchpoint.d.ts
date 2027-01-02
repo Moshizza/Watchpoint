@@ -104,7 +104,8 @@ declare module "watchpoint" {
    * What starts the script. Handlers are registered by the code outside of functions only, when the version is loaded.
    *
    * A handler runs for what happens while the script runs: nothing old is run again after a restart. What the script itself
-   * causes does not start it.
+   * causes does not start it. What another script causes does, until ten runs of scripts have followed from one another. What its script user may not
+   * see starts nothing.
    * @i18n fr Ce qui lance le script. Les fonctions sont enregistrées uniquement par le code hors de toute fonction. Rien d'ancien n'est rejoué après un redémarrage.
    * @i18n ar ما يشغّل البرنامج النصي. تُسجَّل الدوال فقط من الشيفرة الواقعة خارج أي دالة. لا يُعاد تشغيل شيء قديم بعد إعادة التشغيل.
    */
@@ -213,7 +214,7 @@ declare module "watchpoint" {
     readonly property: string;
     /** Null when it cannot be relied on (`quality` is neither `good` nor `uncertain`), as with `prop`. */
     readonly value: V | null;
-    /** The value before, by the same rule. */
+    /** The value before, as it was last known. */
     readonly previous: V | null;
     /** The quality of `value`. */
     readonly quality: Quality;
@@ -565,21 +566,22 @@ declare module "watchpoint" {
   // ----------------------------------------------------------------------------------------- events, messages, notifications
 
   /**
-   * Events of the script's own. Each is declared in the script, with its texts, severity and the schema of its payload.
-   * @i18n fr Événements propres au script, déclarés dans celui-ci avec leurs textes, leur gravité et le schéma de leur contenu.
-   * @i18n ar أحداث خاصة بالبرنامج النصي، تُعلَن فيه بنصوصها وخطورتها ومخطط محتواها.
+   * Events of the script's own. Each is declared in the script, with its title, severity and the fields of its payload.
+   * @i18n fr Événements propres au script, déclarés dans celui-ci avec leur titre, leur gravité et les champs de leur contenu.
+   * @i18n ar أحداث خاصة بالبرنامج النصي، تُعلَن فيه بعنوانها وخطورتها وحقول محتواها.
    */
   export const events: Events;
 
   export interface Events {
     /**
      * Emits an event. It appears as `script.<key of the script>.<name>` and can start alarm rules, automations and other scripts.
+     * It is done once the event is in the log. 60 a minute, at most 60 at once after a quiet time, otherwise `scr.limit.events`. A field that holds data about a person is declared as such.
      * @param name The name it is declared with. @pattern ^[a-z][a-zA-Z0-9]{0,62}$
-     * @param payload At most 16 KB as JSON.
+     * @param payload The fields it is declared with. At most 16 KB as JSON.
      * @i18n fr Émet un événement, qui peut lancer des règles d'alarme, des automatisations et d'autres scripts.
      * @i18n ar يصدر حدثًا يمكنه تشغيل قواعد الإنذار والأتمتة وبرامج نصية أخرى.
      */
-    emit(name: string, payload?: { [field: string]: Json }): Promise<void>;
+    emit(name: string, payload?: { [field: string]: boolean | number | string }): Promise<void>;
   }
 
   /**

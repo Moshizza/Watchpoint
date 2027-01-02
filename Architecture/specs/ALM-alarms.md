@@ -262,6 +262,9 @@ System-scope rules (no device) are evaluated by a small dedicated worker (§9 fo
 `sysevent` records; their alarms live in partition `Partitioning.Of(rule.Id)` (records posted
 through `IPartitionDispatcher`).
 
+A rule may name an event of a script (`sysevent:script.<key>.<name>`, SCR §7). In a draft it is checked against the scripts as the draft leaves them (`IDraftEventKinds`), and the scripts ask
+here which rules name an event that would go (`IEventKindUses`). When the events of scripts change, the rules are compiled again if one of them names such an event.
+
 Replayed records (M4, IHO §10): event records flagged `replayed` (buffered by a remote host and
 older than `Hosts:ReplayAlarmCutoff`) do not produce raise requests for `OnEvent`, `OnCount` and
 `OnSequence` triggers; state-based triggers still evaluate the resulting current state. Test
@@ -446,6 +449,9 @@ An automation (AUT §7.7) or a script (SCR §7) raises alarms without a rule of 
 - **Too many** (AUT §7.7): the request names an open alarm of the automation, and is counted there (`alarm.occurred`, `detail.text`). When that one is closed, the alarm is raised.
 - **Scripts**: the source is the device and the script (`AlarmSource.Script`, `detail.script` of every record); the actor is the identity with the script and its run (`corr.script`, PIP §5.2).
   Raising needs `alarms.raise.script` besides `alarms.view`.
+- **A rule that an event of a script sets off** raises its alarm as any other rule (actor: the system, nothing in the audit as done by the script), but the records of that alarm and the commands
+  of its actions keep the script as their cause (`corr.script` with its depth), also over a start delay and a change of the node: that is how a ring of scripts and rules ends (SCR §8). The
+  cause is that of the record which completed the condition.
 - **Audit** (AUD §4.1): what a script raises, comments, acknowledges and closes, with script, run and identity, without the texts. The owner of the partition writes it when the record is
   in the log, and a new owner again for what it replays; the audit record has the id of the log record, so it is stored once. What is only counted has no entry. A node that is killed can
   lose what it had not handed to the audit, unless the record is read again by the next owner.
@@ -849,6 +855,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2655 | Warning | The files of alarms that are no longer needed could not be let go; it is tried again tomorrow |
 | 2657 | Error | The queue for the audit is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start (the first and every 1,000th) |
 | 2658 | Warning | A record about an alarm could not be written to the audit; it is tried again unless it could not be made (§7.4) |
+| 2659 | Error | The rules could not be compiled again after the scripts declared other events; the next change tries again |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`
