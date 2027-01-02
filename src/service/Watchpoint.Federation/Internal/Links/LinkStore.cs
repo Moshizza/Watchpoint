@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Federation.Contracts;
+using Watchpoint.Federation.Internal.Child;
 using Watchpoint.Federation.Internal.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -165,6 +166,6 @@ internal sealed class LinkStore(IDbContextFactory<FederationDbContext> databases
         new FederationLink(
             FederationLinkId.From(r.Id), r.Name, (FederationRole)r.Role, (FederationLinkStatus)r.Status, r.Dials, JsonSerializer.Deserialize<string[]>(r.Addresses) ?? [],
             r is { PeerSiteId: { } site, PeerCa: { } ca } ? new FederationPeer(SiteId.From(site), r.PeerName ?? string.Empty, LinkTrust.Fingerprint(ca)) : null,
-            r.IdentityUserId is { } user ? UserId.From(user) : null, r.InvitationExpiresAt, r.CreatedAt, r.PairedAt, r.RevokedAt, r.RowVersion),
+            r.IdentityUserId is { } user ? UserId.From(user) : null, r.InvitationExpiresAt, r.CreatedAt, r.PairedAt, r.RevokedAt, r.RowVersion) { Filter = FilterRules.Read(r.Filter) },
         r.PeerCa);
 }

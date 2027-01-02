@@ -88,6 +88,20 @@ public sealed class FederationApiTests
         changed.StatusCode.ShouldBe(HttpStatusCode.OK);
         changed.Headers.ETag!.Tag.ShouldNotBe(version);
 
+        // What is sent: nothing until it is chosen, and a proof for everything that widens it.
+        async Task<(HttpStatusCode, string?)> FilterAsync(string json, string to) => await ReadAsync(await PatchAsync(admin, to + "/filter", json, (await admin.GetAsync(to, Ct)).Headers.ETag!.Tag, HttpMethod.Put));
+        (await admin.GetFromJsonAsync<JsonElement>(path, Ct)).GetProperty("filter").ValueKind.ShouldBe(JsonValueKind.Null);
+        (await ReadAsync(await PatchAsync(admin, path + "/filter", """{"filter":{},"stepUpToken":"p4"}""", null, HttpMethod.Put))).ShouldBe(((HttpStatusCode)428, "common.version.required"));
+        (await FilterAsync("""{"stepUpToken":"p4"}""", path)).Item1.ShouldBe(HttpStatusCode.BadRequest);
+        (await FilterAsync("""{"filter":{"alarms":{"minPriority":0}},"stepUpToken":"p4"}""", path)).Item1.ShouldBe(HttpStatusCode.BadRequest);
+        (await FilterAsync("""{"filter":{"alarms":{"minPriority":300}}}""", path)).Item2.ShouldBe("identity.stepup.required");
+        (await FilterAsync("""{"filter":{"alarms":{"minPriority":300}},"stepUpToken":"p4"}""", path)).Item1.ShouldBe(HttpStatusCode.OK);
+        (await FilterAsync("""{"filter":{"alarms":{"minPriority":200}}}""", path)).Item2.ShouldBe("identity.stepup.required");
+        (await FilterAsync("""{"filter":{"alarms":{"minPriority":400}}}""", path)).Item1.ShouldBe(HttpStatusCode.OK);
+        (await admin.GetFromJsonAsync<JsonElement>(path, Ct)).GetProperty("filter").GetProperty("alarms").GetProperty("minPriority").GetInt32().ShouldBe(400);
+        child.Audit.Records.Count(r => r.Action.ToString() == "federation.filterChanged").ShouldBe(2);
+        (await central.Service.SetFilterAsync(central.Links.All[0].Id, new FederationFilter(), central.Links.All[0].Version, Result.Success, central.Admin, Ct)).ShouldFailWith("fed.filter.child_only");
+
         (await ReadAsync(await admin.DeleteAsync(path, Ct))).ShouldBe((HttpStatusCode.Conflict, "fed.link.status"));
         (await admin.PostAsync(path + "/suspend", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
         (await admin.PostAsync(path + "/resume", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -120,9 +134,9 @@ public sealed class FederationApiTests
         return app;
     }
 
-    private static async Task<HttpResponseMessage> PatchAsync(HttpClient client, string path, string json, string? ifMatch)
+    private static async Task<HttpResponseMessage> PatchAsync(HttpClient client, string path, string json, string? ifMatch, HttpMethod? method = null)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Patch, path) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        using var request = new HttpRequestMessage(method ?? HttpMethod.Patch, path) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         if (ifMatch is not null)
         {
             request.Headers.TryAddWithoutValidation("If-Match", ifMatch);

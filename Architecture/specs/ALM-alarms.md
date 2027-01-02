@@ -751,6 +751,7 @@ alarm, so the audience is the one its **rule has today**: who may see the alarms
 audience of the moment would not help older rows, and would keep an alarm visible to a group after the rule was taken away from it.
 The audience of a **deleted rule** is not known any more: its alarms are only for users with an unrestricted scope.
 `IAlarmHistoryReader` applies these rules for one person, for lists and statistics; the endpoints and the reports use it.
+`IAlarmVisibility` is the same rule for who reads the records themselves: the identity of a link to another site (FED §6).
 The database gets the places with their priorities as parts (`IAlarmAuthorizer.SightOf`, RGT `GetPriorityScopes`): a row is visible when one of them covers it.
 
 ## 14. Actions (T2.12)

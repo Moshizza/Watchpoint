@@ -118,6 +118,10 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
 - **Reading never waits for writing**, else two sites could wait for each other for ever: what answers a message is sent without waiting for a place, and a site that
   takes none of 1,000 answers is cut off. Nothing is asked about the speed of a connection: a central that stores slowly reads slowly, and the child waits. Who is
   gone does not answer the pings of HTTP/2 (20 s).
+- **An alarm that the link no longer sees ends at the central** (T9.06 part 3b). The open alarms the link sees are sent as one set at the begin of each session, and again when the filter or the
+  sight of its identity has changed: another right, an audience, a rule taken out, a device at another place. The central closes what is not in it. Between two sets the child knows which open
+  alarms it has sent: a change that takes one out of sight, such as another priority, is sent as `removed`, and nothing else of it. Each item of an alarm is the alarm as it is after the
+  change, so one that comes into sight is complete with its first item.
 - **Nothing waits for a link**: each side reads one message at a time, so a flood stays in the network buffers of the one that sends it.
 
 - **Outbound stream (child → central)**: `OutboundPublisher` is a durable JetStream consumer per
@@ -142,16 +146,29 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
 
 ## 6. Filters (T9.06)
 
-Configured on the **child** (data owner), shown read-only on the central:
+Chosen on the **child**, which owns the data, for each link; the central shows what it is told. A link whose filter nobody has chosen yet sends nothing.
 
 | Filter | Options |
 |---|---|
-| Scope | Locations subtrees, categories, types, tags (same `GrantScope` model as RGT) |
-| Alarms | Priority range, rules include/exclude, include acknowledged history (yes) |
-| Events | Event paths include/exclude (e.g. only `accessEvents.denied`, `armable.*`), severity minimum |
-| States | Devices in scope with selected properties only (`overall` always) |
-| Health | Child cluster summary yes/no |
-| Personal data | Strip personal fields (holder names) — default **on** |
+| Alarms | none, or all of a range of priorities, only some rules, not some rules |
+| Events | none, or only some, not some (`accessEvents.denied`, or a whole group `armable.*`), from a severity on |
+| States | none, or of every device the link sees: always the overall state, the connectivity and the faults; the properties that are named, as for events |
+| Health | a summary of this site, yes or no |
+| Personal data | sent or not; **not** unless it is switched on |
+| Limits | events for each second of the child's clock (200), states in a second (500), each at most 5,000. Alarms have none |
+
+- **Which locations and devices** a link is about is no filter: it is what its identity may see (§7), and so are the priorities and the audience of alarms (ALM §13) and the system events. One place answers what the other site sees.
+  Something leaves the site only when the filter **and** the rights allow it, as they are at the moment it is sent.
+- **Without personal data** there go out: no field declared personal, and none of a type that is not known; no reference to a person, at any depth of a value; no subject of a
+  system event, and nothing at all of one whose kind is not known here; no note, comment, report or reason that people wrote; no name of who works at the child, only that it was somebody ("operator of <site>"); and the name of its rule as the title
+  of an alarm, because an automation can write what it likes there. Switched on, the same still holds for each device whose personal data the identity may not see
+  (`operate.personalData.view`), and for what belongs to no device unless it may see that of the whole site.
+- **The title** is made of the payload: an argument goes along only when nothing was taken out of its field.
+- **What is personal says so**: a document that went out with personal data names the fields of an event, the properties of a state (all of them when the child does not know the
+  type), or that the names, the title and the text of an alarm are personal. The central shows these only to readers who have `operate.personalData.view` there; it need not know the package
+  of the device for it.
+- **Never sent**: who was notified of an alarm, and the notes, addresses and custom fields of devices and locations.
+- `PUT …/links/{id}/filter` needs a step-up proof when anything can leave the site that could not before; to narrow needs none. Both are in the audit (`federation.filterChanged`).
 
 ## 7. Rights across sites (T9.06)
 
@@ -213,7 +230,7 @@ Configured on the **child** (data owner), shown read-only on the central:
 ## 11. Data, API, settings, errors, observability
 
 Tables `wp_federation`: `links` (id, name, role child|central, status, dials, addresses jsonb, peer site id/name, peer CA, identity_user_id, the hash of the
-invitation's secret and its end, created_at/by, paired_at, revoked_at, row_version; with later parts: filters jsonb, ownership jsonb, video mode),
+invitation's secret and its end, created_at/by, paired_at, revoked_at, filter jsonb, row_version; with later parts: ownership jsonb, video mode),
 `link_states` (link_id, session, node, connected, since, seen_at, reason, said (the other site gave the reason), peer_version, protocol, clock_difference_ms, sites jsonb),
 `link_cursors` (link_id, direction, seq, log_sequence, acked_at), `fed_alarms` (central: child
 site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summary jsonb, version).
@@ -222,7 +239,8 @@ site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summ
 |---|---|---|
 | `GET /api/v1/federation/links`, `GET …/links/{id}` | `config.federation.view` | Links |
 | `GET …/connections` | `config.federation.view` | How each link stands (§4) |
-| `PATCH …/links/{id}` (`If-Match`) | `config.federation.edit` | Name; addresses, when this site dials (later filters, ownership, video mode) |
+| `PATCH …/links/{id}` (`If-Match`) | `config.federation.edit` | Name; addresses, when this site dials (later ownership, video mode) |
+| `PUT …/links/{id}/filter` `{filter, stepUpToken?}` (`If-Match`) | `config.federation.edit` | What this site sends (§6), on the child |
 | `DELETE …/links/{id}` | `config.federation.edit` | An open invitation or a revoked link |
 | `POST …/invitations` `{name, role, stepUpToken}` | `config.federation.edit` | The invitation, shown once; `role` is that of this site |
 | `POST …/invitations/read` `{invitation}` | `config.federation.edit` | What an invitation says, to compare the fingerprint |
@@ -243,7 +261,7 @@ Errors: `fed.link.not_found`, `fed.link.down`, `fed.link.gap`, `fed.invitation.i
 `fed.invitation.expired`, `fed.rights.denied` (args side), `fed.request.timeout`,
 `fed.request.too_large`, `fed.ownership.not_owner`, `fed.licence.central_required`,
 `fed.loop.detected`, `fed.link.status` (args status), `fed.link.exists` (args site), `fed.fingerprint.mismatch`, `fed.pairing.unreachable` (args addresses),
-`fed.pairing.wrong_site` (args address), `fed.pairing.rate_limited` (args retryAfterSeconds), `fed.addresses.required` (args setting),
+`fed.pairing.wrong_site` (args address), `fed.pairing.rate_limited` (args retryAfterSeconds), `fed.addresses.required` (args setting), `fed.filter.child_only`,
 `fed.request.unsupported`. Why a link is not connected:
 `fed.link.unreachable`, `fed.link.lost`, `fed.link.silent`, `fed.link.suspended`, `fed.link.unconfirmed`, `fed.link.revoked`, `fed.link.replaced`, `fed.link.stopping`,
 `fed.link.peer_mismatch`, `fed.protocol.invalid`, `fed.protocol.unsupported`, `fed.loop.detected`.
@@ -284,7 +302,7 @@ Metrics: `watchpoint.federation.lag.seconds` (gauge per link), `watchpoint.feder
 | FED-U-001…006 | Pairing: invitation contents/expiry, fingerprint confirmation, certificates of each site by its own CA, pinning, revocation |
 | FED-U-007…010 | Either side dials; switching off, ending and losing a link, and the reason at both sites; the order of the addresses; a silent site |
 | FED-U-011…016 | Envelope seq/ack persistence; durable consumer acks only after peer ack; resume from cursor; gap detection and full resync |
-| FED-U-017…022 | Filters: scope, alarm priorities/rules, event paths/severity, state properties, health, personal data stripping |
+| FED-U-017…022 | What leaves a child: the rights of the identity, alarm priorities/rules, event names/severity, state properties, personal data, the id, time and site of an item |
 | FED-U-023…026 | Coalescing and bandwidth limits with sampling counters |
 | FED-U-027…030 | Inbound projection: WP_FED stream, fed_alarms, HIS with site id, RemoteStateCache snapshot |
 | FED-U-031…035 | Rights: central site scopes; child federation identity; both-sides check; denial side reported; audit actor format |

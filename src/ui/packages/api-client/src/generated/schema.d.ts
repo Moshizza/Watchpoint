@@ -4023,6 +4023,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/federation/links/{id}/filter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Choose what this site sends to its central site; a step-up proof is needed when more is sent than before */
+        put: operations["Federation_SetFilter"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/federation/invitations": {
         parameters: {
             query?: never;
@@ -7352,11 +7369,38 @@ export interface components {
             family: string;
             permissions: components["schemas"]["PermissionComparisonDto"][];
         };
+        FederationAlarmFilter: {
+            /** Format: int32 */
+            minPriority?: number;
+            /** Format: int32 */
+            maxPriority?: number;
+            onlyRules?: null | string[];
+            exceptRules?: string[];
+        };
+        FederationEventFilter: {
+            only?: null | string[];
+            except?: string[];
+            minSeverity?: components["schemas"]["Severity"];
+        };
+        FederationFilter: {
+            alarms?: null | components["schemas"]["FederationAlarmFilter"];
+            events?: null | components["schemas"]["FederationEventFilter"];
+            states?: null | components["schemas"]["FederationStateFilter"];
+            health?: boolean;
+            personalData?: boolean;
+            /** Format: int32 */
+            eventsPerSecond?: number;
+            /** Format: int32 */
+            statesPerSecond?: number;
+        };
         /**
          * Format: uuid
          * @description Identifier of a federation link (prefix `fed`).
          */
         FederationLinkId: string;
+        FederationStateFilter: {
+            properties?: string[];
+        };
         FieldDiff: {
             field: string;
             before: null | string;
@@ -7384,6 +7428,10 @@ export interface components {
             metadata: {
                 [key: string]: string;
             };
+        };
+        FilterBody: {
+            filter: null | components["schemas"]["FederationFilter"];
+            stepUpToken: null | string;
         };
         FixDto: {
             code: string;
@@ -8266,6 +8314,7 @@ export interface components {
             pairedAt: null | string;
             /** Format: date-time */
             revokedAt: null | string;
+            filter: null | components["schemas"]["FederationFilter"];
             /** Format: int64 */
             version: number;
         };
@@ -29290,6 +29339,95 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Federation_SetFilter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FilterBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };

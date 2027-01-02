@@ -110,6 +110,10 @@ public static class FedErrors
     /// <returns>The error.</returns>
     public static Error CentralNotLicensed() => Error.Unprocessable("fed.licence.central_required");
 
+    /// <summary>What is sent over a link is chosen at the child only.</summary>
+    /// <returns>The error.</returns>
+    public static Error FilterOfCentral() => Error.Conflict("fed.filter.child_only");
+
     /// <summary>The link would lead back to this site.</summary>
     /// <returns>The error.</returns>
     public static Error LoopDetected() => Error.Unprocessable(LoopDetectedCode);

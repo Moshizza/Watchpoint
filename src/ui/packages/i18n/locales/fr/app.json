@@ -227,6 +227,7 @@
         "linkPaired": "Associé à un autre site",
         "linkConfirmed": "Site central confirmé",
         "linkChanged": "Liaison avec un autre site modifiée",
+        "filterChanged": "Données envoyées à un autre site modifiées",
         "linkSuspended": "Liaison avec un autre site suspendue",
         "linkResumed": "Liaison avec un autre site reprise",
         "linkRevoked": "Liaison avec un autre site terminée",

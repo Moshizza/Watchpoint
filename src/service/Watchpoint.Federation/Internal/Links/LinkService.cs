@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Federation.Contracts;
+using Watchpoint.Federation.Internal.Child;
 using Watchpoint.Federation.Internal.Pairing;
 using Watchpoint.Federation.Internal.Storage;
 using Watchpoint.Identity.Contracts;
@@ -329,6 +330,49 @@ internal sealed class LinkService(
         if (changed.TryGetValue(out var link, out _))
         {
             await audit.WriteAsync("federation.linkChanged", link, actor).ConfigureAwait(false);
+        }
+
+        return changed;
+    }
+
+    /// <summary>Chooses what this site sends over a link (spec FED §6).</summary>
+    /// <param name="id">The link.</param>
+    /// <param name="filter">What it sends.</param>
+    /// <param name="version">The version the caller saw.</param>
+    /// <param name="proof">Uses up the step-up proof: asked for only when more can leave the site than before.</param>
+    /// <param name="actor">Who chooses.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The link.</returns>
+    public async Task<Result<FederationLink>> SetFilterAsync(FederationLinkId id, FederationFilter filter, long version, Func<Result> proof, UserId actor, CancellationToken ct)
+    {
+        if (FilterRules.Check(filter) is { } invalid)
+        {
+            return invalid;
+        }
+
+        var changed = await links.ChangeAsync(id, version, record =>
+        {
+            if ((FederationRole)record.Role != FederationRole.Child)
+            {
+                return FedErrors.FilterOfCentral();
+            }
+
+            if ((FederationLinkStatus)record.Status == FederationLinkStatus.Revoked)
+            {
+                return FedErrors.LinkStatus(FederationLinkStatus.Revoked);
+            }
+
+            if (FilterRules.Widens(FilterRules.Read(record.Filter), filter) && proof() is { IsSuccess: false } missing)
+            {
+                return missing;
+            }
+
+            record.Filter = FilterRules.Write(filter);
+            return Result.Success();
+        }, ct).ConfigureAwait(false);
+        if (changed.TryGetValue(out var link, out _))
+        {
+            await audit.WriteAsync("federation.filterChanged", link, actor).ConfigureAwait(false);
         }
 
         return changed;
