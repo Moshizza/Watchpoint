@@ -593,6 +593,10 @@ jobs:
           WATCHPOINT_PDF_BROWSER: ${{ github.workspace }}\ci-output\chromium\chrome-headless-shell-win64\chrome-headless-shell.exe
         run: dotnet test --project tests/service/Watchpoint.Reports.Tests --configuration Release -- --filter-class "*PdfTests"
 
+      # An isolated host ends with its service: another way than on Linux (IHO §6.2).
+      - name: Isolated host tests
+        run: dotnet test --project tests/service/Watchpoint.Integrations.Hosting.Tests --configuration Release -- --filter-class "*ServiceDeathTests"
+
       # Real processes, no container: the pinned nats-server release comes from the step above and is checked by the tests.
       - name: Supervisor integration tests
         run: dotnet test --project tests/service/Watchpoint.IntegrationTests --configuration Release -- --filter-class "*SupervisorIntegrationTests"

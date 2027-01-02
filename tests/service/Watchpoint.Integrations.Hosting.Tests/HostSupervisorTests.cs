@@ -29,6 +29,7 @@ public sealed class HostSupervisorTests
         start.ArgumentList.ShouldNotContain("secret-token");
         start.UseShellExecute.ShouldBeFalse();
         start.RedirectStandardError.ShouldBeTrue();
+        start.RedirectStandardInput.ShouldBeTrue("the host sees by it that the node is gone");
     }
 
     [Fact]

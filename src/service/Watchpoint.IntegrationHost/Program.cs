@@ -67,6 +67,7 @@ if (options is null)
 
 // The token is read once; children (none) and dumps should not see it.
 Environment.SetEnvironmentVariable(HostOptions.TokenVariable, null);
+NodeLifeline.Watch(Console.OpenStandardInput(), stop);
 
 await using var session = new HostSession(options, TimeProvider.System, loggers);
 return await session.RunAsync(ct => HostLinkChannel.Open(options.Endpoint, ct), stop.Token).ConfigureAwait(false);

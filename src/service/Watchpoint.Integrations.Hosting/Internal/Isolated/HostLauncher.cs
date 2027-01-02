@@ -86,6 +86,9 @@ internal sealed class ProcessHostLauncher(HostingOptions options, IResourceLimit
         var start = new ProcessStartInfo(fileName)
         {
             UseShellExecute = false,
+
+            // Never written to: it closes with this process, and the host ends (IHO §6.2).
+            RedirectStandardInput = true,
             RedirectStandardError = true,
             RedirectStandardOutput = true,
             CreateNoWindow = true,

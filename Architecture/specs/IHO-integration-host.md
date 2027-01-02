@@ -67,6 +67,7 @@ Watchpoint.IntegrationHost/                    (the host program; console app; r
 │                                              ObservationBuffer (SQLite), RemoteHostRunner (+ HostCertificates, CertificateRenewal),
 │                                              ServiceInstaller (systemd unit / Windows service, WindowsHostService)
 ├── HostSession.cs                             Hello, requests, cancellation, status, shutdown
+├── NodeLifeline.cs                            ends an isolated host whose node is gone (§6.2)
 ├── HostedInstance.cs, PackageContexts.cs      one connector instance; refcounted package load contexts
 ├── Context/ (ObservationBatcher, HostSink, HostDeviceMap, HostStore, HostSecrets, HostMetrics, HostLogging, HostInbound)
 └── IntegrationHost.Deploy.targets             imported by the node: copies the host's complete build output to integration-host/
@@ -315,6 +316,14 @@ found by host id when its session arrives (two objects would refuse every sessio
   `crashLoop`, `idleStop`, `stopped`; observers: `IHostObserver`). Connections report `Disconnected`
   (`hostRestarted`) and initialize (and start) themselves again once the host is back.
 - Service stop: `Shutdown` → host stops connections (`ShutdownGrace`, 20 s) → exits; killed 10 s later.
+- Service gone without a word (killed, crashed), on every system (#1079): the service holds the other end of the host's standard input and
+  never writes to it. The system closes it with the service; the host then stops its connections and ends, at once and not after the 2 min of
+  §5.4, which are for a service that still runs. After 10 s it kills itself, whatever a connector does: the next service may already be
+  starting the same connections, and a device or a port often takes one session only. On Windows the Job Object (§6.3) usually ends it
+  first, without a stop. IHO-I-023, IHO-I-024.
+  Reports that the service had not taken yet (§5.3) are lost with it: they are in the memory of the host, and the next service does not know
+  this host or its token. A connector that reads from a cursor reads them again from its source, because a cursor is stored only after the
+  flush (INT S4). The host logs nothing about its end: its log goes to the service.
 
 ### 6.3 Resource limits
 
