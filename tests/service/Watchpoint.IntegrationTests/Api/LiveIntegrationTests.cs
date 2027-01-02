@@ -360,7 +360,7 @@ public sealed class SlowLiveNodeFixture(PostgresContainerFixture postgres) : Liv
     protected override void Configure(Dictionary<string, JsonNode> sections)
     {
         base.Configure(sections);
-        sections["Live"] = new JsonObject { ["OutboundQueueMax"] = 30, ["MessagesPerSecond"] = 2 };
+        sections["Live"] = new JsonObject { ["OutboundQueueMax"] = 5, ["MessagesPerSecond"] = 1 };
     }
 }
 
@@ -372,16 +372,9 @@ public sealed class LiveOverflowIntegrationTests(SlowLiveNodeFixture node) : ICl
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    // Skipped: unreachable as written. OutboundQueue (OutboundQueue.cs) coalesces a coalescable subscription's
-    // pending deltas per device key (DevicesTopic.cs: Id(change.EntityId)), so a connection subscribed to "all doors"
-    // can never have more than one pending message per door at once — at most 20 here (the dev site has 20 doors,
-    // deploy/dev/seed/sample-site.json), never OutboundQueueMax (30, set by SlowLiveNodeFixture above). The 2
-    // msg/sec drain is also far above the simulator's own door-passage rate (C-SIM "Normal" activity, ~10/hour per
-    // door), so nothing drives the queue past 20 even given unlimited time. Re-enable once either the dev site has
-    // more doors than OutboundQueueMax, or a test-only way exists to trigger changes deterministically faster than
-    // the drain rate (IRT §"POST …/diagnostics/{actionId}", spec'd but not yet implemented against IDiagnostics.
-    // RunActionAsync — see SimulatorConnector.cs's injectEvent/setProperty cases, built but unreachable from the API).
-    [Fact(Skip = "Unreachable with only 20 doors and 30 as OutboundQueueMax; see comment above")]
+    // The changes come from the stop of the connection: its 20 doors become unavailable at once. Changes of one door are merged,
+    // so the simulator's passages alone would never fill a queue.
+    [Fact]
     public async Task API_I_021_Slow_client_gets_a_Resync_overflow_and_other_clients_are_unaffected()
     {
         await using var slow = await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync("desktop", Ct), HttpTransportType.WebSockets, Ct);
@@ -389,11 +382,17 @@ public sealed class LiveOverflowIntegrationTests(SlowLiveNodeFixture node) : ICl
         using var admin = node.Client(node.AdminToken);
         var one = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?type=ac.door&limit=1", Ct))!["items"]![0]!["id"]!.GetValue<string>();
 
-        // 2 messages a second against a queue of 30: the client following every door falls behind, the one following a single door does not.
+        // 1 message a second against a queue of 5: the client following every door falls behind, the one following a single door does not.
         (await slow.SubscribeAsync("devices", """{"query":{"type":["ac.door"]}}""", "all", Ct)).Error.ShouldBeNull();
         (await calm.SubscribeAsync("devices", $$$"""{"ids":["{{{one}}}"]}""", "one", Ct)).Error.ShouldBeNull();
+        var before = await Eventually.UntilAsync(() => slow.SnapshotSequence("all") is { } first ? (object)first : null, TimeSpan.FromSeconds(60), "the first snapshot", ct: Ct);
+
+        var connection = JsonNode.Parse(await admin.GetStringAsync("api/v1/connections", Ct))!["items"]![0]!["id"]!.GetValue<string>();
+        using var stopped = await admin.PostAsync($"api/v1/connections/{connection}/stop", null, Ct);
+        stopped.IsSuccessStatusCode.ShouldBeTrue();
 
         await Eventually.UntilAsync(() => slow.Resyncs.Any(r => r.SubscriptionId == "all" && r.Reason == "overflow") ? "ok" : null, TimeSpan.FromSeconds(90), "the overflow resync", ct: Ct);
+        await Eventually.UntilAsync(() => slow.SnapshotSequence("all") > (long)before ? "ok" : null, TimeSpan.FromSeconds(60), "the snapshot after it", ct: Ct);
         slow.Closed.IsCompleted.ShouldBeFalse("coalescable subscriptions resync instead of closing");
         calm.Resyncs.ShouldBeEmpty();
         calm.Closings.ShouldBeEmpty();

@@ -33,6 +33,7 @@ internal sealed class LiveConnection : IAsyncDisposable
     /// </summary>
     public static readonly TimeSpan ClosingGrace = TimeSpan.FromMilliseconds(250);
 
+    private static readonly TimeSpan _firstResyncWait = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan _longestResyncWait = TimeSpan.FromSeconds(60);
 
     private readonly LiveDependencies _deps;
@@ -239,6 +240,13 @@ internal sealed class LiveConnection : IAsyncDisposable
         {
             return Gone(subscriptionId);
         }
+#pragma warning disable CA1031 // The caller gets it; the subscription stays, perhaps with nothing at the client.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            Resync(entry, "filterInvalidated", "filter");
+            throw;
+        }
     }
 
     public async Task UnsubscribeAsync(string subscriptionId)
@@ -259,14 +267,7 @@ internal sealed class LiveConnection : IAsyncDisposable
     {
         foreach (var entry in Snapshot())
         {
-            Background(
-                async () =>
-                {
-                    if (!await EndIfForbiddenAsync(entry).ConfigureAwait(false))
-                    {
-                        await entry.Instance.ResyncAsync("rightsChanged", _stop.Token).ConfigureAwait(false);
-                    }
-                }, "rights");
+            Resync(entry, "rightsChanged", "rights");
         }
     }
 
@@ -510,42 +511,66 @@ internal sealed class LiveConnection : IAsyncDisposable
 
             if (entry is not null)
             {
-                Background(() => ResyncAfterOverflowAsync(entry), "overflow");
+                Resync(entry, "overflow", "overflow");
             }
         }
     }
 
     /// <summary>
-    /// The queue takes nothing of the subscription until its resync: one that fails (its data cannot be read) is asked again
-    /// after 1, 2, 4… 60 s, unless the subscription sent one by itself or is over.
+    /// Asks the subscription for a resync until it is done: the call returned without a failure, and the resync is queued (after an
+    /// overflow the queue takes nothing else of it). Until then the client holds nothing, or not everything, so it is asked again
+    /// after 1, 2, 4… 60 s; a second resync does no harm. A newer cause takes over: one of them repeats at a time.
     /// </summary>
-    private async Task ResyncAfterOverflowAsync(Subscription entry)
+    private void Resync(Subscription entry, string reason, string operation)
     {
-        for (var wait = TimeSpan.FromSeconds(1); ; wait = wait * 2 < _longestResyncWait ? wait * 2 : _longestResyncWait)
-        {
-            try
+        var request = entry.NextRequest();
+        Background(
+            async () =>
             {
-                await entry.Instance.ResyncAsync("overflow", _ended).ConfigureAwait(false);
-                return;
-            }
-#pragma warning disable CA1031 // Asked again below. A cancellation of anything else (a read that timed out) is a failure like any other.
-            catch (Exception ex) when (ex is not OperationCanceledException || !_ended.IsCancellationRequested)
-#pragma warning restore CA1031
-            {
-                if (entry.Sink.Ended)
+                for (var wait = _firstResyncWait; ; wait = wait * 2 < _longestResyncWait ? wait * 2 : _longestResyncWait)
                 {
-                    return;
+                    var failed = false;
+                    try
+                    {
+                        if (await EndIfForbiddenAsync(entry).ConfigureAwait(false))
+                        {
+                            return;
+                        }
+
+                        await entry.Instance.ResyncAsync(reason, _ended).ConfigureAwait(false);
+                    }
+#pragma warning disable CA1031 // Asked again below. A cancellation of anything else (a read that timed out) is a failure like any other.
+                    catch (Exception ex) when (ex is not OperationCanceledException || !_ended.IsCancellationRequested)
+#pragma warning restore CA1031
+                    {
+                        if (entry.Sink.Ended)
+                        {
+                            return;
+                        }
+
+                        failed = true;
+                        ApiLog.LiveFailed(_deps.Logger, Id, operation, ex);
+                    }
+
+                    if (Done(failed))
+                    {
+                        return;
+                    }
+
+                    await Task.Delay(wait, _deps.Time, _ended).ConfigureAwait(false);
+                    if (Done(failed))
+                    {
+                        return;
+                    }
+
+                    if (!failed)
+                    {
+                        ApiLog.LiveResyncMissing(_deps.Logger, entry.Id, entry.Topic);
+                    }
                 }
+            }, operation);
 
-                ApiLog.LiveFailed(_deps.Logger, Id, "overflow", ex);
-            }
-
-            await Task.Delay(wait, _deps.Time, _ended).ConfigureAwait(false);
-            if (entry.Sink.Ended || !_queue.AwaitsResync(entry.Id))
-            {
-                return;
-            }
-        }
+        bool Done(bool failed) => entry.Sink.Ended || !entry.IsLatest(request) || (!failed && !_queue.AwaitsResync(entry.Id));
     }
 
     private async Task SendLoopAsync()
@@ -656,7 +681,15 @@ internal sealed class LiveConnection : IAsyncDisposable
 
     private sealed record Subscription(string Id, ILiveTopic TopicInfo, ILiveSubscription Instance, Sink Sink)
     {
+        private int _requests;
+
         public string Topic => TopicInfo.Name;
+
+        /// <summary>Numbers a cause for a resync.</summary>
+        public int NextRequest() => Interlocked.Increment(ref _requests);
+
+        /// <summary>Whether no newer cause came after <paramref name="request"/>.</summary>
+        public bool IsLatest(int request) => Volatile.Read(ref _requests) == request;
     }
 
     private sealed class Sink(LiveConnection connection, string subscriptionId, ILiveTopic topic) : ILiveSink

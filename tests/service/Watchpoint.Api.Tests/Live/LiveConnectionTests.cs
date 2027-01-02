@@ -3,6 +3,7 @@ using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Api.Internal.Live;
 using Watchpoint.Api.Internal.Live.Topics;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Testing.Logging;
 using Xunit;
 
 namespace Watchpoint.Api.Tests.Live;
@@ -316,6 +317,103 @@ public sealed class LiveConnectionTests
 
         h.Client.Messages.Select(m => m.GetType()).ShouldBe([typeof(SnapshotMessage), typeof(SnapshotMessage), typeof(DeltaMessage)]);
         h.Client.Of<DeltaMessage>().Single().Sequence.ShouldBe(31);
+    }
+
+    [Fact]
+    public async Task API_U_125_A_topic_that_sends_no_resync_after_an_overflow_is_asked_again()
+    {
+        var topic = new ScriptTopic("devices", true);
+        using var log = new LogCollector();
+        await using var h = new LiveHarness([topic], Slow, logger: log.CreateLogger("live"));
+        var sub = await OverflowAsync(h, topic, s => s.SilentResyncs = 2);
+
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Of<SnapshotMessage>().Count() == 2, maxSteps: 200);
+
+        sub.Resyncs.ShouldBe(["overflow", "overflow", "overflow"]);
+        h.Client.Messages.Select(m => m.GetType()).ShouldBe([typeof(SnapshotMessage), typeof(ResyncMessage), typeof(SnapshotMessage)]);
+        log.WithEventId(2016).Count().ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("overflow")]
+    [InlineData("rightsChanged")]
+    [InlineData("filterInvalidated")]
+    public async Task API_U_126_A_snapshot_that_fails_after_its_resync_is_asked_again(string cause)
+    {
+        var topic = new ScriptTopic("devices", true);
+        await using var h = new LiveHarness([topic], Slow);
+        ScriptSubscription sub;
+        if (cause == "overflow")
+        {
+            sub = await OverflowAsync(h, topic, s => s.FailingSnapshots = 2);
+        }
+        else
+        {
+            await h.SubscribeAsync("devices");
+            sub = topic.Subscriptions[0];
+            sub.FailingSnapshots = 2;
+            if (cause == "rightsChanged")
+            {
+                h.Connection.RightsChanged();
+            }
+            else
+            {
+                sub.OnFilter = () => throw new TimeoutException();
+                await Should.ThrowAsync<TimeoutException>(() => h.Connection.UpdateAsync("s1", new SubscriptionRequest("devices", "{}", null, null), Ct));
+            }
+        }
+
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Of<SnapshotMessage>().Count() == 2, maxSteps: 200);
+
+        h.Client.Messages[^1].ShouldBeOfType<SnapshotMessage>();
+        sub.Resyncs.ShouldBe([cause, cause, cause]);
+        h.Client.Of<ResyncMessage>().ShouldAllBe(m => m.Reason == cause);
+    }
+
+    [Fact]
+    public async Task API_U_127_A_connection_that_ends_between_the_overflow_and_the_resync_loses_nothing()
+    {
+        var topic = new ScriptTopic("devices", true);
+        topic.Changes.AddRange(Enumerable.Range(0, 8).Select(i => ((long)(10 + i), "k" + i, i)));
+        long position;
+        await using (var first = new LiveHarness([topic], Slow))
+        {
+            await OverflowAsync(first, topic, s => s.BeforeResync = () => new TaskCompletionSource().Task);
+            for (var i = 0; i < 4; i++)
+            {
+                first.Time.Advance(TimeSpan.FromSeconds(1));
+                await Real.PauseAsync(20);
+            }
+
+            position = first.Client.Messages.Max(m => m is DeltaMessage d ? d.Sequence : ((SnapshotMessage)m).Sequence);
+        }
+
+        await using var second = new LiveHarness([topic]);
+        (await second.SubscribeAsync("devices", resumeFrom: position)).Resumed.ShouldBeTrue();
+
+        await second.Client.WaitForAsync(m => m.OfType<DeltaMessage>().Any(d => d.Sequence == 17), "the last change");
+        second.Client.Of<DeltaMessage>().Select(d => d.Sequence).ShouldBe([10, 11, 12, 13, 14, 15, 16, 17]);
+    }
+
+    private static void Slow(LiveOptions options)
+    {
+        options.MessagesPerSecond = 1;
+        options.OutboundQueueMax = 5;
+    }
+
+    /// <summary>Subscribes, and sends eight changes at once: two more than the queue takes come after the overflow.</summary>
+    private static async Task<ScriptSubscription> OverflowAsync(LiveHarness h, ScriptTopic topic, Action<ScriptSubscription> before)
+    {
+        await h.SubscribeAsync("devices");
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
+        var sub = topic.Subscriptions[^1];
+        before(sub);
+        for (var i = 0; i < 8; i++)
+        {
+            sub.Push(10 + i, "k" + i, i);
+        }
+
+        return sub;
     }
 
     [Fact]
