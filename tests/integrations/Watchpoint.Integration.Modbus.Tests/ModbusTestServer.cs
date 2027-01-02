@@ -35,6 +35,9 @@ public sealed class ModbusTestServer : IAsyncDisposable
     /// <summary>The exception code a unit answers every request with.</summary>
     public Func<byte, byte?> ExceptionOf { get; set; } = _ => null;
 
+    /// <summary>The exception code of a request, by its function, first address and quantity.</summary>
+    public Func<byte, int, int, byte?> Refuses { get; set; } = (_, _, _) => null;
+
     /// <summary>The links accepted so far.</summary>
     public int Links { get; private set; }
 
@@ -175,6 +178,12 @@ public sealed class ModbusTestServer : IAsyncDisposable
         lock (ServerLock)
         {
             RequestCount++;
+            var isSingleWrite = req.FunctionCode is FunctionCodes.WriteSingleCoil or FunctionCodes.WriteSingleRegister;
+            var first = BinaryPrimitives.ReadUInt16BigEndian(req.Data.Span[..2]);
+            if (Refuses(req.FunctionCode, first, isSingleWrite ? 1 : BinaryPrimitives.ReadUInt16BigEndian(req.Data.Span.Slice(2, 2))) is { } refused)
+            {
+                return new ModbusPdu((byte)(req.FunctionCode | 0x80), new byte[] { refused });
+            }
 
             if (InjectedExceptionCode.HasValue && (req.FunctionCode == FunctionCodes.WriteSingleCoil || req.FunctionCode == FunctionCodes.WriteSingleRegister || req.FunctionCode == FunctionCodes.WriteMultipleCoils || req.FunctionCode == FunctionCodes.WriteMultipleRegisters))
             {

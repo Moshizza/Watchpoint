@@ -10,13 +10,9 @@
     "intrusion.zone"
   ],
   "properties": {
-    "state": "bool",
-    "value": "decimal",
-    "voltage": "decimal",
-    "current": "decimal",
-    "power": "decimal",
-    "energy": "decimal",
-    "health": "enum"
+    "binaryValue.value": "bool",
+    "switchable.on": "bool",
+    "measurement.value": "decimal"
   },
   "dataTypes": [
     "bit",

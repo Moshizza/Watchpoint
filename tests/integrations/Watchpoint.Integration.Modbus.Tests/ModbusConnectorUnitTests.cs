@@ -50,7 +50,7 @@ public sealed class ModbusConnectorUnitTests
             """;
             var settings = JsonDocument.Parse(settingsJson).RootElement;
             var time = TestTime.CreateProvider();
-            var connector = new ModbusConnector();
+            var connector = new ModbusConnector { ReadTemplate = File.ReadAllText };
 
             using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>());
             var initRes = await connector.InitializeAsync(context, CancellationToken.None);
@@ -131,7 +131,7 @@ public sealed class ModbusConnectorUnitTests
             });
             var time = TestTime.CreateProvider();
             using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>());
-            await using var connector = new ModbusConnector();
+            await using var connector = new ModbusConnector { ReadTemplate = File.ReadAllText };
             (await connector.InitializeAsync(context, ct)).IsSuccess.ShouldBeTrue();
             await connector.StartAsync(ct);
             int Connected() => context.Health.History.Count(r => r.Status == Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);

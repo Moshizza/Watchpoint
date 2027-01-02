@@ -18,6 +18,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The templates are embedded: the connector reads them without file access, also in isolated hosts. -->
+    <EmbeddedResource Include="templates\*.json" LogicalName="templates/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="manifest.json" CopyToOutputDirectory="PreserveNewest" />
     <None Include="settings\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Include="types\**\*" CopyToOutputDirectory="PreserveNewest" />

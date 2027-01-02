@@ -18,6 +18,8 @@ public sealed class ModbusConformanceTests : ConnectorConformanceTests<ModbusCon
 
     private ModbusVendorSimulator? _simulator;
 
+    protected override ModbusConnector CreateConnector() => new() { ReadTemplate = File.ReadAllText };
+
     protected override IVendorSimulator CreateSimulator()
     {
         _simulator = new ModbusVendorSimulator();
@@ -68,6 +70,8 @@ public sealed class ModbusConformanceTests : ConnectorConformanceTests<ModbusCon
     {
         return new Dictionary<string, string>();
     }
+
+    protected override DeviceKey CommandTarget => new("unit-1", "door-0001");
 
     protected override ConformanceOptions Options => new()
     {

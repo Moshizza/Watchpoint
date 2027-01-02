@@ -18,7 +18,7 @@
         }
       },
       "risk": "normal",
-      "timeout": "PT30S"
+      "timeout": "PT1M30S"
     }
   ],
   "events": []
