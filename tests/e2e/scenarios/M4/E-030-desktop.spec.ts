@@ -137,7 +137,8 @@ test('E-030 network checks with the ping connector', async () => {
   await page.getByRole('button', { name: 'Create and start' }).click();
   const review = page.getByTestId('discovery-review');
   const started = new Date();
-  await review.getByRole('button', { name: /^Import \W*20\W* devices$/ }).click({ timeout: 30_000 });
+  await review.getByRole('button', { name: 'Select all' }).click({ timeout: 30_000 });
+  await review.getByRole('button', { name: /^Import \W*20\W* devices$/ }).click();
   await expect(review.getByTestId('import-summary')).toContainText(/\W*20\W* of \W*20\W* devices imported\./);
   const names = ['portal', 'gone', ...services, 'host'];
   const ids = new Map<string, string>();
