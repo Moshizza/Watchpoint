@@ -30,8 +30,12 @@ export const mqtt = {
     await compose(...profile, 'exec', '-d', 'sensors', 'sh', '-c', script, 'sensor', topic, payload);
   },
 
-  /** Stops the broker as an administrator does, and starts it again. */
-  async restartBroker(): Promise<void> {
-    await compose(...profile, 'restart', 'mosquitto');
+  /** Stops the broker as an administrator does; it keeps what waits for a session. */
+  async stopBroker(): Promise<void> {
+    await compose(...profile, 'stop', 'mosquitto');
+  },
+
+  async startBroker(): Promise<void> {
+    await compose(...profile, 'start', 'mosquitto');
   },
 };

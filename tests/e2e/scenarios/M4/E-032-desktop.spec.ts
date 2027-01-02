@@ -164,7 +164,8 @@ test('E-032 MQTT sensors discovered dynamically', async () => {
 
   // Step 5: the broker restarts while a sensor sends. What the broker took while the node was away waits for it.
   const sent = Array.from({ length: 60 }, (_, n) => String(21 + n / 10));
-  const sending = mqtt.send(sent.map((payload) => ({ topic: topicOf(flowing), payload })));
+  const send = (values: string[]) => mqtt.send(values.map((payload) => ({ topic: topicOf(flowing), payload })));
+  const sending = send(sent.slice(0, 30));
   const arrived = async () =>
     (await readEventLog())
       .filter((record) => record.kind === 'property' && record.envelope['dev'] === idOf(flowing))
@@ -174,8 +175,12 @@ test('E-032 MQTT sensors discovered dynamically', async () => {
       // A message can come twice (QoS 1); and the value before the first one is that of step 2.
       .filter((each, n, all) => each !== 20 && each !== all[n - 1]);
   await expect.poll(async () => (await arrived()).length).toBeGreaterThan(0);
-  await mqtt.restartBroker();
-  await sending;
+  await mqtt.stopBroker();
+  // The node tries again after 1, 2, 4 s. The sensor does so all the time, and is there first.
+  await expect.poll(() => admin.connectionState(connectionName), { timeout: 15_000 }).not.toBe('connected');
+  const rest = sending.then(() => send(sent.slice(30)));
+  await mqtt.startBroker();
+  await rest;
   await expect.poll(async () => (await arrived()).at(-1), { timeout: 30_000 }).toBe(Number(sent.at(-1)));
   expect(await arrived()).toEqual(sent.map(Number));
   await expect.poll(() => admin.connectionState(connectionName)).toBe('connected');
