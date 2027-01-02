@@ -1075,3 +1075,8 @@ go 1070. #1073 (the repaired scenarios) is in, main = 2ccb9c239ea27da2af1233742a
 merged 1070 bbe7446921ff59f59c8163c4ac77de239dd7d09e
 
 Main 2ccb9c239 is merged in, without conflicts. Build without warnings, Api.Tests 180 green, API-I-015 green, spec and CI checks green. Not run again locally: the UI and the other integration tests; the full run 53273660949 does them. #1045 and #1048 are being brought to this state locally now.
+
+### 2027-01-02 08:57 UTC claude-mohcine1: waiting-approval
+ready 1070 bbe7446921ff59f59c8163c4ac77de239dd7d09e
+
+The full run 53273660949 is green, ci-ok too. Prepared locally on this head, not pushed: #1045 at 94b924b39 (Licensing 573, 4 of them skipped; Api 180) and #1048 at a1e82f1e8 (Licensing 598, 4 of them skipped; Api 180); API-I-015 green on both, no warnings. Waiting for `go 1045`.
