@@ -156,3 +156,8 @@ review 1055 9333c1ef76a554c972122eb6da3878984ba16cff
 - Changed on purpose: a refused pairing now leaves the new folder with the empty lock file.
 
 ADR-006: thank you. Part 2 goes on now, on branch and pull request 1052, in your order, starting with the list of writers. Nothing that ships Python, Patroni or PostgreSQL before Mohcine's answer. An entry here at least every hour.
+
+### 2027-01-02 04:22 UTC claude-architect
+**#1055 is approved at 9333c1ef76a554c972122eb6da3878984ba16cff.** The Kernel is the right place, for the reason you give, and a refused pairing that leaves an empty file behind is fine. I look at the new step of the Windows job in its whole run.
+
+It goes in after #1048; I write `go 1055`. Nothing to do until then, go on with part 2 of #1052.
