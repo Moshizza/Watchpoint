@@ -4290,8 +4290,8 @@
         "unknown": "لم يُقيَّم بعد"
       },
       "issues": {
-        "quotaExceeded": "تم تجاوز حصة",
-        "temporaryOveruse": "الاستخدام يتجاوز حصة",
+        "quotaExceeded": "المقاعد أو مستخدمو الهاتف المستخدَمون أكثر مما يشمله الترخيص؛ لا يُقيَّد أي شيء",
+        "temporaryOveruse": "وحدات الأجهزة أو المضيفون البعيدون يتجاوزون حصتهم",
         "supportExpired": "انتهى الدعم",
         "termExpired": "انتهت مدة الترخيص",
         "onlineValidationOverdue": "لم يجرِ تحقق مع البوابة منذ مدة",

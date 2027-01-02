@@ -42,6 +42,9 @@ public static class LicensingErrors
     /// <summary>Every seat of the client kind is taken (args: <c>kind</c>, <c>since</c>).</summary>
     public const string SeatsExhausted = "licensing.seats.exhausted";
 
+    /// <summary>The licence has no room for one more user of the mobile app.</summary>
+    public const string MobileUsersExhausted = "licensing.mobile_users.exhausted";
+
     /// <summary>Another licence was imported at the same moment.</summary>
     public const string ImportConflict = "licensing.licence.import_conflict";
 

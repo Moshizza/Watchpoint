@@ -212,40 +212,9 @@ public sealed class SeatTests(PostgresContainerFixture postgres)
     {
         await using var database = await postgres.CreateDatabaseAsync(nameof(SeatTests), Ct);
         var folder = Directory.CreateTempSubdirectory("wp-lic-seats-").FullName;
-        await using var node = await IdentityIntegrationTests.NodeAsync(database, configure: services =>
-        {
-            services.AddWatchpointLicensing(o => o.DataDirectory = folder);
-
-            // Sign-ins end with a session, also the administrator's, without a second factor to enrol.
-            services.Replace(ServiceDescriptor.Singleton(new MfaOptions(MfaRequirement.None)));
-
-            // The product's validator, trusting the key of this run and reading no real hardware or registry.
-            services.Replace(ServiceDescriptor.Singleton(sp =>
-            {
-                var factory = sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
-                var time = sp.GetRequiredService<TimeProvider>();
-                var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), sp.GetRequiredService<ISessionRegistry>(),
-                    new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), time);
-                return new LicenceValidator(factory, new FakeFootprintCollector(), LicenceDbFixtures.Records(factory, folder, time), usage,
-                    new InstallationIdProvider(Guid.Empty, Path.Combine(folder, "installation-id")), new TodayReleaseDateProvider(time), time,
-                    NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: false);
-            }));
-        });
-        var factory = node.Services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
-        await LicenceDbFixtures.InsertCurrentAsync(factory,
-            LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"desktopSeats":2,"webSeats":1}""")));
-        await node.Services.GetRequiredService<LicenceValidator>().ValidateAsync(Ct);
-        var users = node.Services.GetRequiredService<IUserDirectory>();
-        foreach (var (login, administrator) in new[] { ("operator", false), ("boss", true) })
-        {
-            (await users.CreateAsync(new NewUser(Login: login, DisplayName: login, Administrator: administrator), Password,
-                new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
-        }
-
-        var authentication = node.Services.GetRequiredService<IAuthenticationService>();
+        await using var node = await NodeAsync(database, folder, """{"desktopSeats":2,"webSeats":1}""");
         var next = 0;
-        async Task<Result<SignInOutcome>> SignInAsync(string login, ClientKind kind) => await authentication.SignInLocalAsync(
-            new SignInRequest(login, Password, new ClientContext(kind, "client-" + (++next).ToString(CultureInfo.InvariantCulture))), Ct);
+        Task<Result<SignInOutcome>> SignInAsync(string login, ClientKind kind) => SeatTests.SignInAsync(node, login, kind, "client-" + (++next).ToString(CultureInfo.InvariantCulture));
 
         foreach (var (kind, seats) in new[] { (ClientKind.Desktop, 2), (ClientKind.Web, 1) })
         {
@@ -259,5 +228,78 @@ public sealed class SeatTests(PostgresContainerFixture postgres)
             (await SignInAsync("boss", kind)).Value.ShouldBeOfType<SignInOutcome.Signed>();
             (await SignInAsync("boss", kind)).Error.Code.Value.ShouldBe(LicensingErrors.SeatsExhausted);
         }
+
+        // All of them were let in on purpose: no overuse.
+        (await node.Services.GetRequiredService<LicenceValidator>().ValidateAsync(Ct)).Issues.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LIC_I_015_A_new_mobile_user_above_the_limit_is_refused_until_a_place_is_free()
+    {
+        await using var database = await postgres.CreateDatabaseAsync(nameof(SeatTests), Ct);
+        await using var node = await NodeAsync(database, Directory.CreateTempSubdirectory("wp-lic-mobile-").FullName, """{"mobileUsers":1}""");
+        var validator = node.Services.GetRequiredService<LicenceValidator>();
+        var factory = node.Services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        (await SignInAsync(node, "operator", ClientKind.Mobile, "phone")).Value.ShouldBeOfType<SignInOutcome.Signed>();
+        (await validator.ValidateAsync(Ct)).Usage.MobileUsers.ShouldBe(1);
+
+        (await SignInAsync(node, "boss", ClientKind.Mobile, "tablet")).Error.Code.Value.ShouldBe(LicensingErrors.MobileUsersExhausted);
+        (await SignInAsync(node, "operator", ClientKind.Mobile, "tablet")).Value.ShouldBeOfType<SignInOutcome.Signed>();
+        (await SignInAsync(node, "boss", ClientKind.Web, "browser")).Value.ShouldBeOfType<SignInOutcome.Signed>();
+
+        // A time that was written while the clock was ahead becomes now.
+        await using (var db = await factory.CreateDbContextAsync(Ct))
+        {
+            var ahead = DateTimeOffset.UtcNow.AddDays(400);
+            (await db.MobileSightings.ExecuteUpdateAsync(set => set.SetProperty(m => m.LastSeenAt, ahead), Ct)).ShouldBe(1);
+            await validator.ValidateAsync(Ct);
+            (await db.MobileSightings.SingleAsync(Ct)).LastSeenAt.ShouldBeLessThan(DateTimeOffset.UtcNow.AddHours(2));
+        }
+
+        var users = node.Services.GetRequiredService<IUserDirectory>();
+        var known = users.FindByLogin("operator").Value;
+        (await users.UpdateAsync(known.Id, new UserUpdate(Enabled: false), known.Version, new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
+        (await SignInAsync(node, "boss", ClientKind.Mobile, "tablet")).Value.ShouldBeOfType<SignInOutcome.Signed>();
+        (await validator.ValidateAsync(Ct)).ShouldSatisfyAllConditions(s => s.Usage.MobileUsers.ShouldBe(1), s => s.Issues.ShouldBeEmpty());
+    }
+
+    private static async Task<Result<SignInOutcome>> SignInAsync(IdentityIntegrationTests.IdentityNode node, string login, ClientKind kind, string client) =>
+        await node.Services.GetRequiredService<IAuthenticationService>().SignInLocalAsync(new SignInRequest(login, Password, new ClientContext(kind, client)), Ct);
+
+    private static async Task<IdentityIntegrationTests.IdentityNode> NodeAsync(PostgresDatabase database, string folder, string quotas)
+    {
+        var node = await IdentityIntegrationTests.NodeAsync(database, configure: services =>
+        {
+            services.AddWatchpointLicensing(o => o.DataDirectory = folder);
+
+            // Sign-ins end with a session, also the administrator's, without a second factor to enrol.
+            services.Replace(ServiceDescriptor.Singleton(new MfaOptions(MfaRequirement.None)));
+
+            services.Replace(ServiceDescriptor.Singleton(sp => new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), sp.GetRequiredService<ISessionRegistry>(),
+                sp.GetRequiredService<IMobileUserSightings>(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), sp.GetRequiredService<TimeProvider>(),
+                users: sp.GetRequiredService<IUserDirectory>())));
+
+            // The product's validator, trusting the key of this run and reading no real hardware or registry.
+            services.Replace(ServiceDescriptor.Singleton(sp =>
+            {
+                var factory = sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+                var time = sp.GetRequiredService<TimeProvider>();
+                return new LicenceValidator(factory, new FakeFootprintCollector(), LicenceDbFixtures.Records(factory, folder, time), sp.GetRequiredService<UsageCalculator>(),
+                    new InstallationIdProvider(Guid.Empty, Path.Combine(folder, "installation-id")), new TodayReleaseDateProvider(time), time,
+                    NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: false);
+            }));
+        });
+        var factory = node.Services.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
+        await LicenceDbFixtures.InsertCurrentAsync(factory,
+            LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: quotas)));
+        await node.Services.GetRequiredService<LicenceValidator>().ValidateAsync(Ct);
+        var users = node.Services.GetRequiredService<IUserDirectory>();
+        foreach (var (login, administrator) in new[] { ("operator", false), ("boss", true) })
+        {
+            (await users.CreateAsync(new NewUser(Login: login, DisplayName: login, Administrator: administrator), Password,
+                new ChangeContext(null, "test"), Ct)).IsSuccess.ShouldBeTrue();
+        }
+
+        return node;
     }
 }

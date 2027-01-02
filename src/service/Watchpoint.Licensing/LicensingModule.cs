@@ -96,7 +96,8 @@ public static class LicensingModule
         // The gates (spec LIC §10).
         services.TryAddSingleton<LicenceGuard>();
         services.AddSingleton<IHistoryWindow>(sp => new HistoryWindowGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<TimeProvider>()));
-        services.AddSingleton<ISessionAdmission>(sp => new SeatGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<ISessionRegistry>));
+        services.AddSingleton<ISessionAdmission>(sp => new SeatGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<ISessionRegistry>,
+            sp.GetRequiredService<UsageCalculator>, sp.GetService<ILogger<SeatGuard>>()));
         services.AddSingleton<ILicenceProjection>(sp => new PublishGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<UsageCalculator>(),
             sp.GetRequiredService<IDeviceLicenceClassResolver>(), () => sp.GetService<IVersionService>(), sp.GetRequiredService<SecondCount>()));
         services.Replace(ServiceDescriptor.Singleton<IConnectionAdmission>(sp => new ConnectionGuard(
