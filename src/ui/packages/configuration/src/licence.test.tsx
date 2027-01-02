@@ -34,6 +34,7 @@ const status = {
     nodes: 1,
     remoteHosts: 0,
     features: ['int.milestone'],
+    featuresKnown: true,
     unitsByClass: [
       { name: 'full', devices: 480, units: 480 },
       { name: 'light', devices: 110, units: 11 },
@@ -46,6 +47,9 @@ const status = {
   },
   licensedFeatures: ['opt.scripting'],
   nodeNames: { 'node-1': 'Server room' },
+  weakNodes: [] as { nodeId: string; name: string; missing: string[] }[],
+  checkIn: null,
+  releasedOn: '2026-12-01',
   quotas: { deviceUnits: 500, desktopSeats: 5, webSeats: null, mobileUsers: 0, nodes: 1, remoteHosts: 0 },
 };
 
@@ -56,6 +60,7 @@ const prepared = {
   sha256: 'abc123',
   status: 'prepared',
   createdAt: '2026-12-25T09:00:00Z',
+  weakNodes: [],
 };
 
 const warnings = {
@@ -124,6 +129,43 @@ const verify = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe('licence panel', () => {
+  it.each([
+    ['running', 'they run until the next start of this server, and then stop'],
+    ['stopped', 'they are stopped'],
+    ['unknown', 'no server starts them any more'],
+  ])('UIF-U-256 what is used and not included is said with what becomes of it: scripts %s', async (scripts, said) => {
+    const issue = { kind: 'featureMissing', since: '2026-12-20T00:00:00Z', graceUntil: null };
+    const withFeatures = (features: string[], more = {}) => ({
+      ...status,
+      issues: [{ ...issue, details: { features, ...more } }],
+    });
+    await open({
+      'GET /api/v1/licensing/status': () => withFeatures(['int.milestone', 'opt.scripting'], { scripts }),
+    });
+
+    const line = await screen.findByTestId('licence-issue-featureMissing');
+    expect(plain(line.textContent)).toContain('nothing is restricted');
+    expect(plain(line.textContent)).toContain('What is set up goes on');
+    expect(plain(line.textContent)).toContain(said);
+  });
+
+  it('UIF-U-257 what the server does not know yet is said and never shown as none', async () => {
+    await open({
+      'GET /api/v1/licensing/status': () => ({
+        ...status,
+        licence: { ...status.licence, modelKind: 'perpetual', validUntil: null },
+        usage: { ...status.usage, remoteHosts: null, features: [], featuresKnown: false },
+        licensedFeatures: [],
+        releasedOn: null,
+      }),
+    });
+
+    expect(plain((await screen.findByTestId('licence-usage-remoteHosts')).textContent)).toContain('not known of 0');
+    expect(plain(screen.getByTestId('licence-features').textContent)).toContain('not all known yet');
+    expect(plain(screen.getByTestId('licence-features').textContent)).not.toContain('No optional feature');
+    expect(plain(screen.getByTestId('licence-status').textContent)).toContain('This version was released onnot known');
+  });
+
   it('UIF-U-181 device units by class and by category', async () => {
     await open();
 
@@ -324,6 +366,88 @@ describe('licence panel', () => {
     fireEvent.change(input, { target: { files: [new File(['x'.repeat(300_000)], 'big.wplic')] } });
     expect(await screen.findByText('The licence file is too large.')).toBeTruthy();
     expect(screen.queryByTestId('step-up-secret')).toBeNull();
+  });
+
+  it('LIC-U-284 a server with fewer than five hardware parts is a quiet line on the page and in the request', async () => {
+    const weakNodes = [
+      { nodeId: 'node-1', name: 'Server room', missing: ['board'] },
+      { nodeId: 'node-2', name: 'Annex', missing: ['board', 'disk'] },
+    ];
+    open({
+      'GET /api/v1/licensing/status': () => ({ ...status, issues: [], weakNodes }),
+      'POST /api/v1/licensing/requests': () => ({ ...prepared, weakNodes: weakNodes.slice(0, 1) }),
+    });
+
+    const part = await within(await screen.findByTestId('licence-status')).findByTestId('licence-weak-nodes');
+    expect(part.closest('[role=alert]')).toBeNull();
+    const lines = within(part).getAllByRole('listitem');
+    const text = (line: HTMLElement | undefined) => plain(line?.textContent);
+    expect(text(lines[0])).toBe('Server room: 4 of 5 hardware parts can be named for the licence. Missing: mainboard.');
+    expect(text(lines[1])).toContain('Annex: 3 of 5');
+    expect(text(lines[1])).toContain('Missing: mainboard and disk.');
+    expect(text(lines[1])).toContain(en.config.licence.weak.few);
+    expect(part.textContent).toContain(en.config.licence.weak.board);
+    expect(part.textContent).toContain(en.config.licence.weak.help);
+    expectNoUntranslatedText(part);
+
+    await userEvent.click(screen.getByRole('button', { name: en.config.licence.request.preview }));
+    const preview = within(await screen.findByTestId('request-preview')).getByTestId('licence-weak-nodes');
+    expect(within(preview).getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('LIC-U-285 parts that could not be read are not called other hardware', async () => {
+    const issue = {
+      kind: 'footprintMismatch',
+      since: '2026-12-20T00:00:00Z',
+      graceUntil: '2027-01-03T00:00:00Z',
+      details: { matched: 2, reason: 'parts_unreadable' },
+    };
+    open({ 'GET /api/v1/licensing/status': () => ({ ...status, issues: [issue] }) });
+
+    const line = (await screen.findByTestId('licence-issue-footprintMismatch')).textContent;
+    expect(line).toContain(en.config.licence.issues.partsUnreadable);
+    expect(line).not.toContain(en.config.licence.issues.footprintMismatch);
+  });
+
+  it('LIC-U-289 the page says when the licence checked in, and why the last check-in failed', async () => {
+    const texts = en.config.licence.checkIn;
+    let checkIn: unknown = { portalMissing: false, lastSuccessAt: '2026-12-24T09:30:00Z', failure: null };
+    const show = async () => {
+      const { unmount } = await open({ 'GET /api/v1/licensing/status': () => ({ ...status, issues: [], checkIn }) });
+      const part = await screen.findByTestId('licence-check-in');
+      const text = plain(part.textContent);
+      expectNoUntranslatedText(part);
+      unmount();
+      return text;
+    };
+
+    const fine = await show();
+    expect(fine).toMatch(/^Last check-in with the portal: .*24/);
+    expect(fine).not.toContain('failed');
+
+    for (const [failure, reason] of Object.entries(texts.reasons)) {
+      checkIn = { portalMissing: false, lastSuccessAt: '2026-12-24T09:30:00Z', failure };
+      expect(await show()).toContain(`The last check-in failed. ${reason}`);
+    }
+
+    // Without a portal nothing else counts.
+    checkIn = { portalMissing: true, lastSuccessAt: null, failure: 'unreachable' };
+    const missing = await show();
+    expect(missing).toContain(texts.none);
+    expect(missing).toContain(texts.portalMissing);
+    expect(missing).not.toContain(texts.reasons.unreachable);
+  });
+
+  it('LIC-U-289 the import says at once that the licence needs a portal and none is set', async () => {
+    const user = userEvent.setup();
+    await open({ 'POST /api/v1/licensing/licence': () => json({ portalMissing: true }, 200) });
+    fireEvent.change(await screen.findByTestId('licence-file'), {
+      target: { files: [new File(['{"signed":1}'], 'site.wplic')] },
+    });
+    await verify(user);
+
+    expect(await screen.findByText('The licence was imported.')).toBeTruthy();
+    expect(screen.getByText(en.config.licence.checkIn.portalMissing)).toBeTruthy();
   });
 
   it('LIC-U-080 every licence text exists in English, French and Arabic', () => {

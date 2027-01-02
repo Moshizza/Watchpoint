@@ -22,12 +22,13 @@ internal sealed class PipelineHarness : IDisposable
     public const string AlarmCleared = "alarm.cleared";
 
     private readonly ILoggerFactory _loggerFactory;
-    private readonly PipelineMetrics _metrics = new();
+    private readonly PipelineMetrics _metrics;
     private readonly EventLogWriter _writer;
 
     public PipelineHarness(PipelineOptions? options = null, FakeTimeProvider? time = null, IWorkOwnership? ownership = null, InMemoryLogBroker? broker = null)
     {
         Time = time ?? TestTime.CreateProvider();
+        _metrics = new PipelineMetrics(time: Time);
         Options = options ?? new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_" };
         Naming = new LogNaming(Options);
         Broker = broker ?? new InMemoryLogBroker(Time);

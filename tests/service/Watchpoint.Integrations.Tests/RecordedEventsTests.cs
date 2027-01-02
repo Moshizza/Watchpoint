@@ -91,7 +91,7 @@ public sealed class RecordedEventsTests
         _ingest.All.ShouldBe([three]);
         (await sut.IngestAsync([Keyed("0", -600)], Ct)).Accepted.ShouldBe(1);
         _log.Reads.Count.ShouldBe(1);
-        logs.WithEventId(1915).Count().ShouldBe(1);
+        logs.WithEventId(1918).Count().ShouldBe(1);
     }
 
     [Fact]

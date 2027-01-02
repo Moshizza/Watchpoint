@@ -1042,10 +1042,11 @@
       "too_large": "Le fichier de licence est trop volumineux.",
       "no_release_key": "Cette version ne contient aucune clé de publication : aucune licence ne peut être importée.",
       "superseded": "La version {version} de cette licence a déjà été acceptée ; une version antérieure ne peut pas la remplacer.",
+      "replaced": "La licence {by} remplace celle-ci et a déjà été acceptée ici. Importez {by} ou une plus récente.",
       "import_conflict": "Une autre licence a été importée au même moment. Réessayez."
     },
     "quota": {
-      "exceeded": "Un quota de licence est dépassé."
+      "exceeded": "La licence prévoit {limit, number} hôtes distants, et {used, number} sont utilisés. Désactivez-en un ou demandez une licence plus étendue. Pour remplacer un ordinateur réparé, désactivez d’abord son ancienne entrée."
     },
     "footprint": {
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."
@@ -1076,6 +1077,9 @@
     "warnings": {
       "invalid": "Ces avertissements ne peuvent pas être enregistrés. Vérifiez les destinataires et les jours.",
       "test_too_soon": "Un test a été envoyé il y a moins d’une minute. Patientez un instant."
+    },
+    "mobile_users": {
+      "exhausted": "La licence n’a plus de place pour un autre utilisateur de l’application mobile. Utilisez le client de bureau ou web, ou adressez-vous à la personne qui gère la licence : désactiver un compte qui n’est plus utilisé libère aussitôt sa place."
     }
   },
   "health": {

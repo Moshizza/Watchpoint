@@ -28,13 +28,15 @@ public sealed class LicenceRequestsTests : IDisposable
     private readonly RecordingAudit _audit = new();
     private readonly UsageCalculator _usage;
     private readonly LicenceRequests _requests;
+    private readonly FakeRemoteHostsSource _hosts = new();
+    private readonly FakeFeatureUsageSource _features = new("sso");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public LicenceRequestsTests()
     {
         _usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
-            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource("sso"), _node.Time);
+            new FakeMobileUserSightings(), _hosts, _features, _node.Time);
         _requests = Requests(_vault);
     }
 
@@ -87,6 +89,19 @@ public sealed class LicenceRequestsTests : IDisposable
         document.RootElement.GetProperty("kind").GetString().ShouldBe("activation");
         document.RootElement.GetProperty("site").GetProperty("name").GetString().ShouldBe("Main site");
         document.RootElement.GetProperty("site").GetProperty("installationId").GetString().ShouldBe(ImportHarness.Site.ToString("D"));
+    }
+
+    [Fact]
+    public async Task LIC_U_330_What_is_not_known_yet_is_left_out_of_the_request_and_never_sent_as_none()
+    {
+        (_hosts.Count, _features.Now) = (null, new FeaturesInUse(new HashSet<string> { "int.salto" }, Known: false));
+
+        using var document = JsonDocument.Parse((await PrepareAsync()).Document);
+
+        document.RootElement.GetProperty("usage").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal)
+            .ShouldBe(["desktopSeats", "deviceUnits", "mobileUsers", "nodes", "webSeats"]);
+        var read = LicenceRequestFile.Read(document.RootElement.GetRawText()).Usage;
+        (read.RemoteHosts, read.Features).ShouldBe((null, null));
     }
 
     [Theory]

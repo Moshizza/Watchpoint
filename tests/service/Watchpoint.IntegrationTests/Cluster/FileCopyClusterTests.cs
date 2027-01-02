@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
+using NATS.Client.JetStream.Models;
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Files;
@@ -130,6 +131,25 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
         (await a.ListAsync(Ct))!.Hashes.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task CLU_I_045_Content_whose_parts_are_taken_off_the_way_while_it_is_read_ends_the_reading(ulong partsLeft)
+    {
+        await using var nats = await NatsTestCluster.StartAsync(1, Ct);
+        await using var transport = Transport(nats.Urls, new Members(), () => NodeId.New());
+        await transport.SendAsync("x", new MemoryStream(Content(1_000_000, 4)), Ct);
+
+        // The other node clears the way: what the object is was read already, its parts go.
+        await using (var client = new NatsConnection(NatsOpts.Default with { Url = nats.Urls }))
+        {
+            await new NatsJSContext(client).PurgeStreamAsync("OBJ_" + Bucket, new StreamPurgeRequest { Filter = $"$O.{Bucket}.C.>", Keep = partsLeft }, Ct);
+        }
+
+        await using var read = (await transport.OpenAsync("x", Ct))!;
+        await Should.ThrowAsync<InvalidDataException>(async () => await read.CopyToAsync(Stream.Null, Ct).WaitAsync(_patience, Ct));
+    }
+
     [Fact]
     public async Task CLU_I_035_Two_nodes_purge_the_same_files_at_once_and_no_content_stays_on_either()
     {
@@ -148,7 +168,7 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
         }
 
         var kept = await PutAsync(filesA, Content(1000, 99));
-        await Eventually.UntilAsync(() => gone.Append(kept).All(f => File.Exists(PathOf(a, f)) && File.Exists(PathOf(b, f))), timeout: _patience, because: "both have all", ct: Ct);
+        await BothHaveAsync(a, b, [.. gone, kept]);
         foreach (var file in gone)
         {
             (await filesA.DeleteAsync(file.Id, "test", Ct)).IsSuccess.ShouldBeTrue();
@@ -258,6 +278,28 @@ public sealed class FileCopyClusterTests(PostgresContainerFixture postgres)
 
     private static string PathOf(ConnectionNode node, Watchpoint.Files.Contracts.FileInfo file) =>
         Path.Combine(node.Data, "files", "blobs", file.Sha256[..2], file.Sha256[2..4], file.Sha256);
+
+    /// <summary>Waits until both nodes have all of them, and says what the database knows of those that are missing.</summary>
+    private static async Task BothHaveAsync(ConnectionNode a, ConnectionNode b, IReadOnlyList<Watchpoint.Files.Contracts.FileInfo> files)
+    {
+        List<(ConnectionNode Node, string Sha256)> Missing() =>
+            [.. new[] { a, b }.SelectMany(n => files.DistinctBy(f => f.Sha256).Where(f => !File.Exists(PathOf(n, f))).Select(f => (n, f.Sha256)))];
+        try
+        {
+            await Eventually.UntilAsync(() => Missing().Count == 0, timeout: _patience, because: "both have all", ct: Ct);
+        }
+        catch (Watchpoint.Testing.TestAssertionException ex)
+        {
+            var said = new System.Text.StringBuilder(ex.Message);
+            foreach (var (node, sha256) in Missing())
+            {
+                said.AppendLine().Append(System.Globalization.CultureInfo.InvariantCulture, $"{(node == a ? "a" : "b")} ({node.Services.GetRequiredService<NodeSettings>().Node.Id}) lacks {sha256}: ")
+                    .Append(await node.ScalarAsync<string>($"SELECT coalesce(json_agg(b)::text, 'no row') FROM wp_files.blobs b WHERE sha256 = '{sha256}'", Ct));
+            }
+
+            throw new Watchpoint.Testing.TestAssertionException(said.ToString());
+        }
+    }
 
     private static async Task<int> ServerOfAsync(NatsTestCluster nats, string stream)
     {

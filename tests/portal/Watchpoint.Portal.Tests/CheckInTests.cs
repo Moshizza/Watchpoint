@@ -45,6 +45,8 @@ public sealed class CheckInTests(PortalDatabase database)
             (c => c.Remove("usage"), "missing field"),
             (c => c["sentAt"] = "2026-12-25", "time"),
             (c => c["version"] = 0, "version"),
+            (c => c.Remove("nonce"), "no nonce"),
+            (c => c["nonce"] = "abc", "nonce"),
             (c => c["usage"]!["webSeats"] = -1, "usage"),
         })
         {
@@ -113,17 +115,60 @@ public sealed class CheckInTests(PortalDatabase database)
         async Task<string> CheckInAsync(string licence, int version)
         {
             portal.Time.Advance(TimeSpan.FromHours(24));
-            return (await site.CheckInAsync(site.Sign(site.CheckIn(licence, version)))).Answer.GetRawText();
+            var answer = portal.Read((await site.CheckInAsync(site.Sign(site.CheckIn(licence, version)))).Answer.GetRawText()).Value;
+            return $"{answer.Licence ?? "none"}, revoked {answer.Revoked}, duplicate {answer.Duplicate}";
         }
 
         (await site.CheckedInAsync("L-9")).ShouldBe("portal.checkIn.refused", "the licence of the neighbour");
-        (await CheckInAsync("L-1", 1)).ShouldBe("""{"licence":null,"revoked":false,"duplicate":false}""");
+        (await CheckInAsync("L-1", 1)).ShouldBe("none, revoked False, duplicate False");
         await portal.IssueAsync(site, request, "L-1", 2);
-        (await CheckInAsync("L-1", 1)).ShouldBe("""{"licence":"L-1 v2","revoked":false,"duplicate":false}""");
-        (await CheckInAsync("L-1", 2)).ShouldBe("""{"licence":null,"revoked":false,"duplicate":false}""");
+        (await CheckInAsync("L-1", 1)).ShouldBe("L-1 v2, revoked False, duplicate False");
+        (await CheckInAsync("L-1", 2)).ShouldBe("none, revoked False, duplicate False");
         await portal.WithDbAsync(db => db.Licences.Where(l => l.LicenceId == "L-1" && l.Version == 2).ExecuteUpdateAsync(l => l.SetProperty(x => x.RevokedAt, portal.Time.GetUtcNow()), PortalHarness.Ct));
-        (await CheckInAsync("L-1", 2)).ShouldBe("""{"licence":null,"revoked":true,"duplicate":false}""");
-        (await CheckInAsync("L-1", 1)).ShouldBe("""{"licence":null,"revoked":true,"duplicate":false}""", "the version before is not a way out");
+        (await CheckInAsync("L-1", 2)).ShouldBe("none, revoked True, duplicate False");
+        (await CheckInAsync("L-1", 1)).ShouldBe("none, revoked True, duplicate False", "the version before is not a way out");
+    }
+
+    [Fact]
+    public async Task LPT_U_135_The_answer_repeats_the_question_and_has_the_signature_of_the_key_for_answers()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        var (site, request) = await portal.KnownSiteAsync(await portal.AddOrganisationAsync(OrganisationKind.Customer));
+        await portal.IssueAsync(site, request, "L-1");
+        var asked = site.CheckIn("L-1");
+        var (status, body) = await site.CheckInAsync(site.Sign(asked));
+
+        status.ShouldBe(HttpStatusCode.OK);
+        portal.Read(body.GetRawText()).Value.ShouldBe(new CheckInAnswer(site.InstallationId, "L-1", 1, (string)asked["sentAt"]!, (string)asked["nonce"]!, null, false, false));
+        foreach (var (field, other) in new (string, JsonNode?)[] { ("revoked", true), ("duplicate", true), ("licence", "L-1 v2"), ("nonce", new string('0', 32)), ("sentAt", "2026-12-25T00:00:00Z"), ("version", 2), ("installationId", "other"), ("more", 1) })
+        {
+            var changed = JsonObject.Create(body)!;
+            changed[field] = other;
+            portal.Read(changed.ToJsonString()).IsSuccess.ShouldBeFalse(field);
+        }
+    }
+
+    [Theory]
+    [InlineData("no key")]
+    [InlineData("no id")]
+    [InlineData("not a key")]
+    [InlineData("a key that the product does not have")]
+    public async Task LPT_U_136_Without_a_key_that_the_product_accepts_no_check_in_is_answered_or_counted(string what)
+    {
+        Dictionary<string, string?> settings = what switch
+        {
+            "no key" => new() { ["Portal:CheckIn:Key"] = "" },
+            "no id" => new() { ["Portal:CheckIn:KeyId"] = "" },
+            "not a key" => new() { ["Portal:CheckIn:Key"] = "AAAA" },
+            _ => new() { ["Portal:CheckIn:Key"] = Convert.ToBase64String(Signatures.NewKeyPair().PrivateKey) },
+        };
+        await using var portal = await PortalHarness.StartAsync(database, settings);
+        var (site, request) = await portal.KnownSiteAsync(await portal.AddOrganisationAsync(OrganisationKind.Customer));
+        await portal.IssueAsync(site, request, "L-1");
+
+        var (status, answer) = await site.CheckInAsync(site.Sign(site.CheckIn("L-1")));
+        (status, answer.GetProperty("code").GetString()).ShouldBe((HttpStatusCode.ServiceUnavailable, "portal.checkIn.unavailable"));
+        (await portal.WithDbAsync(db => db.CheckIns.CountAsync(PortalHarness.Ct))).ShouldBe(0);
     }
 
     [Fact]

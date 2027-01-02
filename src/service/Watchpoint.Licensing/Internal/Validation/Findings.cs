@@ -46,6 +46,7 @@ internal static class Findings
         {
             var of = Of(issue.Kind, node);
             var known = open.GetValueOrDefault(issue.Kind) ?? Again(issue.Kind) ?? new KeptFinding(issue.Kind.ToString(), of, issue.Since, issue.GraceUntil, null);
+            known = known with { Quota = issue.Kind == LicenceIssueKind.TemporaryOveruse ? issue.Details.GetValueOrDefault("quota") as string : null };
 
             // The time was fixed when the finding was opened; a row of an older version has none. A kind that has none any more restricts nothing.
             var until = issue.GraceUntil is null ? null : known.GraceUntil ?? known.Since + (issue.GraceUntil - issue.Since);
@@ -58,7 +59,9 @@ internal static class Findings
 
         KeptFinding? Again(LicenceIssueKind kind)
         {
-            if (past.Find(p => p.Finding.Kind == kind.ToString() && p.Finding.Node == Of(kind, node)) is not { } before)
+            // An overuse of an older version may have been about seats or mobile users, which restrict nothing any more: a new one does not go on with its days. It is
+            // kept all the same, so that a node of that version goes on with it during the update and tells nobody twice.
+            if (past.Find(p => p.Finding.Kind == kind.ToString() && p.Finding.Node == Of(kind, node) && (kind != LicenceIssueKind.TemporaryOveruse || p.Finding.Quota is not null)) is not { } before)
             {
                 return null;
             }
@@ -76,5 +79,5 @@ internal static class Findings
 
     /// <summary>Whether an issue is about one node: the others do not see it.</summary>
     public static bool OfNode(LicenceIssueKind kind) => kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead
-        or LicenceIssueKind.NodeNotLicensed or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied;
+        or LicenceIssueKind.NodeNotLicensed or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied or LicenceIssueKind.ClientAtTwoAddresses;
 }

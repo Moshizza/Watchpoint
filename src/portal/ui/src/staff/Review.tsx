@@ -357,6 +357,7 @@ function LicenceOf({ view, draft }: { view: View; draft: Draft }) {
           [t(draft.model.kind === 'perpetual' ? 'licence.supportUntil' : 'licence.until'), format.day(until)],
           [t('review.type'), draft.type && t(`review.types.${draft.type}`)],
           [t('orders.countries'), draft.countries?.map((country) => format.country(country)).join(', ')],
+          [t('review.replaces'), draft.replaces.join(', ') || undefined],
         ]}
       />
       <Table
@@ -375,11 +376,11 @@ function LicenceOf({ view, draft }: { view: View; draft: Draft }) {
               key={name}
               cells={[
                 t(`licence.items.${name}`),
-                format.number(view.usage[name]),
+                view.usage[name] == null ? t('requests.notKnown') : format.number(view.usage[name]),
                 ...(open && now ? [amount(now.quotas[name])] : []),
                 <span key="gets">
                   {amount(quota)}
-                  {quota !== null && quota !== undefined && view.usage[name] > quota && above}
+                  {quota !== null && quota !== undefined && (view.usage[name] ?? 0) > quota && above}
                 </span>,
               ]}
             />
@@ -388,11 +389,13 @@ function LicenceOf({ view, draft }: { view: View; draft: Draft }) {
         <Row
           cells={[
             t('review.features'),
-            <bdi key="uses">{view.usage.features.join(', ') || '–'}</bdi>,
+            <bdi key="uses">
+              {view.usage.features == null ? t('requests.notKnown') : view.usage.features.join(', ') || '–'}
+            </bdi>,
             ...(open && now ? [''] : []),
             <span key="gets">
               <bdi>{draft.features.join(', ') || '–'}</bdi>
-              {view.usage.features.some((feature) => !draft.features.includes(feature)) && above}
+              {view.usage.features?.some((feature) => !draft.features.includes(feature)) && above}
             </span>,
           ]}
         />

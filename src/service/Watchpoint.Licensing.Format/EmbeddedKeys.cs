@@ -25,6 +25,12 @@ public static class EmbeddedKeys
     /// </summary>
     public static IReadOnlyList<EmbeddedKey> ReleaseKeys { get; } = [];
 
+    /// <summary>
+    /// The keys with which the portal signs its answers to check-ins (spec LIC §9). Never one of <see cref="ReleaseKeys"/>: who can answer a
+    /// check-in must not be able to make a licence. Empty until such a key exists; no check-in succeeds then.
+    /// </summary>
+    public static IReadOnlyList<EmbeddedKey> AnswerKeys { get; } = [];
+
     /// <summary>Key ids that are refused whatever set of keys is trusted, and are never used again.</summary>
     public static IReadOnlyList<string> RetiredKeyIds { get; } = ["lic-2026-1"];
 

@@ -293,7 +293,7 @@ internal static class RunLogic
                     return Cannot(AutomationErrors.StepTargetInvalid);
                 }
 
-                AlarmToChange Change(AlarmChangeKind kind) => new(AlarmId.From(alarm), kind, run.Id, identity, IdFrom($"{name}:{kind}"));
+                AlarmToChange Change(AlarmChangeKind kind) => new(AlarmId.From(alarm), kind, run.Automation, run.Id, identity, IdFrom($"{name}:{kind}"));
                 List<EffectRequest> changes = [];
                 if (s.Priority is { } priority)
                 {

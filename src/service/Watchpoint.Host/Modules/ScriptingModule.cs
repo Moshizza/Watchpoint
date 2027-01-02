@@ -25,6 +25,7 @@ public sealed partial class ScriptingModule : IWatchpointModule
         services.AddWatchpointScripting(hosting: IntegrationRuntimeModule.BindHosts(context.Configuration.GetSection("Hosts"))).AddScriptApi().AddScriptObjects();
         services.AddSingleton<IScriptCalendars, Calendars>();
         services.TryAddSingleton<IScriptingLicence>(sp => new Licence(sp.GetService<ILicenceGate>()));
+        services.AddSingleton<IOptionUsage, Use>();
         services.AddSingleton<IScriptObserver, Reports>();
         services.AddSingleton<IScriptHttpTargets>(sp => new ScriptHttpTargets(context.Configuration, context.Node, sp.GetRequiredService<TimeProvider>(), sp.GetService<IClusterMembership>()));
         services.AddStartupTask<StartTask>();
@@ -37,9 +38,18 @@ public sealed partial class ScriptingModule : IWatchpointModule
         public bool IsActive(string key, DateTimeOffset at) => calendars.IsActive(key, at);
     }
 
+    /// <summary>What the licence counts as a use of scripts (LIC §6).</summary>
+    private sealed class Use(IPublishedScripts scripts) : IOptionUsage
+    {
+        public string OptionKey => "opt.scripting";
+
+        public async Task<OptionUse?> LookAsync(CancellationToken ct) => new(await scripts.AnyEnabledAsync(ct), scripts.RunHere);
+    }
+
     private sealed class Licence(ILicenceGate? gate) : IScriptingLicence
     {
-        public bool IsScriptingLicensed => gate?.IsAllowed("opt.scripting") == true;
+        // Asked for what is published. Whether something new may be, the licence says at the publish itself (LIC §10).
+        public bool IsScriptingLicensed => gate?.MayGoOn("opt.scripting") == true;
     }
 
     /// <summary>The system events about scripts that do not run (SCR §5, §6).</summary>

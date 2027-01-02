@@ -38,7 +38,7 @@ public class ValidationSchedulerTests : IDisposable
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : IReleaseDateProvider
     {
-        public DateOnly GetReleaseDate() => date;
+        public DateOnly? GetReleaseDate() => date;
     }
 
     /// <summary>Queues every <see cref="ValidationScheduler.LoopRan"/> signal, so a wait started after some runs already happened doesn't race them.</summary>

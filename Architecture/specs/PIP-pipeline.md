@@ -410,7 +410,7 @@ begins to write the groups of commands (CMD §8.1). Every other question
 (`GetKnownSequenceAsync`): a node that sends observations to the owner of their partition (§8.1) notes a sequence that is not after the present end.
 An older one is right too, it only makes a later search longer, and the first event of a quiet site must not wait. A recovery asks once and replays up to
 that end; the first available sequence is a lower bound and needs no proof. Measured with three servers: an end takes about 55 ms in a log in use;
-in a quiet one up to 1 s (1.8 s highest) without a mark and about 70 ms with one. With one server nothing of this is asked and no mark is written. The first operation
+in a quiet one up to 1 s (1.8 s highest) without a mark and about 70 ms with one. With one server nothing of this is asked and no mark is written for it (only the one that tries a quiet log, §7.3). The first operation
 of a new owner in a partition takes about 0.3 s in a quiet cluster, 0.2 s of them for reading the log as before: a search up to a known end reads once,
 together with the last message, and not once for each mark.
 
@@ -813,6 +813,13 @@ Worker rules (T1.10):
   the callers. A follow-up must belong to the worker's partition (`Emit` throws otherwise).
 - `IEventLogWriteStatus` (#868) knows from memory which streams refuse records now, and counts the observations rejected with `pipeline.log.unavailable`
   on the node that took them from the connection; the host tells the journal (HST §7.5).
+  - **A stream refuses** when an append gave up, or when it took nothing for **15 s** although something was on its way all the time. An election of a leader
+    takes up to 9 s, a restart of the server about 1 s (CLU §4): neither is an outage. `Log:AppendTimeout` is not touched by it: what waits goes on waiting.
+  - **It refuses until it takes a message again.** That nobody asks it any more proves nothing (#1014).
+  - **The node tries itself** (`LogWriteProbe`), because nothing may be written just then: one mark (§5.4) into `WP_LOG` when that took nothing from any node for 5 s,
+    and every 5 s at most one into each stream that has not taken what was sent to it. Only a message that is taken counts: a server whose disk is full
+    still answers questions. So an outage is known 15 s after something was sent, and at most 22 s after it began when
+    nobody writes: the node sees the end of the log grow by its own mark up to 2 s later and takes that for a sign of life of another node, then 5 s and 15 s.
 - **When the log does not take a record.** `pipeline.log.unavailable` (after `Log:AppendTimeout`): the
   worker reads the partition back from its last sequence to learn which records of the batch were
   stored (a prefix, §5.4). Those are accepted and dispatched; the first missing one and everything
@@ -1045,6 +1052,15 @@ What a person asks for is decided by the owner of the partition, whichever node 
 - **What may not wait for the log** (`AtOnce`, #997). On a single node such an operation runs without the reading below and its answer comes when it ran; the record follows.
   For an alarm that an automation raises (ALM §9.1). It runs at once as long as the worker of the partition does not already hold records for a log that is away; otherwise as
   soon as the log is back. It is never too late and its caller waits, without the 5 s: an alarm that is late is better than none. The same id still runs once.
+- **The same in a cluster** (#1012). The owner runs it at once too, right after a takeover as well: without the reading and however old the request is. Its handler knows from the
+  state of the partition, which was replayed to the end of the log before the worker began, what earlier owners did. Where it does not (`Knows`), the operation is read for and is too
+  late after 3 s like every other one. The answer still waits for the record, 5 s at most, because this node may lose the partition before the log has it. Who asks gets
+  `not_confirmed` and asks again with the same id: this owner joins the attempt, the next one does what the log never got.
+- **Refused for good** (§7.3): what may not wait for the log counts as done all the same, on one server and in a cluster, as long as the partition and its lease are still the same. No
+  node will ever have the record, and asking again would not change it. The handler is told (`Refused`) and logs it. A handler that fails answers `not_confirmed` with the
+  argument `failed`: it is not worth asking again.
+- **Worth asking again** is one list for everybody who repeats (automations, scripts): `PipelineErrors.IsPassing`. In it are `not_taken`, `not_yet`, `not_confirmed` without `failed`,
+  `pipeline.log.unavailable`, `pipeline.partition.not_owned` and `cluster.fence.stale_token`. Every other error of the pipeline stays as it is.
 - **Cost** (#997). One server, log on the same machine, median before → after: an action on an alarm 1.7 → 1.9 ms (400 actions); a command 5.3 → 5.0 ms (200), which
   waited for its record before too. The first operation after a start waits for the reading: 0.04 s with 20,000 records in the last 11 min, 1.0 s with the 3.3 million of a busy
   site (5,000 a second); an alarm raised meanwhile was shown after 8 ms. A longer reading is not waited for: after 5 s the answer is `not_taken`, nothing was changed, and the

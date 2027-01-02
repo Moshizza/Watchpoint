@@ -31,7 +31,7 @@ public class UnknownStateTests
     [InlineData("")]
     [InlineData("file")]
     [InlineData("secrets")]
-    public async Task LIC_U_200_Without_an_evaluation_nothing_is_refused_for_two_weeks_of_running_then_the_site_is_restricted_until_there_is_one(string lost)
+    public async Task LIC_U_200_Without_an_evaluation_the_site_is_not_restricted_for_two_weeks_of_running_then_the_site_is_restricted_until_there_is_one(string lost)
     {
         var (site, node) = await LicensedSite.CreateAsync();
         using var _ = site;
@@ -44,7 +44,7 @@ public class UnknownStateTests
         told.State.ShouldBe(LicenceState.Grace);
         told.Issues.ShouldHaveSingleItem().ShouldSatisfyAllConditions(i => i.Kind.ShouldBe(StateUnknown), i => i.Ended.ShouldBeFalse(),
             i => i.GraceUntil!.Value.ShouldBe(site.Time.GetUtcNow() + (7 * _day), _hour));
-        (node.Guard.Closed, node.Guard.SeatLimit(ClientKind.Desktop), node.Guard.DeviceUnitLimit).ShouldBe((false, null, null));
+        node.Guard.Closed.ShouldBeFalse();
 
         // Off for a month: that is not running. One of the two places in which the node keeps it may be lost.
         if (lost == "file")
@@ -70,9 +70,76 @@ public class UnknownStateTests
         var found = await node.EvaluateAsync();
         (found.State, node.Guard.Closed).ShouldBe((LicenceState.Licensed, false));
 
-        // The next time it has two weeks again.
+        // After two weeks with evaluations it has two weeks again.
+        await RunAsync(site, node, 14 * _day);
         node.Restart(away);
         (await node.RunAwayAsync(13 * _day)).State.ShouldBe(LicenceState.Grace);
+    }
+
+    [Fact]
+    public async Task LIC_U_316_The_limits_last_known_hold_while_the_licence_cannot_be_evaluated()
+    {
+        var (site, node) = await LicensedSite.CreateAsync();
+        using var _ = site;
+        (int?, int?, decimal?) Limits() => (node.Guard.SeatLimit(ClientKind.Desktop), node.Guard.MobileUserLimit, node.Guard.DeviceUnitLimit);
+        var known = Limits();
+        known.Item1.ShouldNotBeNull();
+        known.Item3.ShouldBe(LicensedSite.Units);
+
+        // Before the first evaluation of a run as well, and after it has failed.
+        var away = new Away();
+        node.Restart(away);
+        Limits().ShouldBe(known);
+        node.Guard.Includes("int.nothing").ShouldBeFalse();
+        await node.RunAwayAsync(3 * _day);
+        Limits().ShouldBe(known);
+        node.Guard.Closed.ShouldBeFalse();
+
+        // A node that never knew any has none.
+        var joined = await site.AddNodeAsync(1);
+        joined.Restart(away);
+        await joined.RunAwayAsync(_hour);
+        (joined.Guard.SeatLimit(ClientKind.Desktop), joined.Guard.DeviceUnitLimit, joined.Guard.Includes("int.nothing")).ShouldBe((null, null, true));
+    }
+
+    [Fact]
+    public async Task LIC_U_317_Each_day_with_evaluations_gives_back_one_of_the_fourteen_without()
+    {
+        var (site, node) = await LicensedSite.CreateAsync();
+        using var _ = site;
+        var away = new Away();
+        async Task<LicenceStatus> AwayAsync(TimeSpan time)
+        {
+            node.Restart(away);
+            var status = await node.RunAwayAsync(time);
+            node.Restart();
+            return status;
+        }
+
+        TimeSpan Left(LicenceStatus status) => status.Issues.Single(i => i.Kind == StateUnknown).GraceUntil!.Value - status.EvaluatedAt;
+        Left(await AwayAsync(10 * _day)).ShouldBe(4 * _day, _hour);
+        await node.EvaluateAsync();
+        (await RunAsync(site, node, 4 * _day)).ShouldSatisfyAllConditions(s => s.State.ShouldBe(LicenceState.Licensed), s => s.Issues.ShouldBeEmpty());
+        Left(await AwayAsync(2 * _day)).ShouldBe(6 * _day, _hour);
+
+        // Switched off is no good day.
+        await node.EvaluateAsync();
+        node.Off(30 * _day);
+        await node.EvaluateAsync();
+        (await AwayAsync(5 * _day)).State.ShouldBe(LicenceState.Grace);
+        (await AwayAsync(3 * _day)).State.ShouldBe(LicenceState.Restricted);
+
+        // An evaluation ends it at once, and a database that restarts right after is no news.
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Licensed);
+        (await AwayAsync(0.5 * _hour)).ShouldSatisfyAllConditions(s => s.State.ShouldBe(LicenceState.Licensed), s => s.Issues.ShouldBeEmpty());
+        await node.EvaluateAsync();
+        (await AwayAsync(2 * _hour)).State.ShouldBe(LicenceState.Restricted);
+
+        // However long it lasted, two weeks give all of it back.
+        await AwayAsync(20 * _day);
+        await node.EvaluateAsync();
+        await RunAsync(site, node, 14 * _day);
+        Left(await AwayAsync(_day)).ShouldBe(13 * _day, 2 * _hour);
     }
 
     [Fact]

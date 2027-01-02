@@ -178,11 +178,12 @@ public sealed class PackageCatalogTests
         await h.Catalog.ScanAsync(Ct);
         h.Catalog.List().Count.ShouldBe(2);
 
-        // Concurrent add, replace, enable/disable and remove: readers always see whole packages.
+        // Concurrent add, replace, enable/disable and remove: readers always see whole packages. Each has a thread of its own: four that
+        // never pause take the whole pool of a small machine, and the writers that end them wait behind them, with every other test.
         h.Types.Refuse = (_, version) => version.Minor == 7 ? Error.Conflict("model.document.conflict") : null;
         var violations = new ConcurrentQueue<string>();
         using var stop = new CancellationTokenSource();
-        var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+        var readers = Enumerable.Range(0, 4).Select(_ => Task.Factory.StartNew(() =>
         {
             while (!stop.IsCancellationRequested)
             {
@@ -204,7 +205,7 @@ public sealed class PackageCatalogTests
                     violations.Enqueue("1.0.0 disappeared while it was replaced");
                 }
             }
-        })).ToList();
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToList();
 
         var writers = Enumerable.Range(2, 8).Select(minor => Task.Run(() => h.InstallAsync(new TestPackage("vendor.acme", $"1.{minor}.0").WithConnector())))
             .Concat(Enumerable.Range(0, 4).Select(i => Task.Run(() => h.InstallAsync(new TestPackage("vendor.acme", "1.0.0").WithConnector().WithFile("docs/en.md", $"revision {i}")))))

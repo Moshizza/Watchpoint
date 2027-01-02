@@ -6,8 +6,8 @@ namespace Watchpoint.Licensing.Contracts;
 /// <param name="WebSeats">Distinct concurrent web sessions.</param>
 /// <param name="MobileUsers">Distinct users with a mobile session in the last 30 days.</param>
 /// <param name="Nodes">Cluster member count (1 before M9).</param>
-/// <param name="RemoteHosts">Enabled, paired remote hosts.</param>
-/// <param name="Features">Feature/option keys (<c>int.*</c>/<c>opt.*</c>) currently in use.</param>
+/// <param name="RemoteHosts">Enabled, paired remote hosts, or <see langword="null"/> while this node does not know them.</param>
+/// <param name="Features">Feature/option keys (<c>int.*</c>/<c>opt.*</c>) known to be in use.</param>
 /// <param name="EvaluatedAt">When this snapshot was computed.</param>
 public sealed record Usage(
     decimal DeviceUnits,
@@ -15,10 +15,13 @@ public sealed record Usage(
     int WebSeats,
     int MobileUsers,
     int Nodes,
-    int RemoteHosts,
+    int? RemoteHosts,
     IReadOnlySet<string> Features,
     DateTimeOffset EvaluatedAt)
 {
+    /// <summary>Gets a value indicating whether <see cref="Features"/> are all: <see langword="false"/> while something could not be looked at.</summary>
+    public bool FeaturesKnown { get; init; } = true;
+
     /// <summary>Gets <see cref="DeviceUnits"/> by licence class (<c>full</c>, <c>light</c>, <c>free</c>).</summary>
     public IReadOnlyList<UnitShare> UnitsByClass { get; init; } = [];
 
@@ -26,7 +29,7 @@ public sealed record Usage(
     public IReadOnlyList<UnitShare> UnitsByCategory { get; init; } = [];
 
     /// <summary>An empty usage snapshot, for a node with nothing configured yet.</summary>
-    public static Usage Empty(DateTimeOffset at) => new(0m, 0, 0, 0, 1, 0, new HashSet<string>(StringComparer.Ordinal), at);
+    public static Usage Empty(DateTimeOffset at) => new(0m, 0, 0, 0, 1, null, new HashSet<string>(StringComparer.Ordinal), at) { FeaturesKnown = false };
 }
 
 /// <summary>A part of the device units (spec LIC §6).</summary>

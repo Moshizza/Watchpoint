@@ -143,7 +143,7 @@ internal sealed class ClusterSite : IAsyncDisposable
     /// <summary>The settings of a connection to the simulated system.</summary>
     public JsonObject Settings() => new() { ["mode"] = "remote", ["url"] = Simulator.SocketUrl };
 
-    /// <summary>Every record of the event log.</summary>
+    /// <summary>Every record of the event log; its marks are none (PIP §5.4).</summary>
     public async Task<List<LogEnvelope>> ReadLogAsync()
     {
         await using var client = new NatsConnection(new NatsOpts { Url = Nats.Urls });
@@ -156,8 +156,11 @@ internal sealed class ClusterSite : IAsyncDisposable
         {
             await foreach (var message in consumer.FetchAsync<byte[]>(new NatsJSFetchOpts { MaxMsgs = (int)Math.Min(left, 5000), Expires = TimeSpan.FromSeconds(5) }, cancellationToken: Ct))
             {
-                result.Add(LogEnvelopeJson.Deserialize(message.Data!));
                 left--;
+                if (!LogNaming.IsMark(message.Subject))
+                {
+                    result.Add(LogEnvelopeJson.Deserialize(message.Data!));
+                }
             }
         }
 

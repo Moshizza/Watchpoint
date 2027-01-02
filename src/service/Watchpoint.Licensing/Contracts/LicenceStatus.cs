@@ -27,10 +27,10 @@ public enum LicenceState
 /// <summary>The kind of a <see cref="LicenceIssue"/> (spec LIC §10).</summary>
 public enum LicenceIssueKind
 {
-    /// <summary>A quota would be exceeded by a pending configuration change; the change itself is refused.</summary>
+    /// <summary>More seats, mobile users or remote hosts are in use than the licence has. It restricts nothing: they are limited where somebody signs in or a host is paired.</summary>
     QuotaExceeded,
 
-    /// <summary>Usage exceeds a quota without a configuration change (e.g. failover, re-enabled devices on import).</summary>
+    /// <summary>Device units exceed their quota without a configuration change (e.g. failover, re-enabled devices on import).</summary>
     TemporaryOveruse,
 
     /// <summary>The running version was released after the licence's <c>supportUntil</c> date.</summary>
@@ -57,7 +57,7 @@ public enum LicenceIssueKind
     /// <summary>The system clock of the node is behind the time of the licence; it restricts nothing.</summary>
     ClockRollback,
 
-    /// <summary>A package or option feature key used is not included in the licence.</summary>
+    /// <summary>A package or option in use is not included in the licence; it restricts nothing.</summary>
     FeatureMissing,
 
     /// <summary>The automatic trial, or an imported trial or demo licence, ends within seven days.</summary>
@@ -89,6 +89,12 @@ public enum LicenceIssueKind
 
     /// <summary>The term of the licence ends within thirty days; it restricts nothing.</summary>
     TermEnding,
+
+    /// <summary>A licence for this hardware was issued for another installation; it restricts nothing.</summary>
+    OtherInstallation,
+
+    /// <summary>One client is signed in from two addresses at the same time; it restricts nothing.</summary>
+    ClientAtTwoAddresses,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>
@@ -118,7 +124,11 @@ public sealed record LicenceSummary(
     string Edition,
     LicenceModelKind ModelKind,
     DateTimeOffset? ValidUntil,
-    IReadOnlyList<NodeFootprintMatch> NodeMatches);
+    IReadOnlyList<NodeFootprintMatch> NodeMatches)
+{
+    /// <summary>Gets a value indicating whether the licence checks in with the portal (spec LIC §9).</summary>
+    public bool Online { get; init; }
+}
 
 /// <summary>One node's footprint match result, for the nodes table of the UI panel (spec LIC §11).</summary>
 /// <param name="NodeId">The node id.</param>
