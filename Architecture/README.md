@@ -89,6 +89,7 @@ a documented reason), **may** (optional).
 │   │       ├── desktop-ui/         the UI the node serves to the shell (operation and configuration)
 │   │       └── web/                web client (operation only)
 │   ├── portal/                     licensing portal of the company (LPT): a product of its own with its own solution `Portal.slnx`, never shipped to a site
+│   ├── pushrelay/                  push relay of the company (PSH): a product of its own with its own solution `PushRelay.slnx`, never shipped to a site
 │   └── mobile/                     React Native + Expo app (planned, M10)
 ├── schemas/                        JSON Schemas (device types, capabilities, manifest, synoptic…), gRPC definitions in proto/
 ├── types/                          standard library: capabilities, device types, default alarm rules, symbols, texts (JSON documents)
@@ -98,6 +99,7 @@ a documented reason), **may** (optional).
 │   │                               Watchpoint.Storage.Certification (provider certification suite)
 │   ├── integrations/               connector tests
 │   ├── portal/                     tests of the licensing portal
+│   ├── pushrelay/                  tests of the push relay
 │   ├── tools/                      tests of tools/
 │   ├── e2e/                        end-to-end scenarios: scenarios/, harness/, bench/ (measurements of the plan screen), stage/ (signs the simulator package)
 │   ├── ui/contract/                TypeScript contract tests against a harness node (integration matrix §2.12)

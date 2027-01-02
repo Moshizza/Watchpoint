@@ -1,0 +1,20 @@
+namespace Watchpoint.PushRelay.Sites;
+
+/// <summary>An installation that registered. No name and no address of it is known here.</summary>
+internal sealed class Site
+{
+    /// <summary>Made by the relay; the site keeps it also when it registers again.</summary>
+    public Guid Id { get; init; }
+
+    public required string InstallationId { get; init; }
+
+    public required string LicenceId { get; set; }
+
+    /// <summary>The key with which the site signs, from its last code.</summary>
+    public required byte[] PublicKey { get; set; }
+
+    /// <summary>When the portal made the last code that was used: an older one counts no more.</summary>
+    public DateTimeOffset CodeIssuedAt { get; set; }
+
+    public DateTimeOffset RegisteredAt { get; init; }
+}
