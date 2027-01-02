@@ -63,6 +63,12 @@ internal sealed class RemoteHostPairing(
             return CommonErrors.ValidationFailed([CommonErrors.TooLongAt("/expectedMachine", MaxFieldLength)]);
         }
 
+        // Said where the code is made, to who can do something about it; decided again when the host is paired.
+        if (await registry.AdmitAsync(expectedMachine, now: false, ct).ConfigureAwait(false) is { IsSuccess: false } full)
+        {
+            return full.Error;
+        }
+
         var code = PairingCode.Generate();
         PairingCode.TryNormalize(code, out var normalized);
         var now = time.GetUtcNow();
@@ -125,6 +131,14 @@ internal sealed class RemoteHostPairing(
         else if (row.ExpectedMachine is { } expected && !string.Equals(expected, machine, StringComparison.OrdinalIgnoreCase))
         {
             refusal = "machine is not the expected one";
+        }
+
+        // Not the fault of the request: it does not count against the code.
+        if (refusal is null && await registry.AdmitAsync(machine, now: true, ct).ConfigureAwait(false) is { IsSuccess: false } full)
+        {
+            IntegrationLog.PairRefused(logger, address, "no room in the licence");
+            await AuditPairAsync(AuditOutcome.Failure, row.HostId, machine, null, address, full.Error.Code.Value, ct).ConfigureAwait(false);
+            return full.Error;
         }
 
         X509Certificate2? certificate = null;

@@ -79,8 +79,8 @@ internal static partial class SiteDocuments
 
     private static bool IsGood(RequestUsage usage) =>
         usage.DeviceUnits is >= 0 and <= MostOfAnything
-        && new[] { usage.DesktopSeats, usage.WebSeats, usage.MobileUsers, usage.Nodes, usage.RemoteHosts }.All(n => n is >= 0 and <= MostOfAnything)
-        && usage.Features.Count <= MostFeatures && usage.Features.All(f => IsLine(f, 100));
+        && new[] { usage.DesktopSeats, usage.WebSeats, usage.MobileUsers, usage.Nodes, usage.RemoteHosts ?? 0 }.All(n => n is >= 0 and <= MostOfAnything)
+        && (usage.Features is null || (usage.Features.Count <= MostFeatures && usage.Features.All(f => IsLine(f, 100))));
 
     private static bool IsLine(string? text, int longest) => !string.IsNullOrWhiteSpace(text) && text.Length <= longest && !text.Any(char.IsControl);
 

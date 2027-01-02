@@ -1,18 +1,18 @@
+using Watchpoint.Integrations.Contracts;
+
 namespace Watchpoint.Licensing.Internal.UsageCalculation;
 
 /// <summary>Counts enabled, paired remote hosts (IHO) for the <c>remoteHosts</c> quota (spec LIC §6).</summary>
 internal interface IRemoteHostsSource
 {
     /// <summary>Counts enabled remote hosts.</summary>
-    /// <returns>The count.</returns>
-    int CountEnabled();
+    /// <returns>The count, or <see langword="null"/> while this node does not know it.</returns>
+    int? CountEnabled();
 }
 
-/// <summary>
-/// Remote hosts (IHO) are not implemented yet (not a dependency of T7.01): returns 0 until that module lands.
-/// </summary>
-internal sealed class NotYetAvailableRemoteHostsSource : IRemoteHostsSource
+/// <summary>The remote hosts of the host registry, which is the same on every node.</summary>
+internal sealed class RegisteredRemoteHosts(Func<IHostRegistryStartup?> startup, Func<IHostRegistry?> registry) : IRemoteHostsSource
 {
     /// <inheritdoc />
-    public int CountEnabled() => 0;
+    public int? CountEnabled() => startup() is { Loaded: true } ? registry()?.All.Count(h => h is { Kind: HostKind.Remote, Enabled: true }) : null;
 }

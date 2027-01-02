@@ -105,6 +105,16 @@ internal sealed class LicensedSite : IDisposable
 
     public FakeUserDirectory Users { get; } = new();
 
+    public FakeRemoteHostsSource RemoteHosts { get; } = new();
+
+    public FakeFeatureUsageSource Features { get; } = new();
+
+    /// <summary>The edition of the next licence.</summary>
+    public string Edition { get; set; } = "professional";
+
+    /// <summary>What the next licence includes besides its edition.</summary>
+    public string[] LicensedFeatures { get; set; } = [];
+
     /// <summary>What the licence says besides its device units and nodes, as members of its quotas.</summary>
     public string MoreQuotas { get; set; } = "";
 
@@ -202,6 +212,8 @@ internal sealed class LicensedSite : IDisposable
             issuedAt: Text(Time.GetUtcNow()),
             type: Online ? "onlineValidated" : "hardwareBound",
             installationId: LicensedInstallation.ToString(),
+            edition: Edition,
+            featuresJson: JsonSerializer.Serialize(LicensedFeatures),
             modelJson: Subscription ? $$"""{"kind":"subscription","termEnd":"{{Text(TermEnd)}}"}""" : """{"kind":"perpetual"}""",
             quotasJson: $$"""{"deviceUnits":{{Units}},"nodes":2{{MoreQuotas}}}""",
             version: ++_version,
@@ -339,8 +351,8 @@ internal sealed class SiteNode : IDisposable
         Stop();
         database ??= Site.Database;
         Records = LicenceDbFixtures.Records(database, _folder, Clock, Site.Vault, Store, _id, ImportHarness.Site, Machine, Audit);
-        Usage = new UsageCalculator(Site.Registry, Site.Classes, Site.Sessions, Site.Mobile, new FakeRemoteHostsSource(),
-            new FakeFeatureUsageSource(), Clock, cluster: Site.Members, users: Site.Users, records: Records);
+        Usage = new UsageCalculator(Site.Registry, Site.Classes, Site.Sessions, Site.Mobile, Site.RemoteHosts,
+            Site.Features, Clock, cluster: Site.Members, users: Site.Users, records: Records);
         Validator = new LicenceValidator(database, _hardware, Records, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
             new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members,
             second: new SecondCount(Site.Stored, Site.Classes), chip: _keys, clients: new ClientAddresses(Site.Sessions, Clock));
@@ -468,7 +480,7 @@ internal sealed class SiteNode : IDisposable
 
     private sealed class LongAgo : IReleaseDateProvider
     {
-        public DateOnly GetReleaseDate() => new(2026, 1, 1);
+        public DateOnly? GetReleaseDate() => new(2026, 1, 1);
     }
 }
 
