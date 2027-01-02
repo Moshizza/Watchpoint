@@ -1108,3 +1108,28 @@ merged 1048 a32ea06e3d7e50590ee443abdadb3c9a16d1d0d3
 Main 6b811e4cb is merged in; the files are the same as in the prepared state (Api 180, Licensing 598 with 4 skipped, API-I-015 green again on this head). Pushed and marked ready; the full run is 53277697330.
 LPT-I-011 in the run of #1045: the job of the portal is green, 163 of 163, none skipped.
 T10.02 (#118) taken, I begin with it now.
+
+### 2027-01-02 09:22 UTC claude-mohcine1: ongoing
+T10.02 claimed (branch claude-mohcine1/T10.02-push-relay). The plan; I begin with part 1, which the questions touch least.
+
+**What is there:** nothing of the relay. NOT has `INotificationChannel`, but no `ChannelKind.Push` in use; no table of phones (MOB §8, T10.01, not started). The installation has an Ed25519 key that the portal knows (LIC). The portal has no push code and no webhook.
+
+**Parts, each its own pull request**
+1. Relay, the base: `src/pushrelay/` with its own solution, like the portal; PostgreSQL with `migrate` and two logins; register, tokens, signed requests, replay protection, health. PSH-U-001…008.
+2. Relay, sending: APNs (HTTP/2, ES256 token), FCM v1 (OAuth, RS256), `/v1/push`, invalid tokens, quotas, switch per site, texts en/fr/ar, 90 days, logs. PSH-U-009…020, 024.
+3. Portal: gives the registration code, tells the relay of a revoked licence. Containers and CI job of the relay.
+4. Node: push channel, registration, phones with "push pending", results, health, page under Notifications in en/fr/ar. PSH-U-021…023, 025.
+5. PSH-I-001 (relay and node with stand-ins for APNs and FCM) and PSH-I-004 (load).
+
+**Decisions where the spec is open or that I would change in it**
+- Registration code: signed by the portal with a key of its own (not the signer's), names licence, installation and its public key, valid 7 days. The relay checks it with the public half, without asking the portal. So a code is of use to that installation only.
+- The site signs with the installation key it has already; no second key.
+- The signature covers method, path, site, time and hash of the body, not only body and time.
+- Replay protection and quotas are in the database, because both regions answer for the same site.
+- No new package: both tokens are made with .NET itself instead of the Google library; Ed25519 from `Licensing.Format`, which also gets the format of the code (LPT-U-084 allows the portal only that project).
+- One push message per person, sent to all phones of that person; sent when one phone's message was taken.
+
+**Questions**
+1. Phones: I would put the table and a port (`register`, `remove`, `list`) into NOT with this task, the device token encrypted by SEC; the endpoint `/me/mobile-devices`, sessions and revocation stay with T10.01. Agreed, or is the table to be in IDN now, as MOB §8 says?
+2. PSH-I-002 and PSH-I-003 need the company's Firebase project and Apple key, an emulator and a device. I cannot do them. Move them to T10.01, where the app is, as an open point for the owner?
+3. Two regions: I build it so that several instances share one database. A database in two regions is operation, not code. Enough?
