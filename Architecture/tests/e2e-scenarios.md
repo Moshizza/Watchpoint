@@ -270,10 +270,10 @@ Toxiproxy between them and the node.
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Admin adds Ping connection with 20 targets (CSV import in wizard): 18 reachable containers, 1 unroutable, 1 HTTP endpoint with a certificate expiring in 10 days | Test passes with 1 unreachable warning; import 20 devices |
-| 2 | Wait 2 rounds | 18 up, 1 down → `std.net.unreachable` alarm after `alarmAfter`; certificate warning event and alarm |
-| 3 | Stop a container that is parent of 2 targets | Parent down alarm; children `unknown` (parentDown), no alarms for them |
-| 4 | Restart container | Alarm resolves; children back up |
+| 1 | Admin adds Ping connection with 20 targets (CSV import in wizard): 18 that answer (17 TCP services, 1 host by ICMP), 1 TCP service where nothing listens, 1 HTTPS endpoint with a certificate expiring in 10 days, its public key pinned in the table | Test passes with 1 unreachable warning; import 20 devices |
+| 2 | Wait until every target is decided (`upAfter` 2, `downAfter` 3 rounds) | 19 up, 1 down → `std.net.unreachable` alarm; certificate warning event and alarm |
+| 3 | Stop the service that is parent of 2 targets, and with it those two, as behind a switch | Parent down alarm; children `unknown` (parentDown), no alarms and no events for them |
+| 4 | Start them again | Alarm resolves; children back up, never `down` in between |
 
 ### E-031 — Modbus I/O and analog thresholds
 
