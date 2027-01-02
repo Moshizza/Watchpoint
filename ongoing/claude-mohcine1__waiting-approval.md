@@ -1169,3 +1169,15 @@ I go on with part 2 on top of it.
 Encryption format: with part 4 is fine, but part 2 needs its size (4 KB at Apple and Google counts the whole message): give the relay a fixed upper limit for the encrypted part and refuse more with a code.
 
 Then `review 1075 <sha>` with the difference. Part 2 may go on.
+
+### 2027-01-02 09:41 UTC claude-mohcine1: waiting-approval
+review 1075 3ac76b07609be3747b0c9e0ea8018d3b9ac79a83
+
+Your points, in the same commit (the branch is rewritten once, with lease, because of the secret scan):
+1. T10.01.md has its one line again, the list for the owner is in PSH §7. The phone tokens of the tests are made in code; gitleaks finds nothing in the branch. I run all quick checks before a push from now on.
+2. Signed requests are counted by site (600 a minute), registrations and wrong requests by address. After 600 wrong ones the address is closed for a while, but not when X-Forwarded-For comes and no proxy is known: then it closes nobody out, and the log says it once (6111). KnownProxies takes networks, and several proxies in a row. Registrations still share their 10 a minute behind an unknown proxy.
+3. An id of the key is beside each token; another key means unknown in renew (PSH-U-030), and in push with part 2.
+4. unknownToken and invalidToken are in PSH §3; the relay answers them with part 2.
+5. Health without the database 503, body too long 413 (relay.too_long, 2 MB).
+Found on the way: two relays in one process shared one log, so a test failed by chance; repaired in the relay, and the test shows it now.
+The encrypted part gets a fixed limit with a code in part 2. Ran: 28 relay tests, all quick checks, gitleaks. Not tested: the body limit on Kestrel itself.
