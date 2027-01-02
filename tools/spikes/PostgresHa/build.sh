@@ -3,7 +3,7 @@
 set -eu
 cd "$(dirname "$0")"; here=$PWD; out=$(realpath "$1"); mkdir -p "$out/wheels" "$out/own"
 . ../../../deploy/versions.env
-cp Dockerfile machine.sh sitecustomize.py "$out"; cp requirements.txt "$out/wheels"; [ -f nats.py ] && cp nats.py "$out"
+cp Dockerfile machine.sh sitecustomize.py "$out"; cp requirements.txt "$out/wheels"; cp -r adapter "$out"
 [ -d "$out/venv" ] || python3 -m venv "$out/venv"
 "$out/venv/bin/pip" wheel -q --use-pep517 --no-deps 'python-etcd>=0.4.3,<0.5' 'ydiff>=1.2,<1.5,!=1.4.0,!=1.4.1' -w "$out/own"
 "$out/venv/bin/pip" download -q --only-binary=:all: --find-links "$out/own" --platform musllinux_1_2_x86_64 --platform musllinux_1_1_x86_64 --platform any \

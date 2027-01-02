@@ -9,7 +9,7 @@ COPY --from=nats /usr/local/bin/nats-server /usr/local/bin/
 COPY wheels /tmp/wheels
 RUN python3 -m venv /opt/patroni && /opt/patroni/bin/pip install -q --no-index --find-links /tmp/wheels -r /tmp/wheels/requirements.txt && rm -r /tmp/wheels
 COPY sitecustomize.py /opt/patroni/lib/python3.12/site-packages/
-COPY nats.py /opt/patroni/lib/python3.12/site-packages/patroni/dcs/
+COPY adapter/nats.py /opt/patroni/lib/python3.12/site-packages/patroni/dcs/
 COPY machine.sh /machine.sh
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["/bin/bash", "/machine.sh"]
