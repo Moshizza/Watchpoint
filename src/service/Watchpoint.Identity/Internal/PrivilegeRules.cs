@@ -25,8 +25,8 @@ internal static class PrivilegeRules
     public static bool ChangeNeedsAdministrator(Privileges before, Privileges after, bool self) => IsProtected(before) || after.Administrator
         || !self && (before.AuthSource != after.AuthSource || before.ExternalId != after.ExternalId || before.ExternalProvider != after.ExternalProvider);
 
-    /// <summary>U11: whether an account would be a script user that may do everything, with nobody signing in.</summary>
-    public static bool IsScriptAdministrator(Privileges account) => account is { Kind: UserKind.Script, Administrator: true };
+    /// <summary>U11: whether an account would be a script user or a federation identity that may do everything, with nobody signing in.</summary>
+    public static bool IsUnattendedAdministrator(UserKind kind, bool administrator) => administrator && (kind is UserKind.Script or UserKind.Federation);
 
     /// <summary>U8: administrators and the break-glass account are changed and deleted by administrators only.</summary>
     public static bool IsProtected(Privileges account) => account.Administrator || account.Kind == UserKind.BreakGlass;

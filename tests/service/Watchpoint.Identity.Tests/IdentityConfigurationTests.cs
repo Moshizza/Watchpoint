@@ -78,7 +78,7 @@ public sealed class IdentityConfigurationTests : IDisposable
         (await db.Users.SingleAsync(u => u.Id == id, Ct)).PasswordHash.ShouldBeNull();
         (await SignInAsync("New.User")).IsSuccess.ShouldBeFalse();
         _changes.Where(c => c.UserId == id).Select(c => c.ChangeType).ShouldBe(["Created", "PasswordReset", "Deleted", "Created"]);
-        _h.Audit.Of("identity.userCreated").Count().ShouldBe(2);
+        _h.Audit.Of("identity.userCreated").Count(r => r.Subject == id).ShouldBe(2);
     }
 
     [Fact]
@@ -104,6 +104,37 @@ public sealed class IdentityConfigurationTests : IDisposable
         (await PublishAsync(admin, Update(robot, u => u with { Administrator = true }))).IsSuccess.ShouldBeFalse();
         _directory.Get(robot).Value.Administrator.ShouldBeFalse();
         (await ErrorsAsync(admin, Update(robot, u => u with { DisplayName = "Robot 2" }))).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task IDN_U_206_A_federation_identity_never_signs_in_and_never_becomes_an_administrator()
+    {
+        const string password = "ValidPassword123!";
+        const string code = IdentityErrors.ScriptAdministratorCode;
+        var admin = await AdminAsync("admin");
+        var context = new ChangeContext(admin, "test");
+        void Refused(Error error) => error.FieldErrors.ShouldHaveSingleItem().Code.Value.ShouldBe(code);
+
+        Refused((await _directory.CreateAsync(new NewUser("link", "HQ", Kind: UserKind.Federation, Administrator: true), null, context, Ct)).Error);
+        var link = (await _directory.CreateAsync(new NewUser("link", "HQ", Kind: UserKind.Federation), password, context, Ct)).Value;
+        _directory.Get(link).Value.AuthSource.ShouldBe(AuthSource.None);
+        Refused((await _directory.UpdateAsync(link, new UserUpdate(Administrator: true), _directory.Get(link).Value.Version, context, Ct)).Error);
+        (await ErrorsAsync(admin, Update(link, u => u with { Administrator = true }))).ShouldBe([code]);
+
+        // As if the row had been written by hand: a local account with a password that is right.
+        (await _directory.CreateAsync(new NewUser("person", "Person"), password, context, Ct)).IsSuccess.ShouldBeTrue();
+        await using (var db = await _h.DbFactory.CreateDbContextAsync(Ct))
+        {
+            var hash = (await db.Users.SingleAsync(u => u.LoginNorm == "person", Ct)).PasswordHash;
+            var row = await db.Users.AsTracking().SingleAsync(u => u.Id == link, Ct);
+            (row.AuthSource, row.PasswordHash) = (nameof(AuthSource.Local), hash);
+            await db.SaveChangesAsync(Ct);
+        }
+
+        await _h.UserCache.RefreshAsync(Ct);
+        var client = new ClientContext(ClientKind.Desktop, "inst1");
+        (await _h.CreateAuthService().SignInLocalAsync(new SignInRequest("person", password, client), Ct)).IsSuccess.ShouldBeTrue();
+        (await _h.CreateAuthService().SignInLocalAsync(new SignInRequest("link", password, client), Ct)).Error.Code.Value.ShouldBe("identity.signin.invalid_credentials");
     }
 
     [Fact]

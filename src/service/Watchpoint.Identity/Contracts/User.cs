@@ -14,11 +14,20 @@ public enum UserKind
     /// <summary>Automated script/service identity.</summary>
     Script,
 
-    /// <summary>Federated directory user.</summary>
+    /// <summary>What another site may do here over its federation link (spec FED §7): holds rights, never signs in.</summary>
     Federation,
 
     /// <summary>Emergency break-glass account.</summary>
     BreakGlass,
+}
+
+/// <summary>What a kind of account can do (spec IDN §4).</summary>
+public static class UserKinds
+{
+    /// <summary>U2: whether accounts of the kind can sign in. Templates, script users and federation identities only hold rights.</summary>
+    /// <param name="kind">The kind.</param>
+    /// <returns><see langword="false"/> for a kind without authentication.</returns>
+    public static bool SignsIn(this UserKind kind) => kind is not (UserKind.Template or UserKind.Script or UserKind.Federation);
 }
 
 /// <summary>Computed status of a user (spec IDN §4 rule U6).</summary>

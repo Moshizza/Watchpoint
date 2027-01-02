@@ -35,7 +35,9 @@ structured log events, EventId 2890). The SEC and IDN tasks did not create it: t
 (`IIdentityAuditSink`, `ISecretsAuditSink`). T3.06 therefore creates the project, adds `Watchpoint.Audit` with the real
 writer, and registers **adapters** that replace the log-only sinks of IDN and SEC (`services.Replace`, whatever the module
 order); their callers do not change. Other modules write through `IAuditSink` directly. Who must not wait for it, such as a partition worker, puts an `AuditOutbox` (same
-assembly) before it: a queue of 10,000 records, written in order by one task that tries again until the audit takes each (CMD §6.1, ALM §7.4).
+assembly) before it: a queue of 10,000 records, written in order by one task that tries again until the audit takes each (CMD §6.1, ALM §7.4). The adapter of IDN and
+`RightsAudit` of RGT never fail their caller: what the sink does not take waits in such a queue (AUD-U-027, RGT-U-159), so that nobody stays signed in because of the audit, and neither
+a changed password nor changed rights are missing in it.
 
 ## 3. Layout
 
@@ -90,30 +92,42 @@ public enum AuditOutcome { Success, Failure, Denied }
 public enum AuditSeverity { Normal, Sensitive, Critical }
 ```
 
-`AuditActor.FromCurrentUser(ICurrentUser, HttpContext?)` helper in API; services without
+`IAuditActors.User(id)` gives the actor of a request with where it came from (§4.1); services without
 request context use `AuditActor.System("scheduler")`.
 
 ### 4.1 Action catalogue v1
 
 | Module | Actions |
 |---|---|
-| identity | `signedIn`, `signInFailed`, `signedOut`, `sessionRevoked`, `accountLocked`, `accountUnlocked`, `passwordChanged`, `passwordReset`, `mfaEnrolled`, `mfaReset`, `breakGlassUsed`, `tokenTheftDetected`, `userCreated`, `userUpdated`, `userDisabled`, `userDeleted` |
+| identity | `signedIn`, `signInFailed`, `signedOut`, `sessionRevoked`, `accountLocked`, `accountUnlocked`, `passwordChanged` (one's own), `passwordReset` (somebody else's), `mfaEnrolled`, `mfaReset`, `breakGlassUsed`, `tokenTheftDetected`, `userCreated`, `userUpdated` (also one that is disabled: `enabled` in the details), `userDeleted` |
 | config | `published`, `rolledBack`, `approvalRequested`, `approved`, `rejected`, `lockBroken`, `imported`, `exported`, `changedDirectly` (written since T3.02g, CFG §7.1), `changeRefused` (a change asked by a web, mobile or API client, API §5.3; T3.15) |
 | rights | `grantsChanged`, `copyApplied`, `copyUndone`, `groupChanged`, `escalationDenied` |
 | commands | `requested`, `rejected`, `approved`, `cancelled` (CMD §6.1; results stay in HIS) |
 | automations | `started`, `cancelled`, `held`, `resumed` (AUT §7.6; by hand only, without the values) |
 | alarms | `acknowledged`, `closed`, `closedWithoutReport`, `shelved`, `transferred`, `muted`; `raised`, `commented` (scripts only) (ALM §7.6) |
-| secrets | `created`, `replaced`, `deleted`, `readDenied`, `readAggregate` |
+| secrets | `create`, `replace`, `delete`, `read` (once an hour for each secret and reader, with the number), `denied` (SEC §11) |
 | maintenance | `started`, `extended`, `ended`, `autoEnded` |
 | integrations | `packageInstalled`, `packageRemoved`, `connectionEnabled`, `connectionDisabled`, `diagnosticActionRun`, `connectionUpgradeStarted`, `connectionUpgradeCancelled`, `connectionUpgraded`, `connectionUpgradeRolledBack`, `connectionUpgradeRefused` (IRT §11), `hostPaired`, `hostPairingCodeCreated`, `hostDeleted`, `hostRestarted`, `hostCertificateRenewed` (M4, IHO §7–§8) |
 | privacy | `personalDataViewed` (aggregate), `personalDataPurged` (HIS §12), `subjectExported`, `subjectErased`, `eventsExported` |
 | video | `liveViewed` (once per person and camera in 10 min, VID §6), `playbackStarted`, `playbackViewed` (with the range that was seen), `ptzTaken`, `ptzRefused` (once for each holder, VID §7), `snapshotTaken`, `bookmarkCreated` (VID §10) |
+| federation | `linkInvited`, `linkPaired`, `linkConfirmed`, `linkChanged`, `linkSuspended`, `linkResumed`, `linkRevoked`, `linkDeleted` (FED §4) |
 | licence (M7), scripts (M8), cluster (M9) | added by those specs |
 | audit | `chainVerificationFailed`, `checkpointCreated`, `retentionPurged`, `exported` |
 
 Each action has a translation key `audit.action.<module>.<verb>` (en/fr/ar).
 
 A test compares this list with the code (AUD-U-026). Some actions are listed and not written yet; the test names them, with what the audit has instead (#1033).
+
+**One act, one entry** (#1033):
+
+- **The end of a session.** Who signs out: `signedOut`, by the call that ended the session, so a second one adds nothing. Ended by somebody else, or by a newer session of the
+  same browser: `sessionRevoked`. By its time: no entry, nobody did anything. With a maintenance, a new password, or an account that is disabled or deleted: the entry of that act only.
+- **A renewal token used again** (IDN §6.3): `tokenTheftDetected`, failed and sensitive, by the system, about the user; once for a session, also when two nodes see it. It has the
+  session, the client kind and the address, never the token.
+- **Accounts, groups and grants** changed directly are in `userCreated`, `userUpdated`, `userDeleted` (IDN §14), `groupChanged` and `grantsChanged` (RGT §10.2), with ids and what
+  changed, without values of a person. What a publication changes is in `config.published`, what a rights copy changes in `copyApplied`.
+- **More rights than one may give**: `escalationDenied` for the attempt (a direct change, a publication, a copy, its undoing), not for a check or a preview (RGT §10.2).
+- **From where**: an act of a request has the client, the workstation and the address of it. `IAuditActors` (`Watchpoint.Audit.Contracts`) knows them for a module that has only the id.
 
 ## 5. Writer
 
@@ -254,6 +268,8 @@ Release), `audit.verification.chain_not_found`.
 | 2850 | Information | Audit writer started; ingested {Count} fallback records |
 | 2851 | Debug | Audit batch {Count} written in {ElapsedMs} ms |
 | 2860 | Warning | Audit channel full; record written to fallback file |
+| 2865 | Warning | The audit did not take a record about a sign-in, a session or an account; it is tried again (§2.1) |
+| 2866 | Error | The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start |
 | 2870 | Information | Checkpoint {ChainId}:{Sequence} created |
 | 2871 | Critical | Audit chain {ChainId} verification failed at {Sequence}: {Kind} |
 | 2861 | Error | Audit batch write failed ({Error}); retrying |

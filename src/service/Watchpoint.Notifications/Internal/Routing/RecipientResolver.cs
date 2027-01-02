@@ -116,7 +116,7 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
             return null;
         }
 
-        if (!user.Enabled || user.Kind is UserKind.Template or UserKind.Script || (user.ValidUntil is { } until && until <= now) || (user.ValidFrom is { } from && from > now))
+        if (!user.Enabled || !user.Kind.SignsIn() || (user.ValidUntil is { } until && until <= now) || (user.ValidFrom is { } from && from > now))
         {
             reason = user.Kind == UserKind.Template ? "template" : "disabled";
             return null;

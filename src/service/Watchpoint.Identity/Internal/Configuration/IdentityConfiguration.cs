@@ -121,7 +121,7 @@ internal sealed class IdentityConfiguration(IDbContextFactory<IdentityDbContext>
 
         foreach (var id in users)
         {
-            if (await FindUserAsync(id, ct).ConfigureAwait(false) is not { Enabled: true, Kind: not (UserKind.Template or UserKind.Script) })
+            if (await FindUserAsync(id, ct).ConfigureAwait(false) is not { Enabled: true } user || !user.Kind.SignsIn())
             {
                 await sessions.RevokeAllAsync(id, Batch.Ended, null, ct).ConfigureAwait(false);
             }
@@ -361,7 +361,7 @@ internal sealed class IdentityConfiguration(IDbContextFactory<IdentityDbContext>
         {
             var after = UserDirectory.MapToUser(row);
             var demoted = before is { Administrator: true } && !after.Administrator;
-            if (row.DeletedAt is not null || !after.Enabled || demoted || after.Kind is UserKind.Template or UserKind.Script)
+            if (row.DeletedAt is not null || !after.Enabled || demoted || !after.Kind.SignsIn())
             {
                 await owner.RevokeAsync(row.Id, context.Actor).ConfigureAwait(false);
             }

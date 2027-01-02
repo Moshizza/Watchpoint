@@ -142,10 +142,10 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
             return IdentityErrors.LoginTaken(login);
         }
 
-        // U2: Template and Script users cannot sign in and have AuthSource.None
+        // U2: Template, Script and Federation users cannot sign in and have AuthSource.None
         var effectiveKind = user.Kind;
         var effectiveAuthSource = user.AuthSource;
-        if (effectiveKind is UserKind.Template or UserKind.Script)
+        if (!effectiveKind.SignsIn())
         {
             effectiveAuthSource = AuthSource.None;
         }
@@ -183,7 +183,7 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
             effectiveMfa = MfaPolicy.NotRequired;
         }
 
-        if (effectiveKind == UserKind.Script && effectiveAdministrator)
+        if (PrivilegeRules.IsUnattendedAdministrator(effectiveKind, effectiveAdministrator))
         {
             return IdentityErrors.ScriptAdministrator();
         }
@@ -275,7 +275,12 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
         _cache.Put(entity);
         if (isBreakGlass)
         {
-            await AuditBreakGlassAccountAsync("created", id, ctx, ct).ConfigureAwait(false);
+            await AuditBreakGlassAccountAsync("created", id, ctx, CancellationToken.None).ConfigureAwait(false);
+        }
+        else
+        {
+            await _auditor.RecordAsync("identity.userCreated", IdentityAuditOutcome.Success, ctx.Actor, id, IdentityAuditSeverity.Sensitive, CancellationToken.None, ctx.Comment,
+                ("origin", ctx.Origin), ("kind", entity.Kind), ("administrator", Flag(entity.Administrator)), ("enabled", Flag(entity.Enabled))).ConfigureAwait(false);
         }
 
         Changed?.Invoke(this, new UserChangedEventArgs(id, "Created"));
@@ -294,6 +299,37 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
         await _auditor.RecordAsync("identity.breakGlassAccountChanged", IdentityAuditOutcome.Success, ctx.Actor, id, IdentityAuditSeverity.Critical, ct, ctx.Comment,
             ("action", action), ("origin", ctx.Origin)).ConfigureAwait(false);
     }
+
+    /// <summary>Which fields of an account were changed. The values are personal: only those that say what the account may do are named.</summary>
+    private async Task AuditUpdateAsync(UserEntity entity, HashSet<string> changed, ChangeContext ctx)
+    {
+        // The password goes with the kind of account; the other names end as they are stored.
+        string[] fields = [.. changed.Where(f => f != nameof(entity.PasswordHash))
+            .Select(f => JsonNamingPolicy.CamelCase.ConvertName(f.EndsWith("Json", StringComparison.Ordinal) ? f[..^4] : f)).Order(StringComparer.Ordinal)];
+        if (fields.Length == 0)
+        {
+            return;
+        }
+
+        List<(string, string?)> details = [("origin", ctx.Origin), ("fields", string.Join(',', fields))];
+        var standing = false;
+        foreach (var (field, value) in new[]
+        {
+            (nameof(entity.Enabled), Flag(entity.Enabled)), (nameof(entity.Administrator), Flag(entity.Administrator)), (nameof(entity.Kind), entity.Kind), (nameof(entity.AuthSource), entity.AuthSource),
+        })
+        {
+            if (changed.Contains(field))
+            {
+                details.Add((JsonNamingPolicy.CamelCase.ConvertName(field), value));
+                standing = true;
+            }
+        }
+
+        await _auditor.RecordAsync("identity.userUpdated", IdentityAuditOutcome.Success, ctx.Actor, entity.Id, standing ? IdentityAuditSeverity.Sensitive : IdentityAuditSeverity.Normal,
+            CancellationToken.None, ctx.Comment, [.. details]).ConfigureAwait(false);
+    }
+
+    private static string Flag(bool value) => value ? "true" : "false";
 
     public async Task<Result> UpdateAsync(UserId id, UserUpdate update, long expectedVersion, ChangeContext ctx, CancellationToken ct)
     {
@@ -329,7 +365,7 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
             return IdentityErrors.AdminRequired();
         }
 
-        if (PrivilegeRules.IsScriptAdministrator(after))
+        if (PrivilegeRules.IsUnattendedAdministrator(after.Kind, after.Administrator))
         {
             return IdentityErrors.ScriptAdministrator();
         }
@@ -426,6 +462,7 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
         if (clear.HasFlag(UserClearFields.ValidUntil)) entity.ValidUntil = null;
 
         var breakGlassEnabled = isBreakGlass && update.Enabled is true && !wasEnabled;
+        HashSet<string> changed = [.. db.Entry(entity).Properties.Where(p => p.IsModified).Select(p => p.Metadata.Name)];
         entity.RowVersion++;
         entity.UpdatedAt = now;
 
@@ -434,13 +471,16 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
 
         if (breakGlassEnabled)
         {
-            await AuditBreakGlassAccountAsync("enabled", id, ctx, ct).ConfigureAwait(false);
+            await AuditBreakGlassAccountAsync("enabled", id, ctx, CancellationToken.None).ConfigureAwait(false);
+            changed.Remove(nameof(entity.Enabled));
         }
+
+        await AuditUpdateAsync(entity, changed, ctx).ConfigureAwait(false);
 
         // Automatic revocation if disabled or admin flag removed (spec IDN §6.3)
         // ... or the kind became one that cannot sign in (U2)
         if (update.Enabled is false || (update.Administrator is false && entity.Administrator == false) ||
-            update.Kind is UserKind.Template or UserKind.Script)
+            update.Kind?.SignsIn() == false)
         {
             await _sessionRegistry.RevokeAllAsync(id, "User disabled or privileges changed", ctx.Actor, ct).ConfigureAwait(false);
         }
@@ -480,6 +520,9 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         _cache.Put(entity);
+
+        await _auditor.RecordAsync("identity.userDeleted", IdentityAuditOutcome.Success, ctx.Actor, id, IdentityAuditSeverity.Sensitive, CancellationToken.None, ctx.Comment,
+            ("origin", ctx.Origin)).ConfigureAwait(false);
 
         // U7: Deleting a user revokes all sessions
         await _sessionRegistry.RevokeAllAsync(id, "User deleted", ctx.Actor, ct).ConfigureAwait(false);
@@ -544,9 +587,19 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         _cache.Put(entity);
 
+        // Written down before anything else that can fail: the password is changed.
         if (entity.Kind == nameof(UserKind.BreakGlass))
         {
-            await AuditBreakGlassAccountAsync("passwordReset", id, ctx, ct).ConfigureAwait(false);
+            await AuditBreakGlassAccountAsync("passwordReset", id, ctx, CancellationToken.None).ConfigureAwait(false);
+        }
+        else if (ctx.Actor == id)
+        {
+            await AuditPasswordChangedAsync(id, forced: true).ConfigureAwait(false);
+        }
+        else
+        {
+            await _auditor.RecordAsync("identity.passwordReset", IdentityAuditOutcome.Success, ctx.Actor, id, IdentityAuditSeverity.Sensitive, CancellationToken.None, ctx.Comment,
+                ("origin", ctx.Origin), ("mustChange", Flag(mustChange))).ConfigureAwait(false);
         }
 
         // Admin reset revokes all sessions of the user
@@ -555,6 +608,11 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
         Changed?.Invoke(this, new UserChangedEventArgs(id, "PasswordReset"));
         return Result.Success();
     }
+
+    /// <summary>Somebody chose a new password for themselves.</summary>
+    private ValueTask AuditPasswordChangedAsync(UserId id, bool forced, SessionId? session = null) =>
+        _auditor.RecordAsync("identity.passwordChanged", IdentityAuditOutcome.Success, id, id, IdentityAuditSeverity.Normal, CancellationToken.None, null,
+            ("forced", Flag(forced)), ("sessionId", session?.ToString()));
 
     /// <summary>U3 (<see cref="AdministratorRule"/>) for the change of one administrator.</summary>
     private async Task<bool> LocksOutAsync(IdentityDbContext db, AccountState after, CancellationToken ct)
@@ -666,6 +724,7 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         _cache.Put(entity);
+        await AuditPasswordChangedAsync(id, forced: false, currentSession).ConfigureAwait(false);
 
         if (_lockout is not null)
         {

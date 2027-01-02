@@ -1430,5 +1430,33 @@
     "codec": {
       "unsupported": "This device cannot show the format of the video."
     }
+  },
+  "fed": {
+    "addresses": {
+      "required": "This site has several nodes. Set the addresses by which other sites reach them first: {setting}."
+    },
+    "link": {
+      "not_found": "There is no such link to another site.",
+      "status": "This is not possible while the link is {status}.",
+      "exists": "There is already a link with {site}."
+    },
+    "invitation": {
+      "invalid": "This invitation is not valid. It may have been used already or taken back: ask the other site for a new one.",
+      "expired": "This invitation has expired. Ask the other site for a new one."
+    },
+    "pairing": {
+      "unreachable": "The other site did not answer at {addresses}. Check the address and the firewall.",
+      "wrong_site": "Somebody else than the inviting site answers at {address}. Nothing was sent there.",
+      "rate_limited": "Too many attempts. Try again in {retryAfterSeconds} seconds."
+    },
+    "fingerprint": {
+      "mismatch": "The fingerprint is not the one of the other site. Compare it again with the administrator there."
+    },
+    "licence": {
+      "central_required": "The licence of this site does not include being the central site of others."
+    },
+    "loop": {
+      "detected": "This link would lead back to this site itself."
+    }
   }
 }

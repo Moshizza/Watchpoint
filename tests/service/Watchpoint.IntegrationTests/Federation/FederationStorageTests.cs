@@ -1,0 +1,58 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Shouldly;
+using Watchpoint.Federation.Contracts;
+using Watchpoint.Federation.Internal.Links;
+using Watchpoint.Federation.Internal.Storage;
+using Watchpoint.Host.Modules;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Secrets.Contracts;
+using Watchpoint.Testing.Containers;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Federation;
+
+/// <summary>The links to other sites, in the database (spec FED §4, §11).</summary>
+[Trait("layer", "I")]
+[Trait("spec", "FED")]
+public sealed class FederationStorageTests(PostgresContainerFixture postgres) : Configuration.ModuleConfigTestBase(postgres)
+{
+    [Fact]
+    public async Task FED_I_009_The_database_allows_one_link_between_two_sites_and_another_node_reads_what_one_wrote()
+    {
+        await using var node = await StartAsync("fed009", new StateModule(), new SchedulingModule(), new HistoryModule(), new EventsModule(), new AuditModule(), new IdentityModule(), new FederationModule());
+        var databases = node.Services.GetRequiredService<IDbContextFactory<FederationDbContext>>();
+        var links = node.Services.GetRequiredService<LinkStore>();
+        using var other = new LinkStore(databases, Microsoft.Extensions.Logging.Abstractions.NullLogger<LinkStore>.Instance);
+        var ca = node.Services.GetRequiredService<ISiteCertificateService>().GetCaCertificate().RawData;
+        var site = Guid.CreateVersion7();
+        LinkRecord Link(Guid peer) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            Name = "Plant",
+            Role = (short)FederationRole.Central,
+            Status = (short)FederationLinkStatus.Paired,
+            Addresses = """["https://plant:7445"]""",
+            PeerSiteId = peer,
+            PeerName = "Plant",
+            PeerCa = ca,
+            CreatedAt = DateTimeOffset.UtcNow,
+        };
+
+        var first = (await links.AddAsync(Link(site), Ct)).ShouldBeSuccess();
+        first.Addresses.ShouldBe(["https://plant:7445"]);
+        (await other.AddAsync(Link(site), Ct)).ShouldFailWith(FedErrors.LinkExistsCode);
+        (await other.AddAsync(Link(Guid.CreateVersion7()), Ct)).ShouldBeSuccess();
+        other.Find(first.Id).ShouldNotBeNull().PeerCa.ShouldBe(ca);
+
+        // A revoked link leaves room for a new one; a change by what the other node saw before is refused.
+        (await other.ChangeAsync(first.Id, first.Version, r =>
+        {
+            r.Status = (short)FederationLinkStatus.Revoked;
+            r.RevokedAt = DateTimeOffset.UtcNow;
+            return Kernel.Results.Result.Success();
+        }, Ct)).ShouldBeSuccess().Version.ShouldBe(first.Version + 1);
+        (await links.ChangeAsync(first.Id, first.Version, _ => Kernel.Results.Result.Success(), Ct)).ShouldFailWith("common.version.conflict");
+        (await links.AddAsync(Link(site), Ct)).ShouldBeSuccess();
+    }
+}

@@ -1,5 +1,6 @@
 using System.Net;
 using Shouldly;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Kv;
@@ -255,7 +256,7 @@ public sealed class KnownNodesTests : IDisposable
     [InlineData("::ffff:10.1.2.3", "10.1.2.3")]
     [InlineData("2001:db8:1:2:aaaa::1", "2001:db8:1:2::/64")]
     [InlineData("2001:db8:1:2:bbbb::9", "2001:db8:1:2::/64")]
-    public void CLU_U_097_A_subscriber_counts_as_one(string address, string counted) => ClusterJoin.ClientOf(IPAddress.Parse(address)).ShouldBe(counted);
+    public void CLU_U_097_A_subscriber_counts_as_one(string address, string counted) => AddressWindows.NameOf(IPAddress.Parse(address)).ShouldBe(counted);
 
     private static ClusterPeer Peer(string name)
     {

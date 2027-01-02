@@ -102,7 +102,6 @@
         "providerTested": "Directory or sign-on provider tested",
         "userCreated": "User created",
         "userUpdated": "User updated",
-        "userDisabled": "User disabled",
         "userDeleted": "User deleted",
         "workstationCodeCreated": "Workstation enrolment code created",
         "workstationEnrolled": "Workstation enrolled",
@@ -153,11 +152,11 @@
         "commented": "Alarm commented by a script"
       },
       "secrets": {
-        "created": "Secret created",
-        "replaced": "Secret replaced",
-        "deleted": "Secret deleted",
-        "readDenied": "Secret read denied",
-        "readAggregate": "Secret reads"
+        "create": "Secret created",
+        "replace": "Secret replaced",
+        "delete": "Secret deleted",
+        "denied": "Secret refused",
+        "read": "Secret reads"
       },
       "maintenance": {
         "started": "Maintenance started",
@@ -222,6 +221,16 @@
         "ptzRefused": "Moving a camera refused: somebody else has it",
         "ptzTaken": "Camera taken over to move it",
         "snapshotTaken": "Camera picture taken"
+      },
+      "federation": {
+        "linkInvited": "Invitation for another site created",
+        "linkPaired": "Paired with another site",
+        "linkConfirmed": "Central site confirmed",
+        "linkChanged": "Link to another site changed",
+        "linkSuspended": "Link to another site suspended",
+        "linkResumed": "Link to another site resumed",
+        "linkRevoked": "Link to another site ended",
+        "linkDeleted": "Link to another site removed"
       }
     }
   },
@@ -558,6 +567,16 @@
           "edit": {
             "label": "Edit scripts",
             "description": "Create and change scripts. Who publishes a script lets its script user act and must have all its rights."
+          }
+        },
+        "federation": {
+          "view": {
+            "label": "View links to other sites",
+            "description": "See the links to other sites and how they stand."
+          },
+          "edit": {
+            "label": "Manage links to other sites",
+            "description": "Pair this site with others, and suspend or end links. What a central site may see and do here is given to the identity of the link."
           }
         }
       },

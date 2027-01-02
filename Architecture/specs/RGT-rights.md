@@ -85,7 +85,7 @@ Grant patterns: a grant's permission may end with `.*` (all permissions under th
 | operation.commands | Generated: `commands.<capability>.<command>` for every capability command in MOD (Devices; constraints RequireReason, RequireFourEyes, RequireStepUp, ClientKinds), plus `commands.approve` (Devices), `commands.viewAll` (Devices), `commands.cancelAny` (Devices), `commands.priority.critical` (None) |
 | operation.video (M6) | `video.live`, `video.playback` (MaxLookback), `video.export` (Sensitive; RequireReason, RequireFourEyes, RequireStepUp), `video.ptz` (PtzPriority), all Devices. `video.unmask` comes with the first connector that can show what a mask hides |
 | operation.workspace | `operate.workspaces.save` (None), `operate.workspaces.publish` (None), `operate.duringMaintenance` (None; Sensitive — operation side stays available during maintenance mode, MNT) |
-| configuration | M3 codes, explicit: `config.registry.view`, `config.registry.edit`, `config.integrations.view`, `config.integrations.edit`, `config.integrations.install`, `config.integrations.operate`, `config.alarms.view`, `config.alarms.edit`, `config.calendars.view`, `config.calendars.edit`, `config.history.view`, `config.history.edit` (Sensitive: a shorter retention deletes history), `config.users.view`, `config.users.edit`, `config.rights.view`, `config.rights.edit`, `config.synoptics.view`, `config.synoptics.edit`; `config.automations.view`, `config.automations.edit`, `config.scripts.view`, `config.scripts.edit` (Sensitive: a script does what its identity may); later families: `config.notifications.*` (M5), `config.system.*`, `config.publish` (publish drafts), `config.approve`, `config.locks.break`, `config.maintenance` (start/stop maintenance mode), `config.licence` (licence panel, requests, import — M7; Sensitive), `config.system.cluster` (join tokens, roles, drain, moves — M9; Sensitive: a node that joins gets every secret of the site), `config.system.health` (thresholds — M9), `config.federation.*` (M9) — scope Locations for registry/alarms/automations/synoptics, None otherwise |
+| configuration | M3 codes, explicit: `config.registry.view`, `config.registry.edit`, `config.integrations.view`, `config.integrations.edit`, `config.integrations.install`, `config.integrations.operate`, `config.alarms.view`, `config.alarms.edit`, `config.calendars.view`, `config.calendars.edit`, `config.history.view`, `config.history.edit` (Sensitive: a shorter retention deletes history), `config.users.view`, `config.users.edit`, `config.rights.view`, `config.rights.edit`, `config.synoptics.view`, `config.synoptics.edit`; `config.automations.view`, `config.automations.edit`, `config.scripts.view`, `config.scripts.edit` (Sensitive: a script does what its identity may); later families: `config.notifications.*` (M5), `config.system.*`, `config.publish` (publish drafts), `config.approve`, `config.locks.break`, `config.maintenance` (start/stop maintenance mode), `config.licence` (licence panel, requests, import — M7; Sensitive), `config.system.cluster` (join tokens, roles, drain, moves — M9; Sensitive: a node that joins gets every secret of the site), `config.system.health` (thresholds — M9), `config.federation.view`, `config.federation.edit` (links to other sites — M9; Sensitive: pairs and ends them) — scope Locations for registry/alarms/automations/synoptics, None otherwise |
 | automations (M8) | `automations.view`, `automations.run`, `automations.control` (Locations), `automations.answer` (None), `automations.showOnScreens` (None; in no role but the administrator's); scripts: `scripts.testReal` (None), `alarms.raise.script` (Devices; constraint PriorityRange; in no role but the administrator's) |
 | reports (M5) | `reports.run`, `reports.operators` (Sensitive: the work of named people), `reports.schedule`, `reports.schedule.manage`, `config.reports.view`, `config.reports.edit` (all None) |
 | administration | `admin.audit.view`, `admin.sessions.view`, `admin.sessions.manage`, `admin.workstations.view`, `admin.workstations.manage` (T3.16b, DSK §11.1), `admin.health.view`, `admin.diagnostics.export`, `admin.privacy`, `admin.bi.manage` (Sensitive: who has the password sees the whole site, RPT §7.1) (None) |
@@ -447,6 +447,17 @@ the grant is from before a change of the rules. Such a grant is not wrong (peopl
   are asked for. Who may see the list (`config.rights.view`, for the whole site) may see every grant, so items and totals leave nothing out.
 - Users are named by id: their names need `config.users.view`, as everywhere.
 
+### 10.2 In the audit (#1033)
+
+`RightsAudit` writes these, sensitive, with ids and without names (AUD §4.1):
+
+- `rights.escalationDenied` (refused): who tried to change rights and may not, in `PUT /users/{id}/grants`, a publication, the applying and the undoing of a rights copy. `reason` is the denial
+  reason above, or `self_change`; `permission` and the user it was for. A preview, the list of §10.1 and a check while somebody edits are no attempt.
+- `rights.grantsChanged`: grants replaced directly or by a directory mapping (then by the system): `added` and `removed`, each with its permission and scope. A grant whose calendar or limits
+  changed is in both. A list and a scope are cut when they are long, and the counts are always there, so that the entry stays under the 64 KB of AUD §5.
+- `rights.groupChanged`: a group made, changed or deleted directly, or joined and left by a directory mapping: `change`, the `fields`, and who was added and removed.
+- What changes nothing has no entry. What a publication or a rights copy changes is in the entry of that.
+
 ## 11. Data (`wp_rights`)
 
 | Table | Columns |
@@ -527,6 +538,8 @@ groups). Skip reasons and warnings: §8.
 | 2811 | Information | Rights copy {OperationId} undone by {Actor} |
 | 2812 | Warning | Rights copy {OperationId}: fields of {Target} not written ({Code}) |
 | 2820 | Warning | Escalation denied for {Actor}: {Permission} ({Reason}) |
+| 2821 | Warning | The audit did not take a record about rights or a group; it is tried again |
+| 2822 | Error | The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start |
 
 Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rights.cache.hits`
 (counter), `watchpoint.rights.scope.recompute` (counter).

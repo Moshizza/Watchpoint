@@ -148,7 +148,7 @@ internal sealed class ExternalAccountProvisioner
     }
 
     private static bool BelongsTo(User user, AuthSource source, string providerKey) =>
-        user.Kind is UserKind.Person or UserKind.Federation && user.AuthSource == source &&
+        user.Kind == UserKind.Person && user.AuthSource == source &&
         string.Equals(user.ExternalProvider, providerKey, StringComparison.OrdinalIgnoreCase);
 
     private Error Conflict(IdentityProvider provider, User user)

@@ -234,7 +234,7 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 | HIS | `history.settings`, `history.policyOverride` |
 | AUT | `automations.automation` (AUT §4) |
 | SCR | `scripts.httpEndpoint` (SCR §9), `scripts.script` (SCR §6) |
-| later | `notifications.*` (M5), `synoptics.synoptic` (M6), `scripts.library` (M8), `federation.link` (M9)… |
+| later | `notifications.*` (M5), `synoptics.synoptic` (M6), `scripts.library` (M8)… Links to other sites are none: they are changed directly (FED §4) |
 
 The REG documents carry what configuration owns: a `registry.device` document has `name`, `type`, `serverId`, `parentId`, `locationId`,
 `tags`, `enabled`, `maintenance` and `attributes` (an object of full-form `WpValue`s, `{"k":…,"v":…}`; publishing merges it into the
@@ -675,6 +675,7 @@ the same moment waits for it and still finds the lock.
   "objects": [ { "type": "registry.location", "id": "…", "version": 3, "content": { … } }, … ] }
 ```
 
+- Links to other sites (FED) are not in an export: what makes one is the trust of two sites, which no file can carry.
 - Export: selection by types and ids, or "everything under location X" (with dependencies:
   devices, links, rules scoped there, the plans placed there…). Secrets are never exported (fields exported as
   `{ "$secretRequired": true }`).

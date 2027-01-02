@@ -48,6 +48,9 @@ public static class ConfigurationParts
     /// <summary>The published plans: nothing of them is kept in memory, the open viewers are told (SYN §7.4).</summary>
     public const string Synoptics = "Synoptics";
 
+    /// <summary>The links to other sites.</summary>
+    public const string Federation = "Federation";
+
     /// <summary>The user accounts.</summary>
     public const string Identity = "Identity";
 
@@ -77,6 +80,8 @@ public static class ConfigurationParts
         new(Scripts, "Scripting", "http_endpoints", []),
         new(Reports, "Reports", "templates", []),
         new(Synoptics, "Synoptics", "documents", []),
+
+        new(Federation, "Federation", "links", []),
 
         // When a reminder was sent.
         new(Maintenance, "Maintenance", "periods", ["last_notice_at"]),
