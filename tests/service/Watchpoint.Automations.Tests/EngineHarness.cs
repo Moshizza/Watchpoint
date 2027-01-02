@@ -539,7 +539,11 @@ internal sealed class EngineNode : IAutomationReports, IAsyncDisposable
     public ScreenPopups ScreenPopups() => new(Store, Panels, _time);
 
     /// <summary>The starts for other modules, on this node.</summary>
-    public AutomationStarts Starts(EngineSite site) => new(_catalog, Store, Journal, site.Harness.Identities);
+    public AutomationStarts Starts(EngineSite site) => new(_catalog, Store, Journal, site.Harness.Identities, _time, _loggers.CreateLogger<AutomationStarts>(), site.Audit);
+
+    /// <summary>The starts by events of scripts, while this node has the lease.</summary>
+    public ScriptEventTriggers ScriptStarts(EngineSite site) => new(_catalog, Store, Journal, site.Log, site.Log, site.Harness.Records, site.Log, site.Harness.Identities, site.Harness.Calendars,
+        new SiteZone(site.Harness.Registry), _time, _loggers.CreateLogger<ScriptEventTriggers>());
 
     /// <summary>The starts by maintenance, while this node has the lease.</summary>
     public MaintenanceTriggers MaintenanceStarts(EngineSite site) => new(site.Maintenance, _catalog, Store, Journal, site.Harness.Registry, _time);

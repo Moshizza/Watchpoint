@@ -340,9 +340,9 @@ public sealed class CallTests : IDisposable
         (await other.Starts(_s).StartAsync(start, Harness.Ct)).IsSuccess.ShouldBeTrue();
         (await node.Starts(_s).StartAsync(start, Harness.Ct)).IsSuccess.ShouldBeTrue();
         await _s.UntilAsync(() => _s.History.Runs.Values.Any(r => r.FinishedAt is not null), "it ran");
-        _s.Bodies<RunFinishedBody>(AutomationRecords.RunFinished).ShouldHaveSingleItem().Message.ShouldBe($"forced {start.Alarm.Value}");
+        _s.Bodies<RunFinishedBody>(AutomationRecords.RunFinished).ShouldHaveSingleItem().Message.ShouldBe($"forced {start.Alarm!.Value.Value}");
         var row = _s.History.Runs.Values.ShouldHaveSingleItem();
-        (row.Kind, row.AlarmId, row.CallerRun).ShouldBe(("called", start.Alarm.Value, null));
+        (row.Kind, row.AlarmId, row.CallerRun).ShouldBe(("called", start.Alarm!.Value.Value, null));
 
         async Task<string> RefusedAsync(AutomationStart what) => (await other.Starts(_s).StartAsync(what, Harness.Ct)).Error.Code.Value;
         (await RefusedAsync(start with { Automation = AutomationId.New() })).ShouldBe(AutomationErrors.AutomationNotFound);

@@ -404,9 +404,9 @@ public sealed class ActionTests : IDisposable
         Executed().Where(e => e.GetProperty("kind").GetString() == "automation").Select(e => e.GetProperty("outcome").GetString()).ShouldBe(["succeeded", "failed"]);
 
         // An automation made the change: the run is handed on, for the rule against loops.
-        var run = AutomationRunId.New();
-        await new AutomationActionHandler(new FixedIdentity(), () => _automations).ExecuteAsync(new AlarmActionRequest(alarm, rule, rule.Actions[2], 2, _t0, run), Ct);
-        _automations.Started[^1].Cause.ShouldBe(run);
+        var (run, cause) = (AutomationRunId.New(), new ScriptCause(ScriptId.New(), null, 2));
+        await new AutomationActionHandler(new FixedIdentity(), () => _automations).ExecuteAsync(new AlarmActionRequest(alarm, rule, rule.Actions[2], 2, _t0, run) { Script = cause }, Ct);
+        (_automations.Started[^1].Cause, _automations.Started[^1].Script).ShouldBe((run, cause));
     }
 
     [Fact]

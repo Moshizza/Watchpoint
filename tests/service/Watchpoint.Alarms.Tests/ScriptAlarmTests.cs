@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Identity.Contracts;
@@ -145,6 +146,20 @@ public sealed class ScriptAlarmTests : AlarmRig, IAsyncDisposable
         await _audit.DisposeAsync();
         Dispose();
         GC.SuppressFinalize(this);
+    }
+
+    [Fact]
+    public async Task ALM_U_331_What_an_automation_does_because_of_a_script_names_the_script_as_its_cause_only()
+    {
+        var run = AutomationRunId.New();
+        var alarm = await RaisedAsync(new AutomationAlarm(AlarmId.New(), AutomationId.New(), run, "Stuck", 300, Ids.D1, _identity) { Cause = _cause });
+        (alarm.Source.Script, alarm.RuleKey).ShouldBe((null, AutomationRules.Raised.Key));
+        var actor = new AlarmActor(_identity, null, ClientKind.Api) { Request = Guid.NewGuid(), Run = run, Cause = _cause };
+        (await _actions.CommentAsync(alarm.Id, actor, "seen", null, Ct)).IsSuccess.ShouldBeTrue();
+        _partitions.Records.Select(r => (r.Kind, r.Corr.Script, r.Corr.AutomationRun)).ShouldBe([("alarm.raised", _cause, run), ("alarm.commented", _cause, run)]);
+        _partitions.Records.ShouldAllBe(r => r.Origin.Type != RecordOriginType.Script);
+        await _audit.DisposeAsync();
+        _sink.Records.ShouldBeEmpty();
     }
 
     internal sealed class Sink : IAuditSink
