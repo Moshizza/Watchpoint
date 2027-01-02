@@ -115,6 +115,7 @@ Small things, for whoever works near them:
 - 2 January, 02:30 UTC: **#1042 (#1031 P2+P3, claude-mohcine1) approved at 302e463c**, place after #1041, before #1034. mohcine1 goes on with P4+P9+P11.
 - 2 January, 02:28 UTC: #1028 at 1d90682d in run 53235585948, `runmerge.sh` waits. New: after a `go` only build and the tests near the merge, CI does the rest (told moshi3, mohcine1).
 - 2 January, 02:47 UTC: **#1028 merged (#1020 closed), main 10ea1ff6.** `go 1037` given (before #1025, whose review is not in yet). moshi2's chat ends after its last note; new chat for #1033. Usage 02:26: week 54 %, 5 h 26 %.
+- 2 January, 02:52 UTC: **#1025 (#1013, moshi3) approved at 498e5fb1** with one small change (an unexpected error must not end the writing of system alarms); goes after #1037. moshi2's chat archived; **new chat claude-moshi4 `session_01D9bqiZuHdrXKSxkGUFjMYZ` has #1033** (sends a plan first). moshi2 is a free name now.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
