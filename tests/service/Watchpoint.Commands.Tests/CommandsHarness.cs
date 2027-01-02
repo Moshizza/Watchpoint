@@ -655,6 +655,9 @@ internal sealed class FakePartitions(CommandProcessor processor, TimeProvider ti
     /// <summary>The kinds of records the log refuses for good: the worker goes on without them.</summary>
     public Func<string, bool>? LogRefuses { get; set; }
 
+    /// <summary>How many records it refused.</summary>
+    public int Refused { get; private set; }
+
     /// <summary>Whether this node owns a partition (cluster); <see langword="null"/>: every partition (one node).</summary>
     public Func<int, bool>? Owns { get; set; }
 
@@ -719,7 +722,7 @@ internal sealed class FakePartitions(CommandProcessor processor, TimeProvider ti
     {
         if (LogRefuses is { } refuses)
         {
-            envelopes = [.. envelopes.Where(e => !refuses(e.Kind))];
+            Refused += envelopes.RemoveAll(e => refuses(e.Kind));
         }
 
         if (envelopes.Count == 0)
@@ -891,27 +894,35 @@ internal sealed class FakeOperations(IReadOnlyList<IPartitionOperationHandler> h
         }
 
         var other = Owner?.Invoke(partition);
-        var body = await (other?.Operations ?? this).RunAsync(partition, name, id, request, ct);
+        var (body, kept) = await (other?.Operations ?? this).RunAsync(partition, name, id, request, ct);
         if (name == DispatchOperationHandler.OperationName)
         {
             Interlocked.Increment(ref _steps);
         }
 
-        return LosesAnswer(partition)
+        return LosesAnswer(partition) || !kept
             ? throw new PipelineException(PipelineErrors.OperationNotConfirmed())
             : new PartitionOperationResult(body, other is null);
     }
 
-    private async Task<ReadOnlyMemory<byte>> RunAsync(int partition, string name, Guid id, ReadOnlyMemory<byte> request, CancellationToken ct)
+    private async Task<(ReadOnlyMemory<byte> Body, bool Kept)> RunAsync(int partition, string name, Guid id, ReadOnlyMemory<byte> request, CancellationToken ct)
     {
         // An operation that comes a second time finds in the log what the first one did.
         var recorded = _asked.TryAdd(id, 0) ? null : partitions.Log.Select(r => r.Envelope.Id).ToHashSet();
-        return (await partitions.RunAsync(partition, emitter =>
+        var refused = partitions.Refused;
+        var answer = await partitions.RunAsync(partition, emitter =>
         {
             var operation = new PartitionOperation(id, request, recorded);
             return handlers.Single(h => h.Name == name) is DispatchOperationHandler dispatch
                 ? dispatch.Run(emitter, operation)
                 : handlers.OfType<CommandOperationHandler>().Single().Run(emitter, operation);
-        }, ct) ?? throw new PipelineException(PipelineErrors.OperationNotYet())).Body;
+        }, ct) ?? throw new PipelineException(PipelineErrors.OperationNotYet());
+        var kept = partitions.Refused == refused;
+        if (!kept)
+        {
+            answer.Refused?.Invoke();
+        }
+
+        return (answer.Body, kept);
     }
 }

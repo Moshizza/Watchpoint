@@ -1,5 +1,8 @@
 using Microsoft.Extensions.Logging;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
@@ -44,12 +47,57 @@ internal sealed class FakeMobileUserSightings : IMobileUserSightings
     /// <summary>The number of counts started.</summary>
     public int Counting { get; private set; }
 
-    public async Task<int> CountSinceAsync(DateTimeOffset since, CancellationToken ct)
+    public async Task<IReadOnlyList<Guid>> SeenSinceAsync(DateTimeOffset since, CancellationToken ct)
     {
         Counting++;
         await (Hold?.Task ?? Task.CompletedTask);
-        return LastSeen.Values.Count(v => v >= since);
+        return [.. LastSeen.Where(s => s.Value >= since).Select(s => s.Key)];
     }
+
+    public Task CorrectAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var user in LastSeen.Where(s => s.Value > now).Select(s => s.Key).ToList())
+        {
+            LastSeen[user] = now;
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>The users of a site, by id.</summary>
+internal sealed class FakeUserDirectory : IUserDirectory
+{
+    public Dictionary<UserId, User> Users { get; } = [];
+
+    public event EventHandler<UserChangedEventArgs>? Changed
+    {
+        add { }
+        remove { }
+    }
+
+    public User Add(bool administrator = false, UserKind kind = UserKind.Person)
+    {
+        var user = new User(UserId.New(), "a", "A", null, null, "en", null, kind, true, administrator, AuthSource.Local, null, null, null, null,
+            new HashSet<ClientKind>(), [], null!, default!, null, false, null, null, 0);
+        return Users[user.Id] = user;
+    }
+
+    public Result<User> Get(UserId id) => Users.TryGetValue(id, out var user) ? user : Error.NotFound("identity.user.not_found");
+
+    public Result<User> FindByLogin(string login) => throw new NotSupportedException();
+
+    public Page<User> Query(UserQuery query, PageRequest page) => throw new NotSupportedException();
+
+    public Task<Result<UserId>> CreateAsync(NewUser user, string? initialPassword, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> UpdateAsync(UserId id, UserUpdate update, long expectedVersion, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> DeleteAsync(UserId id, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> SetPasswordAsync(UserId id, string newPassword, bool mustChange, ChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> ChangeOwnPasswordAsync(UserId id, string current, string newPassword, SessionId? currentSession, CancellationToken ct) => throw new NotSupportedException();
 }
 
 internal sealed class FakeRemoteHostsSource(int count = 0) : IRemoteHostsSource

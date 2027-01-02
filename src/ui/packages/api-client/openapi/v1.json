@@ -16410,7 +16410,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ImportedLicence"
+                  "$ref": "#/components/schemas/ImportedLicenceDto"
                 }
               }
             }
@@ -26120,6 +26120,48 @@
           }
         }
       },
+      "CheckInDto": {
+        "required": [
+          "portalMissing",
+          "lastSuccessAt",
+          "failure"
+        ],
+        "type": "object",
+        "properties": {
+          "portalMissing": {
+            "type": "boolean"
+          },
+          "lastSuccessAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CheckInFailure"
+              }
+            ]
+          }
+        }
+      },
+      "CheckInFailure": {
+        "enum": [
+          "unreachable",
+          "clock",
+          "refused",
+          "unexpected",
+          "revoked",
+          "key",
+          "noAnswerKey",
+          null
+        ]
+      },
       "ChipState": {
         "enum": [
           "present",
@@ -30742,6 +30784,15 @@
           }
         }
       },
+      "FootprintComponentKind": {
+        "enum": [
+          "board",
+          "cpu",
+          "os",
+          "disk",
+          "nic"
+        ]
+      },
       "FormatDto": {
         "required": [
           "format",
@@ -32379,11 +32430,12 @@
           }
         }
       },
-      "ImportedLicence": {
+      "ImportedLicenceDto": {
         "required": [
           "licenceId",
           "version",
-          "clockReset"
+          "clockReset",
+          "portalMissing"
         ],
         "type": "object",
         "properties": {
@@ -32395,6 +32447,9 @@
             "format": "int32"
           },
           "clockReset": {
+            "type": "boolean"
+          },
+          "portalMissing": {
             "type": "boolean"
           }
         }
@@ -33450,7 +33505,9 @@
           "stateUnknown",
           "countsDiffer",
           "licenceCopied",
-          "termEnding"
+          "termEnding",
+          "otherInstallation",
+          "clientAtTwoAddresses"
         ]
       },
       "LicenceModelKind": {
@@ -33502,7 +33559,8 @@
           "document",
           "sha256",
           "status",
-          "createdAt"
+          "createdAt",
+          "weakNodes"
         ],
         "type": "object",
         "properties": {
@@ -33525,6 +33583,12 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "weakNodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeakNodeDto"
+            }
           }
         }
       },
@@ -33624,7 +33688,9 @@
           "usage",
           "quotas",
           "licensedFeatures",
-          "nodeNames"
+          "nodeNames",
+          "weakNodes",
+          "checkIn"
         ],
         "type": "object",
         "properties": {
@@ -33688,6 +33754,25 @@
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "weakNodes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/WeakNodeDto"
+            }
+          },
+          "checkIn": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CheckInDto"
+              }
+            ]
           }
         }
       },
@@ -33727,6 +33812,9 @@
             "items": {
               "$ref": "#/components/schemas/NodeFootprintMatch"
             }
+          },
+          "online": {
+            "type": "boolean"
           }
         }
       },
@@ -34498,7 +34586,8 @@
       "NodeFootprintDto": {
         "required": [
           "components",
-          "matches"
+          "matches",
+          "absent"
         ],
         "type": "object",
         "properties": {
@@ -34512,6 +34601,12 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/NodeFootprintMatch"
+            }
+          },
+          "absent": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PartAbsence"
             }
           }
         }
@@ -36397,6 +36492,14 @@
       "ParameterSchema": {
         "type": "object",
         "additionalProperties": { }
+      },
+      "PartAbsence": {
+        "enum": [
+          "missing",
+          "placeholder",
+          "notAllowed",
+          "unreadable"
+        ]
       },
       "PasswordBody": {
         "required": [
@@ -43983,6 +44086,28 @@
           },
           "restriction": {
             "type": "boolean"
+          }
+        }
+      },
+      "WeakNodeDto": {
+        "required": [
+          "nodeId",
+          "name",
+          "missing"
+        ],
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FootprintComponentKind"
+            }
           }
         }
       },

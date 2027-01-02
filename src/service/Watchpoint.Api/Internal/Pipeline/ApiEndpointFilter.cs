@@ -198,10 +198,39 @@ internal static partial class ApiEndpointFilter
             await original.WriteAsync(body, context.RequestAborted).ConfigureAwait(false);
             return Results.Empty;
         }
+        catch (Exception ex) when (LostConnection.Is(ex))
+        {
+            // It may be written: the same key must not run it again. It gets this answer again, or "in progress" when not even that can be stored.
+            await KeepAsync(store, request, context, Error.Internal(ex.GetType().Name), time).ConfigureAwait(false);
+            throw;
+        }
         catch
         {
             await store.AbandonAsync(request, CancellationToken.None).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    private static async Task KeepAsync(IIdempotencyStore store, IdempotencyRequest request, HttpContext context, Error error, TimeProvider time)
+    {
+        var original = context.Response.Body;
+        using var buffer = new MemoryStream();
+        context.Response.Body = buffer;
+        try
+        {
+            await ProblemDetailsWriter.WriteAsync(context, error).ConfigureAwait(false);
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { ["Content-Type"] = context.Response.ContentType ?? "application/problem+json" };
+            await store.CompleteAsync(request, new StoredResponse(context.Response.StatusCode, buffer.ToArray(), headers, time.GetUtcNow()), CancellationToken.None).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The key stays taken: the failure of the request itself is what counts.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+        finally
+        {
+            context.Response.Body = original;
+            context.Response.Clear();
         }
     }
 

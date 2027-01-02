@@ -53,7 +53,7 @@ public sealed class LicensingPostgresTests(PostgresContainerFixture postgres)
         other.BeforeWrite = async () =>
         {
             other.BeforeWrite = null;
-            (await here.AcceptAsync(Payload(now.AddMinutes(-1)), Ct)).ShouldBeTrue();
+            (await here.AcceptAsync(Payload(now.AddMinutes(-1)), Guid.CreateVersion7(), Ct)).ShouldBeTrue();
         };
 
         await other.CheckAsync(Ct);

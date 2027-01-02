@@ -27,11 +27,15 @@ public sealed class StackFixture : IAsyncLifetime
     private readonly (byte[] PublicKey, byte[] PrivateKey) _key = Signatures.NewKeyPair();
     private PortalHarness? _portal;
     private PortalHarness? _shipped;
+    private string _answerKey = "";
     private bool _started;
 
     public int WebPort { get; } = FreePort();
 
     internal ProductReaderOfTest Product => new(_key.PublicKey);
+
+    /// <summary>The answer to a check-in as a site reads it.</summary>
+    internal CheckInAnswer Answer(string body) => PortalHarness.Read(body, _answerKey).Value;
 
     /// <summary>The portal that trusts the test's key, through the proxy. Its clock is the real one.</summary>
     internal PortalHarness Portal => Now(_portal!);
@@ -57,6 +61,7 @@ public sealed class StackFixture : IAsyncLifetime
         await File.WriteAllTextAsync(At("portal.env"), $"""
             Portal__PublicUrl={PortalHarness.Address}
             Portal__Signer__KeyId={SignerHarness.KeyId}
+            Portal__CheckIn__KeyId={PortalHarness.AnswerKeyId}
             Portal__Mail__Host=mailpit
             Portal__Mail__Port=1025
             Portal__Mail__From=licensing@example.com
@@ -86,6 +91,8 @@ public sealed class StackFixture : IAsyncLifetime
             .Replace("http://127.0.0.1:8080;", $"http://127.0.0.1:{ports["TEST_PORTAL_PORT"]};", StringComparison.Ordinal));
         await build;
         _started = true;
+        _answerKey = (await ComposeAsync("run --rm --no-deps -T portal answer-key")).Trim(); // As the operator asks for it.
+        _environment["TEST_ANSWER_KEY"] = _answerKey;
         await ComposeAsync("up --detach --wait --wait-timeout 120");
 
         string Database(string file) => File.ReadAllText(At($"secrets/{file}")).Replace("Host=postgres", $"Host=127.0.0.1;Port={ports["POSTGRES_PORT"]}", StringComparison.Ordinal);

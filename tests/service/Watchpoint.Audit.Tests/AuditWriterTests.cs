@@ -83,6 +83,32 @@ public sealed class AuditWriterTests
     }
 
     [Fact]
+    public async Task AUD_U_031_A_batch_that_had_committed_is_not_written_again_while_the_store_cannot_say_so()
+    {
+        await using var h = new AuditHarness();
+        await h.StartAsync();
+        await h.WriteStoredAsync(2);
+
+        // The database goes away at the commit, and it is still away when the writer asks.
+        h.Store.CommitBeforeFailing = true;
+        h.Store.FailAppends = 1;
+        h.Store.FailHeads = 2;
+        var timers = h.Clock.TimersCreated;
+        var failing = h.WriteAsync(AuditHarness.Record(severity: AuditSeverity.Critical)).AsTask();
+        await h.Clock.WaitForTimersAsync(timers + 2, TestContext.Current.CancellationToken);
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await h.Clock.WaitForTimersAsync(timers + 3, TestContext.Current.CancellationToken);
+        h.Clock.Advance(TimeSpan.FromSeconds(2));
+        await failing;
+
+        h.Store.FailHeads.ShouldBe(0);
+        h.Store.Rows.Select(r => r.Sequence).ShouldBe([1L, 2, 3]);
+        await h.WriteStoredAsync(1);
+        h.Store.Rows.Count.ShouldBe(4);
+        (await h.Verifier.VerifyAsync("node-1", 1, null, TestContext.Current.CancellationToken)).Valid.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task AUD_U_007_Critical_records_are_flushed_immediately_and_logged_as_warning()
     {
         await using var h = new AuditHarness(s => s with { BatchDelay = TimeSpan.FromSeconds(30) });

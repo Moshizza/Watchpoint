@@ -135,6 +135,53 @@ public sealed class ConfigurationWriterTests : IDisposable
     }
 
     [Fact]
+    public async Task STO_U_049_A_direct_write_whose_answer_to_the_commit_is_lost_is_not_run_again()
+    {
+        // The database commits, and its revision goes up; then the commit fails here, as with a lost connection.
+        _provider.Revisions.AtTheCommit = transaction =>
+        {
+            _provider.Revisions.AtTheCommit = null;
+            transaction.Commit();
+            _provider.Revisions.Raise(ConfigurationParts.Alarms);
+        };
+
+        await Should.ThrowAsync<InvalidOperationException>(() => _writer.WriteAsync(ConfigurationParts.Alarms, (write, ct) => RunAsync(write, false, ct), Ct));
+
+        _runs.ShouldBe(1);
+        Written().ShouldBe([1]);
+
+        // Nothing stays held, and the next write reads what this one left.
+        (await _writer.WriteAsync(ConfigurationParts.Alarms, (write, ct) => RunAsync(write, false, ct), Ct)).Value.ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("40001")]
+    [InlineData("40P01")]
+    public async Task STO_U_050_A_direct_write_that_the_database_ends_at_its_commit_is_busy_and_runs_again_only_when_the_part_has_moved(string state)
+    {
+        // The database says that nothing is written.
+        _provider.CommitFailure = () => new FinalNameTests.StateException(state);
+        (await _writer.WriteAsync(ConfigurationParts.Alarms, CommitAsync, Ct)).Error.Code.Value.ShouldBe("storage.write.busy");
+        _runs.ShouldBe(1);
+
+        // The other one was a node that wrote the part: the check has to see that.
+        _provider.CommitFailure = () =>
+        {
+            _provider.CommitFailure = null;
+            _provider.Revisions.Raise(ConfigurationParts.Alarms);
+            return new FinalNameTests.StateException(state);
+        };
+        (await _writer.WriteAsync(ConfigurationParts.Alarms, CommitAsync, Ct)).Value.ShouldBe(3);
+
+        async Task<Result<int>> CommitAsync(IConfigurationWrite write, CancellationToken ct)
+        {
+            _runs++;
+            await write.CommitAsync(ct);
+            return _runs;
+        }
+    }
+
+    [Fact]
     public async Task STO_U_038_Direct_writes_of_a_part_take_turns_on_a_node_of_its_own_too()
     {
         var (revisions, writer) = Node(clustered: false);
