@@ -179,6 +179,7 @@ internal sealed class FloodSummaries(
             ChannelInstance = newest.ChannelInstance,
             Culture = rendered.Culture,
             TimeZone = newest.TimeZone,
+            QuietCalendar = newest.QuietCalendar,
             Subject = rendered.Subject,
             Body = rendered.Body,
             TextBody = rendered.TextBody,

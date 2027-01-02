@@ -92,6 +92,17 @@ internal sealed class PushSite(IDbContextFactory<NotificationsDbContext> factory
             await transaction.CommitAsync(CancellationToken.None).ConfigureAwait(false);
         }
 
+        // Before anything else that may fail: the site is registered.
+        try
+        {
+            await audit.WriteAsync(new AuditRecord(new AuditAction("notifications.push.registered"), AuditOutcome.Success, AuditActor.User(by.Value, by.Value.ToString()), [], null, null), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            NotificationsLog.PushNotAudited(logger, ex, by.Value); // It is registered all the same.
+        }
+
         // The channel comes with the registration. One that is there stays as it is, also switched off.
         if (!(await config.GetAsync(CancellationToken.None).ConfigureAwait(false)).Channels.Values.Any(c => c.Document.Kind == ChannelKind.Push))
         {
@@ -103,16 +114,6 @@ internal sealed class PushSite(IDbContextFactory<NotificationsDbContext> factory
             {
                 return saved.Error;
             }
-        }
-
-        try
-        {
-            await audit.WriteAsync(new AuditRecord(new AuditAction("notifications.push.registered"), AuditOutcome.Success, AuditActor.User(by.Value, by.Value.ToString()), [], null, null), CancellationToken.None)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            NotificationsLog.PushNotAudited(logger, ex, by.Value); // The site is registered all the same.
         }
 
         return (await GetAsync(CancellationToken.None).ConfigureAwait(false))!;

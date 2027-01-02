@@ -1,7 +1,11 @@
 using Microsoft.EntityFrameworkCore;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Routing;
 using Watchpoint.Notifications.Internal.Storage;
 
 namespace Watchpoint.Notifications.Internal.Channels.Push;
@@ -11,7 +15,8 @@ namespace Watchpoint.Notifications.Internal.Channels.Push;
 /// told again in the background for as long as the message is of use, and the message itself has failed at once, so that the next channel and the next
 /// call of a roster begin.
 /// </summary>
-internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> factory, PushSite site, PushPhones phones, OutboxStore outbox, AlarmTimeline timeline, Func<string> siteName, TimeProvider time)
+internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> factory, PushSite site, PushPhones phones, OutboxStore outbox, AlarmTimeline timeline, Func<string> siteName, QuietHours quietHours,
+    TimeProvider time, IAlarmQuery? alarms = null)
 {
     /// <summary>How long telling the relay about pending phones may hold up the messages.</summary>
     private static readonly TimeSpan _telling = TimeSpan.FromSeconds(10);
@@ -63,7 +68,7 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
                 var (message, phone) = (parcel.Message.MessageId, parcel.Phone.Id);
                 if (!await db.PushRepeats.AnyAsync(r => r.MessageId == message && r.PhoneId == phone, CancellationToken.None).ConfigureAwait(false))
                 {
-                    db.PushRepeats.Add(new PushRepeatRecord { MessageId = message, PhoneId = phone, Until = parcel.Until, NextAt = now + _pauses[0], Detailed = detailed });
+                    db.PushRepeats.Add(new PushRepeatRecord { MessageId = message, PhoneId = phone, Until = parcel.Until, NextAt = now + _pauses[parcel.Pause], Attempts = parcel.Pause, Detailed = detailed });
                 }
             }
 
@@ -104,13 +109,17 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
             foreach (var repeat in some)
             {
                 // The phone may be somebody else's by now.
-                if (messages.TryGetValue(repeat.MessageId, out var message) && known.TryGetValue(repeat.PhoneId, out var phone) && phone.UserId.ToString() == message.Address)
+                if (!messages.TryGetValue(repeat.MessageId, out var message) || !known.TryGetValue(repeat.PhoneId, out var phone) || phone.UserId.ToString() != message.Address || IsOver(message))
                 {
-                    parcels.Add((repeat, new Parcel(DeliveryWorker.ToChannelMessage(message), phone, repeat.Until)));
+                    await EndAsync(db, repeat).ConfigureAwait(false);
+                }
+                else if (quietHours.EndOf(message.QuietCalendar, (NotificationPriority)message.Priority, now) is { } end)
+                {
+                    await (end < repeat.Until ? WaitAsync(db, repeat, repeat.Attempts, end) : EndAsync(db, repeat)).ConfigureAwait(false);
                 }
                 else
                 {
-                    await EndAsync(db, repeat).ConfigureAwait(false);
+                    parcels.Add((repeat, new Parcel(DeliveryWorker.ToChannelMessage(message), phone, repeat.Until)));
                 }
             }
 
@@ -119,9 +128,8 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
             {
                 if (parcel.Again)
                 {
-                    var next = time.GetUtcNow() + _pauses[Math.Min(repeat.Attempts + 1, _pauses.Length - 1)];
-                    await db.PushRepeats.Where(r => r.MessageId == repeat.MessageId && r.PhoneId == repeat.PhoneId).ExecuteUpdateAsync(s => s.SetProperty(r => r.NextAt, next), CancellationToken.None)
-                        .ConfigureAwait(false);
+                    var attempts = repeat.Attempts + 1;
+                    await WaitAsync(db, repeat, attempts, time.GetUtcNow() + _pauses[Math.Min(Math.Max(attempts, parcel.Pause), _pauses.Length - 1)]).ConfigureAwait(false);
                     continue;
                 }
 
@@ -134,8 +142,18 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
         }
     }
 
+    private static Task<int> WaitAsync(NotificationsDbContext db, PushRepeatRecord repeat, int attempts, DateTimeOffset until) =>
+        db.PushRepeats.Where(r => r.MessageId == repeat.MessageId && r.PhoneId == repeat.PhoneId)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Attempts, attempts).SetProperty(r => r.NextAt, until), CancellationToken.None);
+
     private static Task<int> EndAsync(NotificationsDbContext db, PushRepeatRecord repeat) =>
         db.PushRepeats.Where(r => r.MessageId == repeat.MessageId && r.PhoneId == repeat.PhoneId).ExecuteDeleteAsync(CancellationToken.None);
+
+    /// <summary>Whether the message calls for an alarm that is closed. When the alarm cannot be read it calls: once too often rather than never.</summary>
+    private bool IsOver(MessageRecord message) =>
+        message.AlarmId is { } id && new NotificationKind(message.Kind) is var kind
+        && (kind == NotificationKind.AlarmRaised || kind == NotificationKind.AlarmEscalated || kind == NotificationKind.AlarmReminder)
+        && alarms is not null && alarms.Get(AlarmId.From(id)).TryGetValue(out var alarm, out _) && alarm.State == AlarmState.Closed;
 
     private async Task HandOverAsync(List<Parcel> parcels, bool detailed, CancellationToken ct)
     {
@@ -145,7 +163,7 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
         }
 
         // A message does not wait for the pause of a pending phone.
-        await TellAsync(parcels.Where(p => p.Phone.RelayToken is null), ct).ConfigureAwait(false);
+        await TellAsync(parcels.FindAll(p => p.Phone.RelayToken is null), ct).ConfigureAwait(false);
         var ready = parcels.Where(p => p.Phone.RelayToken is not null).ToList();
         await AskAsync(ready, detailed, ct).ConfigureAwait(false);
 
@@ -181,7 +199,7 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
     }
 
     /// <summary>Tells the relay about phones that it does not know.</summary>
-    private async Task TellAsync(IEnumerable<Parcel> parcels, CancellationToken ct)
+    private async Task TellAsync(IReadOnlyCollection<Parcel> parcels, CancellationToken ct)
     {
         var pending = parcels.Select(p => p.Phone).DistinctBy(p => p.Id).ToList();
         if (pending.Count == 0)
@@ -197,7 +215,11 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
             {
                 var told = await phones.TellAsync(phone.Id, limit.Token).ConfigureAwait(false);
                 phone.RelayToken = told.IsSuccess ? told.Value : null;
-                if (!told.IsSuccess && await ClosedAsync([], ct).ConfigureAwait(false))
+                if (!told.IsSuccess && told.Error.Code.Value == NotificationErrors.PushPhoneGone)
+                {
+                    parcels.Where(p => p.Phone.Id == phone.Id).ToList().ForEach(p => p.Fails(NotificationErrors.PushPhoneGone, again: false));
+                }
+                else if (!told.IsSuccess && await ClosedAsync([], ct).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -212,18 +234,18 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
     private async Task AskAsync(List<Parcel> parcels, bool detailed, CancellationToken ct)
     {
         var ready = new List<(Parcel Parcel, PushCallMessage Message)>();
-        var secrets = new Dictionary<Guid, PhoneSecret?>();
+        var secrets = new Dictionary<Guid, Result<PhoneSecret>>();
         foreach (var parcel in parcels)
         {
             var phone = parcel.Phone;
-            if (!secrets.TryGetValue(phone.Id, out var secret))
+            if (!secrets.TryGetValue(phone.Id, out var read))
             {
-                secrets[phone.Id] = secret = await phones.ReadAsync(phone, ct).ConfigureAwait(false);
+                secrets[phone.Id] = read = await phones.ReadAsync(phone, ct).ConfigureAwait(false);
             }
 
-            if (secret is null)
+            if (!read.TryGetValue(out var secret, out var unread))
             {
-                parcel.Fails(NotificationErrors.PushNoKey, again: true);
+                parcel.Fails(unread.Code.Value, again: unread.Code.Value != NotificationErrors.PushPhoneGone);
                 continue;
             }
 
@@ -264,7 +286,8 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
                 parcel.Arrived();
                 break;
             case "throttled":
-                parcel.Fails(NotificationErrors.PushThrottled, again: false);
+                // What is too much now may go in two minutes. Somebody who has push only must still be told of what is critical.
+                parcel.Fails(NotificationErrors.PushThrottled, again: parcel.Message.Priority == NotificationPriority.Critical, pause: 1);
                 await site.NoteThrottledAsync(ct).ConfigureAwait(false);
                 break;
             case "invalidToken":
@@ -300,8 +323,11 @@ internal sealed class PushSender(IDbContextFactory<NotificationsDbContext> facto
 
         public bool Unknown { get; set; }
 
+        /// <summary>Gets with which of the pauses the repeats begin.</summary>
+        public int Pause { get; private set; }
+
         public void Arrived() => (Error, Again, Unknown) = (null, false, false);
 
-        public void Fails(string error, bool again) => (Error, Again, Unknown) = (error, again, false);
+        public void Fails(string error, bool again, int pause = 0) => (Error, Again, Unknown, Pause) = (error, again, false, pause);
     }
 }

@@ -465,7 +465,7 @@ together, and a message is counted once, also when it is tried again or its node
 ## 12. Data, API
 
 Tables (`wp_notifications`): `messages` (also `channel_instance`, `culture`, `time_zone`,
-`text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`, `admitted_at`, `summary_id`, `on_duty`),
+`text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`, `admitted_at`, `summary_id`, `on_duty`, `quiet_calendar`),
 `requests` (id, kind, template_key, model, priority, context, dedup_key, created_at, unreached), `channels`,
 `templates`, `contacts`, `subscriptions`, `verifications` (user, channel, address, code hash,
 expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`,

@@ -143,9 +143,9 @@ internal sealed class PushPhones(IDbContextFactory<NotificationsDbContext> facto
 
         // For as long as it takes no other node does the same.
         await db.PushPhones.Where(p => p.Id == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.NextAttemptAt, time.GetUtcNow() + _lease), ct).ConfigureAwait(false);
-        var asked = await ReadAsync(phone, ct).ConfigureAwait(false) is { } secret
+        var asked = (await ReadAsync(phone, ct).ConfigureAwait(false)).TryGetValue(out var secret, out var unread)
             ? await site.AskAsync<TokenCall, TokenAnswer>("/v1/tokens", new TokenCall((PushPlatform)phone.Platform, secret.DeviceToken, phone.AppBundle, phone.Language), ct).ConfigureAwait(false)
-            : Error.Unavailable(NotificationErrors.PushNoKey);
+            : unread;
         var now = time.GetUtcNow();
         if (asked.TryGetValue(out var answer, out var error) && answer.RelayToken is { Length: > 0 } token)
         {
@@ -190,7 +190,8 @@ internal sealed class PushPhones(IDbContextFactory<NotificationsDbContext> facto
         foreach (var phone in due)
         {
             var told = await TellAsync(phone, ct).ConfigureAwait(false);
-            if (!told.IsSuccess && told.Error.Code.Value is not (NotificationErrors.PushTooManyPhones or NotificationErrors.PushPhoneInvalid or NotificationErrors.PushNoKey or NotificationErrors.RecipientNoAddress))
+            if (!told.IsSuccess && told.Error.Code.Value is not (NotificationErrors.PushTooManyPhones or NotificationErrors.PushPhoneInvalid or NotificationErrors.PushNoKey
+                or NotificationErrors.PushPhoneGone or NotificationErrors.RecipientNoAddress))
             {
                 return;
             }
@@ -266,13 +267,24 @@ internal sealed class PushPhones(IDbContextFactory<NotificationsDbContext> facto
         }
     }
 
-    /// <summary>Gets the key and the device token of a phone, or <see langword="null"/> when the vault does not have them.</summary>
-    public async Task<PhoneSecret?> ReadAsync(PushPhoneRecord phone, CancellationToken ct)
+    /// <summary>
+    /// Gets the key and the device token of a phone. One whose key the vault no longer has can never be told anything: it is removed, and the app registers
+    /// it again. When the vault cannot read a key now, that says nothing about the phone.
+    /// </summary>
+    public async Task<Result<PhoneSecret>> ReadAsync(PushPhoneRecord phone, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(phone);
-        if (vault is null || !(await vault.ReadAsync(SecretId.From(phone.SecretId), Owner(phone.Id), "notifications.push", ct).ConfigureAwait(false)).TryGetValue(out var value, out _))
+        if (vault is null)
         {
-            return null;
+            return Error.Unavailable(NotificationErrors.PushNoKey);
+        }
+
+        if (!(await vault.ReadAsync(SecretId.From(phone.SecretId), Owner(phone.Id), "notifications.push", ct).ConfigureAwait(false)).TryGetValue(out var value, out var error))
+        {
+            // Registered anew meanwhile, the phone has another key.
+            return error.Code.Value == SecretsErrors.NotFoundCode && await RemoveAsync(p => p.Where(x => x.Id == phone.Id && x.SecretId == phone.SecretId), atRelay: true, ct).ConfigureAwait(false) > 0
+                ? Error.Unprocessable(NotificationErrors.PushPhoneGone)
+                : Error.Unavailable(NotificationErrors.PushNoKey);
         }
 
         using (value)
