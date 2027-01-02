@@ -330,6 +330,23 @@ public sealed class FeedTests : IAsyncLifetime
         central.Of("log").Count(i => i.Kind == ItemKinds.Alarm).ShouldBe(2);
     }
 
+    [Fact]
+    public async Task FED_U_097_What_the_first_set_missed_is_put_right()
+    {
+        await ChooseAsync(_all);
+        await using var central = Connect();
+        await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.SetEnd).ShouldBe(1));
+        var late = _samples.Open();
+        await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.Alarm).ShouldBe(1));
+        central.Of("log")[^1].Read<AlarmDocument>().Id.ShouldBe(late.Id.Value);
+
+        // Gone here, and no record said so.
+        _samples.Data.Close(late);
+        await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.Removed).ShouldBe(1));
+        central.Of("log")[^1].Read<RemovedDocument>().Ids.ShouldBe([late.Id.Value]);
+        central.Of("log").Count(i => i.Kind == ItemKinds.SetBegin).ShouldBe(1, "no whole set was needed");
+    }
+
     private async Task ChooseAsync(FederationFilter filter) =>
         (await _child.Service.SetFilterAsync(_link, filter, _child.Links.All[0].Version, Result.Success, _child.Admin, Ct)).ShouldBeSuccess();
 

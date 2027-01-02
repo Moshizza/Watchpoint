@@ -29,6 +29,9 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
     /// <summary>So often the place is told when nothing of the log is for the other site.</summary>
     private static readonly TimeSpan _idle = TimeSpan.FromSeconds(10);
 
+    /// <summary>So often what the central has open is compared with what is open here.</summary>
+    private static readonly TimeSpan _compare = TimeSpan.FromMinutes(1);
+
     /// <summary>After waiting so long for the central, this site looks whether the log still has the next record.</summary>
     private static readonly TimeSpan _long = TimeSpan.FromMinutes(1);
 
@@ -36,6 +39,7 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
 
     /// <summary>The open alarms of this log that the central has from this session.</summary>
     private readonly HashSet<Guid> _shown = [];
+    private HashSet<Guid> _differed = [];
     private (long Second, int Sent, int Skipped, Guid Last) _rate;
 
     public static string NameOf(LogStream stream) => stream == LogStream.Log ? "log" : "sys";
@@ -55,7 +59,7 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
         await SendAlarmsAsync(window, from - 1, gap, ct).ConfigureAwait(false);
         _at = (incarnation, from - 1);
         int? generation = null;
-        var (told, untold) = (services.Time.GetTimestamp(), false);
+        var (told, untold, compared) = (services.Time.GetTimestamp(), false, services.Time.GetTimestamp());
         await foreach (var batch in WithPausesAsync(services.Consumers.FollowAsync(stream, _kinds[stream], from, MaxRecords, _poll, ct), ct).ConfigureAwait(false))
         {
             if (batch is not null && (generation ??= batch.Generation) != batch.Generation)
@@ -84,6 +88,11 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
             }
 
             _at = (incarnation, place);
+            if (services.Time.GetElapsedTime(compared) >= _compare)
+            {
+                compared = services.Time.GetTimestamp();
+                await CompareAsync(window, place, outgoing, ct).ConfigureAwait(false);
+            }
         }
     }
 
@@ -173,18 +182,52 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
         var now = services.Time.GetUtcNow();
         List<Item> items = gap is null ? [] : [outgoing.Make(ItemKinds.Gap, Guid.CreateVersion7(now), now, gap)];
         items.Add(outgoing.Make(ItemKinds.SetBegin, Guid.CreateVersion7(now), now, new SetDocument(ItemKinds.Alarm)));
+        var open = Open(outgoing);
+        items.AddRange(open.Values);
         _shown.Clear();
-        foreach (var alarm in services.Data.Alarms.GetActive(new AlarmFilter(), EverythingScope.Instance).Where(a => a.Source.Device is null == (stream == LogStream.Sys)))
+        _shown.UnionWith(open.Keys);
+        _differed = [];
+        items.Add(outgoing.Make(ItemKinds.SetEnd, Guid.CreateVersion7(now), now, new SetDocument(ItemKinds.Alarm)));
+        await window.SendAsync(items.Select(i => (i, place)), place, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The memory can be behind the log when a set is made, and a record can be unreadable: what differs at two looks is no matter of a moment, and is put right.
+    /// </summary>
+    private async Task CompareAsync(FeedWindow window, long place, Outgoing outgoing, CancellationToken ct)
+    {
+        var open = Open(outgoing);
+        HashSet<Guid> differ = [.. open.Keys.Except(_shown), .. _shown.Except(open.Keys)];
+        var (sure, now) = (differ.Where(_differed.Contains).ToList(), services.Time.GetUtcNow());
+        _differed = differ;
+        if (sure.Count == 0)
+        {
+            return;
+        }
+
+        List<Item> items = [.. sure.Where(open.ContainsKey).Select(id => open[id])];
+        if (sure.Where(_shown.Contains).ToList() is { Count: > 0 } gone)
+        {
+            items.Add(outgoing.Make(ItemKinds.Removed, Guid.CreateVersion7(now), now, new RemovedDocument(ItemKinds.Alarm, gone)));
+        }
+
+        _shown.SymmetricExceptWith(sure);
+        await window.SendAsync(items.Select(i => (i, place)), place, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The open alarms of this log that the link sees.</summary>
+    private Dictionary<Guid, Item> Open(Outgoing outgoing)
+    {
+        Dictionary<Guid, Item> open = [];
+        foreach (var alarm in services.Data.Alarms.GetActive(AlarmFilter.All, EverythingScope.Instance).Where(a => a.Source.Device is null == (stream == LogStream.Sys)))
         {
             if (outgoing.Of(alarm) is { } item)
             {
-                items.Add(item);
-                _shown.Add(alarm.Id.Value);
+                open[alarm.Id.Value] = item;
             }
         }
 
-        items.Add(outgoing.Make(ItemKinds.SetEnd, Guid.CreateVersion7(now), now, new SetDocument(ItemKinds.Alarm)));
-        await window.SendAsync(items.Select(i => (i, place)), place, ct).ConfigureAwait(false);
+        return open;
     }
 
     private List<(Item, long)> ItemsOf(LogFollowerBatch batch, Outgoing outgoing)

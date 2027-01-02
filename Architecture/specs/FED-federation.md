@@ -121,7 +121,7 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
 - **An alarm that the link no longer sees ends at the central** . The open alarms the link sees are sent as one set at the begin of each session, and again when the filter or the
   sight of its identity has changed: another right, an audience, a rule taken out, a device at another place. The central closes what is not in it. Between two sets the child knows which open
   alarms it has sent: a change that takes one out of sight, such as another priority, is sent as `removed`, and nothing else of it. Each item of an alarm is the alarm as it is after the
-  change, so one that comes into sight is complete with its first item.
+  change, so one that comes into sight is complete with its first item. Once a minute it compares what it has sent with what is open, and puts right what differs at two looks.
 - **Nothing waits for a link**: each side reads one message at a time, so a flood stays in the network buffers of the one that sends it.
 
 **What a child sends** (T9.06 part 3b). A `Batch` is items and the place after them (`upto`): the name of the way, its incarnation, its position.
@@ -141,8 +141,8 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
   open alarms come anew, so the gap is one of the history only.
 - **Limits**: events of each second of the child's own clock above the limit are left out and counted in `skipped`. A flood after a long cut is no flood: each event counts in the second it happened in. Alarms are never
   left out. A device that changes often is sent once a second as it is then; above the limit of states it waits for its turn and is sent as it is at that moment.
-- **Rights and filter** are read anew for each batch. When they change, the locations, devices, states and open alarms are compared again: what is no longer seen is taken away at the central, which keeps
-  the history it has until its own retention ends.
+- **Rights and filter** are read anew for each batch, and looked at every second (§7). When they change, all ways begin again with what is now, as whole sets: the central takes away what is not in
+  them, and keeps the history it has until its own retention ends.
 - **One record that cannot be read** is left out with event 3609; a log that is away is tried again after 5 s (3608). Neither ends the link.
 
 - **Requests (central → child)**: each request carries the central user identity (id, display,
@@ -189,6 +189,8 @@ Chosen on the **child**, which owns the data, for each link; the central shows w
   for the federation identity **and** checked against the request's declared central permission
   (the central already checked its user) — both must allow (`fed.rights.denied` with which side
   denied).
+- **A right that is taken away**, or a filter that is narrowed, counts within 2 seconds, also while nothing is sent: what waits for a slow central is given up, and no item is made with the old
+  view any more. What was on its way before, at most 8 batches on each way, still arrives; a few seconds later the new sets take away at the central what is no longer seen.
 - Audit on the child records actor `AuditActor(Kind=Federation, DisplayName="M. Fati @ HQ via
   federation link", Via=linkId)`; central audit records the request too.
 - Personal data permission on the central is required to see holder names even if the child
