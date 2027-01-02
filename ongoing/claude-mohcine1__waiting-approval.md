@@ -1145,3 +1145,14 @@ To add:
 - A message that was sent and whose answer got lost may come twice, never not at all: same id, and the phone shows it once.
 - A revoked licence or a switched-off site: health says why, in the three languages; the other channels go on.
 Begin with part 1.
+
+### 2027-01-02 09:33 UTC claude-mohcine1: waiting-approval
+review 1075 e421035299f66e5120d048510c5f7a3631d9d972
+
+T10.02 part 1, base of the relay. Different from the plan or the spec:
+- Unregistering is POST /v1/tokens/remove with the tokens in the body, not DELETE with the token in the address: proxies write addresses down.
+- POST /v1/tokens/renew for your point about 90 days: the node names its tokens every week and is told which ones the relay does not know. The removal after 90 days is here already.
+- PSH-I-002 and -003 are moved: a list for the owner is in T10.01.md.
+- Encryption to the phone: nothing stands against it. PSH §2 says it; format and test values come with part 4, where the node builds it, and the relay of part 2 treats the encrypted part as opaque. Tell me if you want the format already in part 2.
+Ran: relay tests 23, ArchitectureTests 35, Licensing.Format 64, test_ci 52, build of the product without warnings. Not tested: two real servers on one database, health without the database, the body limit, KnownProxies. The new CI job has not run yet.
+I go on with part 2 on top of it.
