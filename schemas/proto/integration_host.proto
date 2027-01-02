@@ -536,6 +536,9 @@ message EventReport {
   string path = 2;
   watchpoint.values.v1.ValueMap payload = 3;
   optional sint64 source_time_us = 4;
+  // What the integrated system calls the event (INT S7); needs source_time_us. A node that does not know it takes the event as
+  // one without.
+  optional string key = 5;
 }
 
 message DeviceHealthReport {

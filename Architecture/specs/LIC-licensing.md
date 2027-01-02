@@ -645,7 +645,7 @@ Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.lice
 | LIC-U-050 | Request history and audit |
 | LIC-U-051…055 | Import: success replaces current and keeps history; each refusal reason (signature, footprint x/5 node, expired, installation mismatch); never replaces valid licence with invalid |
 | LIC-U-056…058 | Check-in: schedule, newer licence applied, revoked/duplicate flags, 30-day tolerance and day-23 banners |
-| LIC-U-059…061 | Trial: creation and limits (LIC-U-106, LIC-U-123, LIC-U-126), watermark (LIC-U-142), reuse refused (LIC-U-107, LIC-U-108) |
+| LIC-U-059…061 | Trial: creation and limits (059: LIC-U-106, LIC-U-123, LIC-U-126), watermark (060: LIC-U-142), reuse refused (061: LIC-U-107, LIC-U-108) |
 | LIC-U-062…070 | Enforcement table, for each issue kind with a time of grace: every such kind is tested (062); its begin, what is told, no restriction before its time, the restriction, the way back, twice (063); restarts, also without the database (064); another node takes over (065); two at once, each with its own time (066); what a restricted site refuses and what goes on (067); a clock corrected by less than a day (068), one that was days ahead (069); a restricted site stays so whatever its clock says, until the reason is repaired (070) |
 | LIC-U-071 | CFG quota gate refuses publish with numbers; licence object still publishable in restricted mode |
 | LIC-U-072 | Seat admission: refuses new sessions over quota, never closes existing, emergency admin seat |

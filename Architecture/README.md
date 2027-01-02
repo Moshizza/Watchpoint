@@ -46,6 +46,11 @@ old and new rows together; `next HLT-U` and `next-event HLT` name a free test id
 counting what is pushed on other branches. A branch that added rows to a frozen table runs
 `tools/spec_tests.py move`, commits, then merges `main`. A new spec writes its own two tables.
 
+An id of a task with the status `done` must stand in a test, in its name or in a comment where it is proven. Where it does not,
+its row says why, and `tools/spec_tests.py check` is red until it does: the id of the test that proves it (`tested as API-I-014`),
+the task that it comes with (`with T6.04`: red again when that one is done), `real-machines.md`, or the word `withdrawn`, `free`
+or `not built`. A row of several ids says it for the number it means: `033: comes with T6.04`, `027…030 are free`.
+
 Code blocks in specs are **sketches**: they fix names, signatures, fields and semantics.
 Implementers may add private members, overloads and helper classes, but must not change
 public names or semantics without updating the spec in the same pull request.

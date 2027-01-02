@@ -18,13 +18,14 @@ public sealed record RecordedProperty(
     Guid? CausedByCommand);
 
 /// <summary>
-/// Recorded event observation in <see cref="TestObservationSink"/>.
+/// Recorded event observation in <see cref="TestObservationSink"/>; <c>Key</c> is there if it was reported with one.
 /// </summary>
 public sealed record RecordedEvent(
     DeviceKey Device,
     string EventPath,
     IReadOnlyDictionary<string, WpValue>? Payload,
-    DateTimeOffset? SourceTime);
+    DateTimeOffset? SourceTime,
+    string? Key = null);
 
 /// <summary>
 /// Recorded device health observation.
@@ -109,6 +110,16 @@ public sealed class TestObservationSink : IObservationSink
             CallsAfterStopCount++;
         }
         _events.Enqueue(new RecordedEvent(device, eventPath, payload, sourceTime));
+    }
+
+    /// <inheritdoc />
+    public void ReportKeyedEvent(DeviceKey device, string eventPath, string key, DateTimeOffset sourceTime, IReadOnlyDictionary<string, WpValue>? payload = null)
+    {
+        if (TrackCallsAfterStop)
+        {
+            CallsAfterStopCount++;
+        }
+        _events.Enqueue(new RecordedEvent(device, eventPath, payload, sourceTime, key));
     }
 
     /// <inheritdoc />

@@ -585,11 +585,11 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-U-038 | Export folder allow-list, path pattern, retries |
 | RPT-U-039 | Schedules API own vs manage permission |
 | RPT-U-040 | Run-now |
-| RPT-U-041 | UI: run dialog parameters form per kind |
-| RPT-U-042 | UI: preview iframe sandboxed (no scripts) |
-| RPT-U-043 | UI: template editor block operations and validation display |
-| RPT-U-044 | UI: data source picker with argument forms |
-| RPT-U-045 | UI: schedules list and editor |
+| RPT-U-041 | UI: run dialog parameters form per kind; period and locations: RPT-U-056, devices and persons: RPT-U-069, RPT-U-070 |
+| RPT-U-042 | UI: preview iframe sandboxed (no scripts): tested as RPT-U-056 and RPT-U-063 |
+| RPT-U-043 | UI: template editor block operations and validation display: tested as RPT-U-062 and RPT-U-064 |
+| RPT-U-044 | UI: data source picker with argument forms: tested as RPT-U-065 and RPT-U-069 |
+| RPT-U-045 | UI: schedules list and editor: tested as RPT-U-058 and RPT-U-059 |
 | RPT-I-001 | Seeded history (1 month simulator data) → each standard template in all formats; values match SQL reference queries. A month and the one before it, written by the test; HTML, XLSX and CSV of all eight. PDF is printed from the same document as HTML (RPT-I-002) |
 | RPT-I-002 | PDF generation with real Chromium in CI (Linux) for Arabic and French reports; text extractable: whole words, as a reader takes them out |
 | RPT-I-003 | BI role can read the views and nothing else: no base table, no other schema, no writing, no function that gives more; also after a later migration |

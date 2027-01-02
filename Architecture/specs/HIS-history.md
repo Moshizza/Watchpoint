@@ -723,7 +723,7 @@ shows the size of the history, which grows while an archive waits.
 | HIS-I-009 | I | Series raw and bucketed |
 | HIS-I-010 | I | Database outage (connections refused and dropped) → lag grows and is reported, no loss, catch-up after recovery |
 | HIS-U-021…030 | U | Retention settings validation and policy computation; partition creation/drop planning without Timescale |
-| HIS-U-031…035 | U | Compression policy parameters per table: one test with a case for each of the five tables |
+| HIS-U-031…035 | U | Compression policy parameters per table: one test, HIS-U-031, with a case for each of the five tables (032…035) |
 | HIS-U-036…040 | U | Aggregates: fallback incremental jobs with watermarks; query routing to aggregates |
 | HIS-I-011 | I | Timescale retention policy applied and drops old chunks (time-shifted test data) |
 | HIS-I-012 | I | Partition drop without Timescale |

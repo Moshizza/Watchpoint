@@ -31,12 +31,23 @@ internal sealed class HostSink(string instance, ObservationBatcher batcher) : IO
         batcher.Enqueue(new Observation { InstanceId = instance, Property = report });
     }
 
-    public void ReportEvent(Model.DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null, DateTimeOffset? sourceTime = null)
+    public void ReportEvent(Model.DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null, DateTimeOffset? sourceTime = null) =>
+        Event(device, eventPath, payload, sourceTime, null);
+
+    public void ReportKeyedEvent(Model.DeviceKey device, string eventPath, string key, DateTimeOffset sourceTime, IReadOnlyDictionary<string, WpValue>? payload = null) =>
+        Event(device, eventPath, payload, sourceTime, key);
+
+    private void Event(Model.DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset? sourceTime, string? key)
     {
         var report = new EventReport { Device = device.ToProto(), Path = eventPath, Payload = WpValueProto.ToProto(payload) };
         if (sourceTime is { } at)
         {
             report.SourceTimeUs = WpValueProto.ToMicroseconds(at);
+        }
+
+        if (!string.IsNullOrEmpty(key))
+        {
+            report.Key = key;
         }
 
         batcher.Enqueue(new Observation { InstanceId = instance, Event = report });

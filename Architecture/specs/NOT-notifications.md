@@ -607,8 +607,8 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | NOT-U-048 | AT session timeouts and serialisation |
 | NOT-U-049 | Modem health reporting |
 | NOT-U-050 | Modem over TCP transport |
-| NOT-U-051 | Inbound SMS ack: valid code and authorised phone → acknowledge; others refused; audited |
-| NOT-U-052 | Inbound SMS ack disabled by default |
+| NOT-U-051 | Inbound SMS ack: valid code and authorised phone → acknowledge; others refused; audited. Not built: inbound SMS is not there (§9) |
+| NOT-U-052 | Inbound SMS ack disabled by default. Not built: inbound SMS is not there (§9) |
 | NOT-U-053 | Roster on-duty: calendars, ranges, dates, overrides by order, fallback |
 | NOT-U-054 | Roster escalation sequence; cancelled on acknowledgement |
 | NOT-U-055 | Roster on-duty API |

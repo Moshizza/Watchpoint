@@ -6,7 +6,7 @@ namespace Watchpoint.Integration.Abstractions;
 public static class ContractVersion
 {
     /// <summary>The contract version implemented by this assembly.</summary>
-    public const string Current = "1.0";
+    public const string Current = "1.1";
 
     /// <summary>Parses a contract version <c>major.minor</c> (both non-negative integers).</summary>
     /// <param name="text">The text, e.g. <c>1.3</c>.</param>
