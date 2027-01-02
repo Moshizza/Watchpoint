@@ -452,6 +452,7 @@ so does a manual restart. `RestartCount` is the number of restarts since that re
 
 **Known limitation — Linux, host killed (`SIGKILL`, crash):** nothing in the host can run, so the children
 survive until the platform or the next start removes them; there is no watchdog process (decided in T1.02).
+Isolated integration hosts are no children of this kind: they end by themselves (IHO §6.2).
 Production runs under systemd, and the next start cleans up. Under systemd the unit's control group is cleaned when the main process dies, and in a
 container the children die with PID 1; elsewhere (a developer's terminal) the janitor kills them at the next start.
 `PR_SET_PDEATHSIG` is not used: it is bound to the *thread* that created the child, and .NET thread-pool threads
