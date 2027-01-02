@@ -8,7 +8,7 @@
 
 Needs root, Docker, iptables and nsenter: a machine is cut off by rules in its network namespace. Networks: 10.87.k.0/24
 between the machines, 10.88.k.0/24 to the clients, so that a primary can lose the others and still be reached by clients."""
-import asyncio, base64, json, os, random, statistics, subprocess, sys, time, urllib.request
+import asyncio, base64, json, os, random, socket, statistics, subprocess, sys, time, urllib.request, uuid
 import asyncpg
 
 IMAGE = os.environ.get("WPHA_IMAGE", "wpha:1")
@@ -105,6 +105,11 @@ class Cluster:
     def patroni_signal(self, m, sig):
         sh("docker", "exec", self.name(m), "sh", "-c", f"kill -{sig} $(ps -o pid,args | awk '/bin\\/patroni /&&!/awk/&&!/gosu/{{print $1}}')")
 
+    def dcs(self):
+        if not hasattr(self, "_dcs"):
+            self._dcs = "nats" if "DCS=nats" in sh("docker", "inspect", "-f", "{{range .Config.Env}}{{println .}}{{end}}", self.name("w")) else "etcd"
+        return self._dcs
+
     def sync_key(self):
         """The standby that the majority program names as the one writes wait for, asked at the witness. "?": it has no majority just now."""
         try:
@@ -113,10 +118,28 @@ class Cluster:
             return "?"
 
     def _sync_key(self):
+        if self.dcs() == "nats":
+            # Any machine's monitoring port does not show values: asked over the protocol, which is a few lines of text.
+            value = nats_request(self.ip("w"), "$JS.API.STREAM.MSG.GET.KV_wp_postgres", {"last_by_subj": "$KV.wp_postgres.service/wp/sync"})
+            if "error" in value and value["error"].get("err_code") != 10037:
+                return "?"
+            text = base64.b64decode(value.get("message", {}).get("data") or "")
+            return json.loads(text).get("sync_standby") if text else None
         key = base64.b64encode(b"/service/wp/sync").decode()
         with urllib.request.urlopen(f"http://{self.ip('w')}:2379/v3/kv/range", json.dumps({"key": key}).encode(), timeout=3) as r:
             kvs = json.load(r).get("kvs")
         return json.loads(base64.b64decode(kvs[0]["value"])).get("sync_standby") if kvs else None
+
+
+def nats_request(host, subject, body):
+    with socket.create_connection((host, 4222), timeout=2) as s:
+        data, inbox = json.dumps(body).encode(), f"_INBOX.{uuid.uuid4().hex}"
+        s.sendall(b'CONNECT {"verbose":false}\r\n' + f"SUB {inbox} 1\r\nPUB {subject} {inbox} {len(data)}\r\n".encode() + data + b"\r\nPING\r\n")
+        f = s.makefile("rb")
+        while line := f.readline():
+            if line.startswith(b"MSG"):
+                return json.loads(f.read(int(line.split()[-1])))
+    raise OSError("no answer")
 
 
 class Load:

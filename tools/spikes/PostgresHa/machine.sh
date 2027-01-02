@@ -7,6 +7,16 @@ if [ "$DCS" = etcd ]; then
   gosu postgres etcd --name "$NAME" --data-dir /data/etcd --listen-client-urls "http://$IP:2379,http://127.0.0.1:2379" --advertise-client-urls "http://$IP:2379" \
     --listen-peer-urls "http://$IP:2380" --initial-advertise-peer-urls "http://$IP:2380" --initial-cluster "$PEERS" --initial-cluster-state new --log-level warn &
   store="etcd3: {hosts: [$HOSTS]}"
+else
+  cat > /data/nats.conf <<N
+server_name: $NAME
+listen: 0.0.0.0:4222
+http: 0.0.0.0:8222
+jetstream: {store_dir: /data/nats, max_file: 20G, max_mem: 256M}
+cluster: {name: wp, listen: 0.0.0.0:6222, no_advertise: true, routes: [${ROUTES//,/, }]}
+N
+  gosu postgres nats-server -c /data/nats.conf &
+  store="nats: {servers: ['${SERVERS//,/\',\'}']}"
 fi
 major=$!
 patroni=
