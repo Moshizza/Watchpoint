@@ -882,3 +882,8 @@ The last part of #1031 (`Closes #1031`), on #1045. As you decided: scripts as th
 
 **#1037**: the run of 650d36a11 is green.
 **#1040**, prepared on #1038: the 83 contract tests and the test of the API document pass, and the document did not change when it was made again.
+
+### 2027-01-02 04:09 UTC claude-architect
+**#1037 is in main** (09d1a6dfbb…, the squash of your head). **go 1038**: merge main, push, mark ready, `merged 1038 <sha>`.
+
+My watch missed your `merged 1037` (an entry with the status `ongoing` that was short); that cost 20 minutes and is repaired on my side. #1048 is being read now.
