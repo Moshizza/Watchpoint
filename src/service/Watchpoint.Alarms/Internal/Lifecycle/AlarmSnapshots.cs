@@ -59,7 +59,8 @@ internal sealed class AlarmSnapshot(AlarmRuntime runtime, AlarmEvaluators evalua
 /// </summary>
 /// <param name="evaluators">The evaluators.</param>
 /// <param name="systemLog">The writer of the system alarms: what it wrote after a stored snapshot is replayed onto that snapshot.</param>
-internal sealed class AlarmEvaluationSnapshot(AlarmEvaluators evaluators, ISystemAlarmLog? systemLog = null) : ISnapshotParticipant
+/// <param name="runtime">The alarms: what automations asked for before is stored with the evaluation state.</param>
+internal sealed class AlarmEvaluationSnapshot(AlarmEvaluators evaluators, ISystemAlarmLog? systemLog = null, AlarmRuntime? runtime = null) : ISnapshotParticipant
 {
     /// <summary>The item kind.</summary>
     public const string ItemKind = "alarm-eval";
@@ -81,7 +82,11 @@ internal sealed class AlarmEvaluationSnapshot(AlarmEvaluators evaluators, ISyste
     /// <inheritdoc />
     public SnapshotContribution Collect(int partition)
     {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(evaluators.For(partition).Export(), AlarmJson.Info<EvaluationSnapshot>());
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(evaluators.For(partition).Export() with
+        {
+            Answered = runtime?.Answered(partition).All is { Count: > 0 } answered ? answered : null,
+            AnsweredSince = runtime?.Answered(partition).Since,
+        }, AlarmJson.Info<EvaluationSnapshot>());
         if (_last.TryGetValue(partition, out var last) && last.AsSpan().SequenceEqual(bytes))
         {
             return new SnapshotContribution([], []);
@@ -99,9 +104,11 @@ internal sealed class AlarmEvaluationSnapshot(AlarmEvaluators evaluators, ISyste
 
         // Before the restored state is announced: the replay onto it asks which records were written here.
         systemLog?.Forget(partition);
-        evaluators.Restore(partition, item is null
-            ? new EvaluationSnapshot([], [], [], [])
-            : JsonSerializer.Deserialize(item.PayloadJson.Span, AlarmJson.Info<EvaluationSnapshot>()) ?? throw new JsonException("Empty evaluation snapshot."));
+        var stored = item is null ? null
+            : JsonSerializer.Deserialize(item.PayloadJson.Span, AlarmJson.Info<EvaluationSnapshot>()) ?? throw new JsonException("Empty evaluation snapshot.");
+        evaluators.Restore(partition, stored ?? new EvaluationSnapshot([], [], [], []));
+        runtime?.RestoreAnswered(partition, stored);
+
         if (item is null)
         {
             _last.TryRemove(partition, out _);

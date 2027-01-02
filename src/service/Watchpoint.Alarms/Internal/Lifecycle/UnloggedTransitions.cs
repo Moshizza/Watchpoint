@@ -39,24 +39,26 @@ internal sealed class UnloggedTransitions
     /// later. What the alarm itself did stays, the raising most of all.
     /// </summary>
     /// <param name="id">The alarm.</param>
-    /// <returns>The alarm; <see langword="null"/>: nothing of that kind waits.</returns>
-    public Alarm? BeforeAsked(AlarmId id)
+    /// <param name="before">The alarm; <see langword="null"/>: it was raised by what was asked for.</param>
+    /// <returns>Whether something of that kind waits.</returns>
+    public bool TryBeforeAsked(AlarmId id, out Alarm? before)
     {
+        before = null;
         if (_alarms.TryGetValue(id, out var entry))
         {
-            var before = entry.Logged;
+            before = entry.Logged;
             foreach (var (_, after, asked) in entry.Waiting)
             {
                 if (asked)
                 {
-                    return before;
+                    return true;
                 }
 
                 before = after;
             }
         }
 
-        return null;
+        return false;
     }
 
     /// <summary>A record is in the log.</summary>
