@@ -148,7 +148,7 @@
         "closedWithoutReport": "Alarm closed without report",
         "shelved": "Alarm shelved",
         "transferred": "Alarm transferred",
-        "muted": "Alarm muted",
+        "muted": "Sound of alarms muted",
         "raised": "Alarm raised by a script",
         "commented": "Alarm commented by a script"
       },
@@ -4276,7 +4276,7 @@
         "line": "{node}: {count} of 5 hardware parts can be named for the licence. Missing: {parts}.",
         "few": "With so few parts, the change of one of them needs a new licence.",
         "help": "What gives the licence more to go by: a security chip in the server, or a licence that checks in online. Both make the parts unimportant.",
-        "board": "Mainboard: the Watchpoint package for Linux names it at each start of the service; without the package, nobody does.",
+        "board": "Mainboard: the Watchpoint package for Linux names it at each start of the service. Without the package it stays missing.",
         "disk": "Disk: a virtual disk has a serial number only when the virtual machine gives it one.",
         "parts": {
           "board": "mainboard",

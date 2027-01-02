@@ -68,6 +68,9 @@ public sealed record AlarmActor(UserId? User, SessionId? Session, ClientKind Cli
     /// <summary>Gets the run of an automation that does it: what follows from it is known to come from there (spec AUT §7.2).</summary>
     public AutomationRunId? Run { get; init; }
 
+    /// <summary>Gets the automation of <see cref="Run"/>, when it is known.</summary>
+    public AutomationId? Automation { get; init; }
+
     /// <summary>Gets the script that does it, with its run (spec SCR §7).</summary>
     public ScriptCause? Script { get; init; }
 }

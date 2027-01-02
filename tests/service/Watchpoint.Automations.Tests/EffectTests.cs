@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
 using Shouldly;
 using Watchpoint.Automations.Contracts;
+using Watchpoint.Automations.Internal.Control;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
@@ -185,6 +187,136 @@ public sealed class EffectTests : IDisposable
         (await RunAsync("""{"id":"say","type":"comment","alarm":"{{vars.word}}","text":"x"}""")).ShouldBe("Failed aut.step.target_invalid");
         (await RunAsync("""{"id":"clear","type":"raiseAlarm","text":"{{trigger.event}}","priority":5}""")).ShouldBe("Failed aut.step.text_empty");
         _s.Effects.Asked.Count.ShouldBe(asked);
+    }
+
+    [Fact]
+    public async Task AUT_U_235_A_run_goes_on_without_an_alarm_that_waits_for_the_log_and_the_alarm_comes_late()
+    {
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.TakeLease();
+
+        // Ten minutes, and each of the three answers that say so. The run ends after 30 s.
+        string[] away = [PipelineErrors.OperationNotConfirmedCode, PipelineErrors.OperationNotTakenCode, PipelineErrors.OperationNotYetCode];
+        var asked = 0;
+        _s.Effects.Refuses = _ => Error.Create(ErrorKind.Unavailable, away[asked++ % away.Length]);
+        var from = H.Time.GetUtcNow();
+        await StartAsync(node, Raise);
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "it goes on without the alarm", TimeSpan.FromSeconds(1));
+        (H.Time.GetUtcNow() - from).ShouldBeLessThan(TimeSpan.FromMinutes(1));
+        await _s.UntilAsync(() => H.Time.GetUtcNow() - from > TimeSpan.FromMinutes(10), "the log is away", TimeSpan.FromSeconds(1));
+        _s.Effects.Done.ShouldBeEmpty();
+        _s.Effects.Refuses = _ => null;
+        await _s.UntilAsync(() => Logged(node, 2934) == 1, "the log is back", TimeSpan.FromSeconds(1));
+        _s.Effects.Done.ShouldHaveSingleItem().ShouldBeOfType<AlarmToRaise>();
+        _s.Effects.Asked.Distinct().ShouldHaveSingleItem("always the same id");
+
+        // The alarm of a failed run as well.
+        _s.Effects.Refuses = e => e is MessageToSend ? Error.Forbidden("test.refused") : PipelineErrors.OperationNotConfirmed();
+        await StartAsync(node, Message(), d => d["failurePolicy"] = "stopAndAlarm");
+        await _s.UntilAsync(() => _s.Ended().Count == 2, "it ends without the alarm", TimeSpan.FromSeconds(1));
+        _s.Effects.Done.Count.ShouldBe(1);
+        _s.Effects.Refuses = _ => null;
+        await _s.UntilAsync(() => Logged(node, 2934) == 2, "the log is back", TimeSpan.FromSeconds(1));
+        _s.Effects.Done.OfType<AlarmToRaise>().Count().ShouldBe(2);
+
+        // What fails at the owner of the partition is not asked for without an end.
+        _s.Effects.Refuses = _ => PipelineErrors.OperationFailed();
+        await StartAsync(node, Raise);
+        await _s.UntilAsync(() => _s.Ended().Count == 3, "it gives up", TimeSpan.FromSeconds(1));
+        _s.Ended()[^1].ShouldBe("Failed aut.step.effect_unknown");
+        var until = _s.Effects.Asked.Count;
+        await _s.PassAsync(TimeSpan.FromSeconds(10));
+        _s.Effects.Asked.Count.ShouldBe(until);
+    }
+
+    [Fact]
+    public async Task AUT_U_236_A_late_alarm_is_not_raised_for_a_cancelled_run_and_one_that_falls_out_is_logged()
+    {
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.MaxLateAlarms = 1;
+        node.TakeLease();
+        _s.Effects.Refuses = _ => PipelineErrors.OperationNotConfirmed();
+        const string Waits = """{"id":"wait","type":"wait","duration":"PT5M"}""";
+        const string Then = """{"from":"raise","to":"wait"}""";
+        var run = await StartAsync(node, $"{Raise},{Waits}", d => d["failurePolicy"] = "continue", Then);
+        await _s.UntilAsync(() => node.Store.Find(run)?.Strands.Values.Any(s => s.Current?.Number == 2) == true, "the next step runs", TimeSpan.FromSeconds(1));
+
+        // No room for a second one.
+        await StartAsync(node, Raise);
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "it ends without the alarm", TimeSpan.FromSeconds(1));
+        Reasons().ShouldBe(["too many wait"]);
+
+        var guard = new Caller(H.Users.Add("Guard", UserKind.Person), SessionId.New(), ClientKind.Web);
+        (await node.Control.CancelAsync(run, guard, Harness.Ct)).IsSuccess.ShouldBeTrue();
+        await _s.UntilAsync(() => Logged(node, 2933) == 2, "it is not asked for any more", TimeSpan.FromSeconds(1));
+        Reasons().ShouldBe(["too many wait", "the run was cancelled"]);
+
+        // The place is free again. What still waits when the engine stops is named: nobody asks for it any more.
+        await StartAsync(node, Raise);
+        await _s.UntilAsync(() => _s.Ended().Count == 3, "it ends without the alarm", TimeSpan.FromSeconds(1));
+        Logged(node, 2933).ShouldBe(2);
+        await node.StopAsync();
+        Reasons().ShouldBe(["too many wait", "the run was cancelled", "the engine stopped"]);
+        _s.Effects.Done.ShouldBeEmpty();
+
+        string[] Reasons() => [.. node.Logs.Entries.Where(e => e.EventId == 2933).Select(e => (string)e.Properties["Reason"]!)];
+    }
+
+    [Theory]
+    [InlineData("log")]
+    [InlineData("partition")]
+    [InlineData("database")]
+    public async Task AUT_U_237_An_alarm_is_asked_for_beside_its_run_also_when_what_does_not_answer_throws(string away)
+    {
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.TakeLease();
+        _s.Effects.Refuses = _ => throw (away switch
+        {
+            "log" => new PipelineException(PipelineErrors.LogUnavailable("test")),
+            "partition" => new PipelineException(PipelineErrors.PartitionNotOwned(1)),
+            _ => new TestDbException(),
+        });
+        await StartAsync(node, Raise);
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "it goes on without the alarm", TimeSpan.FromSeconds(1));
+        _s.Ended()[^1].ShouldBe("Failed aut.step.effect_unknown");
+        _s.Effects.Refuses = _ => null;
+        await _s.UntilAsync(() => Logged(node, 2934) == 1, "it is there again", TimeSpan.FromSeconds(1));
+        _s.Effects.Done.ShouldHaveSingleItem().ShouldBeOfType<AlarmToRaise>();
+    }
+
+    [Fact]
+    public async Task AUT_U_238_What_never_changes_is_not_asked_for_again()
+    {
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.TakeLease();
+
+        // In the step.
+        _s.Effects.Refuses = _ => throw new PipelineException(PipelineErrors.RecordTooLarge(Guid.NewGuid(), 2, 1));
+        await StartAsync(node, Raise);
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "it is refused");
+        _s.Ended()[^1].ShouldBe("Failed pipeline.record.too_large");
+        _s.Effects.Asked.Count.ShouldBe(1);
+
+        // Beside the run.
+        _s.Effects.Refuses = _ => throw new PipelineException(PipelineErrors.LogUnavailable("test"));
+        await StartAsync(node, Raise);
+        await _s.UntilAsync(() => _s.Ended().Count == 2, "it goes on without the alarm", TimeSpan.FromSeconds(1));
+        _s.Effects.Refuses = _ => throw new PipelineException(PipelineErrors.RecordTooLarge(Guid.NewGuid(), 2, 1));
+        await _s.UntilAsync(() => Logged(node, 2933) == 1, "it is refused", TimeSpan.FromSeconds(1));
+        var asked = _s.Effects.Asked.Count;
+        await _s.PassAsync(TimeSpan.FromSeconds(10));
+        _s.Effects.Asked.Count.ShouldBe(asked);
+    }
+
+    private sealed class TestDbException : System.Data.Common.DbException;
+
+    private static int Logged(EngineNode node, int id) => node.Logs.Entries.Count(e => e.EventId == id);
+
+    private async Task<AutomationRunId> StartAsync(EngineNode node, string nodes, Action<JsonObject>? change = null, string edges = "")
+    {
+        var id = await PublishAsync(nodes, edges, change);
+        await node.ReloadAsync();
+        return _s.Request(id);
     }
 
     [Fact]
