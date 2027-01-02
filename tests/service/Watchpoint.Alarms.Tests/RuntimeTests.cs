@@ -1013,7 +1013,7 @@ public sealed class SystemAlarmTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_295_A_record_of_a_system_alarm_that_the_log_refuses_for_good_holds_up_no_other()
+    public async Task ALM_U_304_A_record_of_a_system_alarm_that_the_log_refuses_for_good_holds_up_no_other()
     {
         var rule = SystemRule(Locked, "locked");
         var partition = AlarmFunctions.SystemPartition(rule.Id);
@@ -1037,19 +1037,27 @@ public sealed class SystemAlarmTests : AlarmRig
         // What comes after them is written.
         (await node.Act(partition, new AlarmAction(AlarmActionVerb.Comment, [raised.Id], _op) { Text = "seen" }).WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
         stream.Count.ShouldBe(2);
-        logger.Ids.ShouldBe([2659, 2659]);
+        logger.Ids.ShouldBe([2661, 2661]);
 
         // A log that only does not answer is waited for, and nobody is told that something is lost.
         stream.RefusesForGood = null;
         stream.Refuses = true;
         var waits = node.Act(partition, new AlarmAction(AlarmActionVerb.Acknowledge, [raised.Id], _op));
+        var behind = node.Act(partition, new AlarmAction(AlarmActionVerb.Comment, [raised.Id], _op) { Text = "door locked" });
         var refused = stream.Refused;
         await Eventually.UntilAsync(() => stream.Refused > refused, ct: Ct);
         waits.IsCompleted.ShouldBeFalse();
-        stream.Refuses = false;
-        (await waits.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
         logger.Ids.Count.ShouldBe(2);
+
+        // It is back and refuses the acknowledgement. The comment behind it says the whole alarm: what is shown is what the log then has.
+        stream.RefusesForGood = kind => kind == "alarm.acknowledged";
+        stream.Refuses = false;
+        (await waits.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeFalse();
+        (await behind.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeTrue();
+        logger.Ids.Count.ShouldBe(3);
+        stream.Count.ShouldBe(3);
         node.Current!.State.ShouldBe(AlarmState.Acknowledged);
+        stream.Last.Body.GetProperty("state").GetString().ShouldBe("acknowledged");
         await node.StopAsync();
     }
 
@@ -1240,6 +1248,18 @@ public sealed class SystemAlarmTests : AlarmRig
                 lock (_records)
                 {
                     return _records.Count;
+                }
+            }
+        }
+
+        /// <summary>The newest record.</summary>
+        public LogEnvelope Last
+        {
+            get
+            {
+                lock (_records)
+                {
+                    return _records[^1].Envelope;
                 }
             }
         }

@@ -149,8 +149,9 @@ internal sealed class GlobalSystemAlarmLog(IEventLogWriter writer, IWorkOwnershi
                         await SettleAsync(partition, record, SystemRecordEnd.Refused).ConfigureAwait(false);
                         break;
                     }
-                    catch (Exception ex) when (ex is PipelineException or InvalidOperationException)
+                    catch (PipelineException)
                     {
+                        // The writer says every few seconds that the log does not answer (log 1602).
                         await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken).ConfigureAwait(false);
                     }
                 }
