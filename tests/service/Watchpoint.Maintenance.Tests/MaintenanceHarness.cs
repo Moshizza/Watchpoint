@@ -406,8 +406,15 @@ internal sealed class RecordingAuditSink : IAuditSink
 {
     public List<AuditRecord> Records { get; } = [];
 
+    public bool Fails { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
+        if (Fails)
+        {
+            throw new IOException("the file cannot be written");
+        }
+
         Records.Add(record);
         return ValueTask.CompletedTask;
     }

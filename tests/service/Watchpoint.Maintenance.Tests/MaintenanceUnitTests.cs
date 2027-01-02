@@ -665,6 +665,26 @@ public sealed class MaintenanceUnitTests
     }
 
     [Fact]
+    public async Task MNT_U_026_An_audit_that_fails_does_not_stop_the_end_of_a_maintenance()
+    {
+        using var h = new MaintenanceHarness();
+        var admin = h.Users.Add("Admin", administrator: true);
+        var period = await h.StartAsync(MaintenanceScope.OfLocations([h.Registry.AddLocation(null, "A")]), admin);
+        h.Audit.Fails = true;
+
+        (await h.Service.EndAsync(period.Id, admin, Ct)).IsSuccess.ShouldBeTrue();
+        h.Events.Published.ShouldContain(e => e.Kind == "maintenance.ended");
+        h.Status.Active.ShouldBeEmpty();
+        h.Audit.Records.ShouldNotContain(r => r.Action.Value == "maintenance.ended");
+        h.Service.Read().Waiting.ShouldBe(1);
+
+        h.Audit.Fails = false;
+        await h.Service.DisposeAsync();
+        h.Audit.Records.Count(r => r.Action.Value == "maintenance.ended").ShouldBe(1);
+        h.Service.Read().Lost.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task MNT_U_018_Anonymous_status_endpoint_content_and_rate_limit()
     {
         var app = WebApplication.CreateBuilder().Build();

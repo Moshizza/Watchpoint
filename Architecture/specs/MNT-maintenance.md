@@ -139,7 +139,7 @@ running.
   reminders to the initiator (and NotifyGroup) at 15 min and 5 min before `ExpectedEnd`
   (live `Notice` + notification), then at `ExpectedEnd`: if `AutoEnd` → end with `AutoEnded`,
   else system event `maintenance.overdue` every 30 min until ended.
-- End → audit `maintenance.ended` with the `reason` (`manual`, `autoEnded`, `superseded`), system event `maintenance.ended`, sessions may sign in
+- End → audit `maintenance.ended` with the `reason` (`manual`, `autoEnded`, `superseded`; an audit that fails stops nothing, the record waits), system event `maintenance.ended`, sessions may sign in
   again (clients showing the maintenance screen retry automatically on the `system` topic
   change — they keep an unauthenticated status poll `GET /api/v1/system/status` every 30 s).
 
@@ -195,6 +195,8 @@ others (site-wide) or badges suspended locations (location mode).
 | 3754 | Information | Maintenance {Id}, changed on another node, is in force here (active: {Active}, until {ExpectedEnd}) |
 | 3760 | Warning | Maintenance {Id} overdue since {ExpectedEnd} |
 | 3761 | Error | The reminders or the end of maintenance {Id} failed; tried again in 30 s |
+| 3762 | Warning | The audit did not take a record about the end of a maintenance; it is tried again |
+| 3763 | Error | The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start |
 
 Metric: `watchpoint.maintenance.active` (gauge, tag `scope` = site|location).
 

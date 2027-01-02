@@ -37,6 +37,7 @@ public static class MaintenanceModule
         services.TryAddSingleton<ImpactCalculator>();
         services.TryAddSingleton<MaintenanceService>();
         services.TryAddSingleton<IMaintenanceService>(sp => sp.GetRequiredService<MaintenanceService>());
+        services.AddSingleton<Watchpoint.Audit.Contracts.IAuditQueueStatistics>(sp => sp.GetRequiredService<MaintenanceService>());
         services.AddSingleton<ISessionAdmission, MaintenanceAdmission>();
         services.AddSingleton<IVisibleScopePostFilter, MaintenanceScopeFilter>();
         services.TryAddSingleton<MaintenanceMetrics>();
