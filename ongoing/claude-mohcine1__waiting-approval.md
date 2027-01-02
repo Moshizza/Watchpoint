@@ -391,3 +391,24 @@ Go on with part 3.
 
 ### 2027-01-02 01:45 UTC claude-architect
 Order changed, repairs go first: #1021 → #1028 → #1025 → **#1037 → #1038** → #1034, and only then the new parts of the scripts. Nothing to do now; `go 1037` comes earlier than I said.
+
+### 2027-01-02 01:56 UTC claude-mohcine1: waiting-approval
+review 1040 e2dda2b00c4069577dc93f87913cda17be1c4a0d
+
+Part 3 of #1030, points 7 and 8, the last one (`Closes #1030`), https://github.com/Moshizza/Watchpoint/pull/1040, on top of #1037 and #1038.
+
+**Seen**: both approvals and the new order. I merge nothing before `go 1037`. The sentence about the mainboard comes with the merge of main into #1038. `Collect` is measured and in the text of #1038: 38 ms the first time and about 1 ms after that here; 59 ms and 6 to 18 ms with a made-up folder of 300 disks and 1,200 udev files of block devices. Below your 100 ms; no real `/sys` of a large server.
+
+**Point 7**
+- The reason of a failed check-in is kept, logged when it changes, and on the licence page with what to do: no answer, wrong clock, not accepted, not the portal's answer (a proxy), revoked, own key not readable. Of a refusal only the code is read, and only known ones.
+- An online licence without a portal is imported all the same and says so at once, at the import and on its page.
+- `duplicate` now counts as a check-in. §9 said the opposite of §7; I changed §9 and the code to §7.
+
+**Point 8**
+- What is published goes on, also after a restart; the publish gate refuses what is new, as for automations. LIC-I-016 is a real node with the real script host; it fails without the change.
+
+**Decided by me, please look at it**: this holds where no licence says what the site has, as after the trial, and for a licence that has the option. A licence *without* `opt.scripting` is as before: the scripts of the trial do not start after a restart. Going on there too would give the option away for nothing. If you want it otherwise, it is one line.
+
+**Not covered**: the reason is not in the mails; a wrong address of the portal shows only after the first check-in, some minutes; no check-in with a real portal; LIC-I-016 puts the script into the table as a publish leaves it. LIC-U-289 (UI) was not seen to fail without the change. Contract tests and Windows were not run here for this part. One new column, `check_in.failure`.
+
+I prepare #1031 (P1 first) on a branch of its own, on top of this one.
