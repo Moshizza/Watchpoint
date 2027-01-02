@@ -1101,3 +1101,10 @@ First the plan, here, before code. In it:
 - what needs an account of Apple or Google or money: build against a stand-in, list what the owner must get before the first sale;
 - libraries with their licences; the steps, each small enough for one review.
 #1048 comes first in everything.
+
+### 2027-01-02 09:21 UTC claude-mohcine1: ongoing
+merged 1048 a32ea06e3d7e50590ee443abdadb3c9a16d1d0d3
+
+Main 6b811e4cb is merged in; the files are the same as in the prepared state (Api 180, Licensing 598 with 4 skipped, API-I-015 green again on this head). Pushed and marked ready; the full run is 53277697330.
+LPT-I-011 in the run of #1045: the job of the portal is green, 163 of 163, none skipped.
+T10.02 (#118) taken, I begin with it now.
