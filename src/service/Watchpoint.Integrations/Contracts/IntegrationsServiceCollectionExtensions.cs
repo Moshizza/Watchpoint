@@ -39,6 +39,8 @@ public static class IntegrationsServiceCollectionExtensions
         services.TryAddSingleton<IPackageConnections, NoPackageConnections>();
         services.TryAddSingleton<IPackageStore, EfPackageStore>();
         services.TryAddSingleton<IFolderChangeSourceFactory, FileSystemFolderChangeSource.Factory>();
+        services.AddSingleton<IntegrationAudit>();
+        services.AddSingleton<Audit.Contracts.IAuditQueueStatistics>(sp => sp.GetRequiredService<IntegrationAudit>());
         services.AddSingleton<PackageCatalog>(sp => ActivatorUtilities.CreateInstance<PackageCatalog>(sp));
         services.AddSingleton<IPackageCatalog>(sp => sp.GetRequiredService<PackageCatalog>());
         services.AddSingleton<ISelfRevisionedPart>(sp => new PackagesPart(sp.GetRequiredService<PackageCatalog>()));

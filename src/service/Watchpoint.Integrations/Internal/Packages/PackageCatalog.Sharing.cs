@@ -418,6 +418,12 @@ internal sealed partial class PackageCatalog
                 var row = await _store.ShareAsync(id.Value, version.ToString(), entry.ManifestSha256!, content, entry.Info.State != PackageState.Disabled, revive, ct)
                     .ConfigureAwait(false);
                 _shared[(row.Id, row.Version)] = row;
+                if (row.StoredNow && !revive)
+                {
+                    // One node stores it, whichever finds it first: one entry for the site.
+                    _audit?.Found(id, row.Version);
+                }
+
                 return row;
             }
         }

@@ -88,10 +88,11 @@ public interface ISecretsAuditSink
 }
 
 /// <summary>An audit record of the vault (never contains the value).</summary>
-/// <param name="Action"><c>create</c>, <c>replace</c>, <c>delete</c>, <c>read</c> (aggregated per hour), <c>denied</c>.</param>
+/// <param name="Action"><c>secrets.create</c>, <c>secrets.replace</c>, <c>secrets.delete</c>, <c>secrets.read</c> (aggregated per hour), <c>secrets.denied</c>.</param>
 /// <param name="SecretId">The secret.</param>
 /// <param name="Module">The calling module.</param>
 /// <param name="EntityId">The calling entity.</param>
 /// <param name="At">When (for aggregated reads: the start of the hour).</param>
 /// <param name="Count">Number of accesses (1 except aggregated reads).</param>
-public sealed record SecretAuditRecord(string Action, SecretId SecretId, string Module, Guid? EntityId, DateTimeOffset At, int Count);
+/// <param name="Denied">The caller is not the owner and was refused.</param>
+public sealed record SecretAuditRecord(string Action, SecretId SecretId, string Module, Guid? EntityId, DateTimeOffset At, int Count, bool Denied = false);

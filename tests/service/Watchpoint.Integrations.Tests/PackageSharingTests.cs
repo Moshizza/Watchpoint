@@ -1,10 +1,12 @@
 using Shouldly;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Packages;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Documents;
+using Watchpoint.Testing.Async;
 
 namespace Watchpoint.Integrations.Tests;
 
@@ -45,6 +47,33 @@ public sealed class PackageSharingTests
         await third.Catalog.ScanAsync(Ct);
         await third.Catalog.SyncAsync(Ct);
         third.Catalog.Get(_acme, _v1).Value.State.ShouldBe(PackageState.Disabled);
+    }
+
+    [Fact]
+    public async Task IRT_U_203_A_package_found_in_the_folder_is_one_entry_for_the_site()
+    {
+        await using var first = new RuntimeHarness();
+        await using var second = new RuntimeHarness(otherNodeOf: first);
+        var file = Acme().ToWpkg(first.ReleaseKey);
+        File.WriteAllBytes(first.UserFile(File1), file);
+        File.WriteAllBytes(second.UserFile(File1), file);
+
+        await Task.WhenAll(first.Catalog.ScanAsync(Ct), second.Catalog.ScanAsync(Ct));
+        await first.Catalog.SyncAsync(Ct);
+        await second.Catalog.SyncAsync(Ct);
+        await first.Catalog.ScanAsync(Ct);
+
+        // What is uploaded is written by who takes the upload, with the person.
+        await first.InstallAsync(new TestPackage("vendor.uploaded").WithConnector());
+        await second.Catalog.SyncAsync(Ct);
+        File.WriteAllBytes(first.UserFile("last.wpkg"), new TestPackage("vendor.last").WithConnector().ToWpkg(first.ReleaseKey));
+        await first.Catalog.ScanAsync(Ct);
+
+        IReadOnlyList<AuditRecord> Records() => [.. first.Audit.Records, .. second.Audit.Records];
+        await Eventually.UntilAsync(() => Records().Any(r => r.Details!.Value.GetRawText().Contains("vendor.last", StringComparison.Ordinal)), because: "the last one is written", ct: Ct);
+        Records().Select(r => r.Details!.Value.GetProperty("package").GetString()).ShouldBe(["vendor.acme", "vendor.last"], ignoreOrder: true);
+        Records().ShouldAllBe(r => r.Action.Value == "integrations.packageInstalled" && r.Actor.Kind == ActorKind.System && r.Severity == AuditSeverity.Sensitive
+            && r.Details!.Value.GetProperty("source").GetString() == "folder");
     }
 
     [Fact]

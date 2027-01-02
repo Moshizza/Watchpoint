@@ -27,6 +27,12 @@ internal static partial class AuditLog
     [LoggerMessage(EventId = 2864, Level = LogLevel.Error, Message = "Audit action '{Action}' is not valid and was recorded as unknown.invalid")]
     public static partial void ActionInvalid(ILogger logger, string action);
 
+    [LoggerMessage(EventId = 2865, Level = LogLevel.Warning, Message = "The audit did not take a record about a sign-in, a session or an account; it is tried again")]
+    public static partial void IdentityWaits(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2866, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
+    public static partial void IdentityLost(ILogger logger, string action, long lost);
+
     [LoggerMessage(EventId = 2870, Level = LogLevel.Information, Message = "Checkpoint {ChainId}:{Sequence} created")]
     public static partial void CheckpointCreated(ILogger logger, string chainId, long sequence);
 

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -31,8 +32,16 @@ internal sealed class MaintenanceService(
     ISystemEventPublisher events,
     IAuditSink audit,
     TimeProvider clock,
-    ILogger<MaintenanceService> logger) : IMaintenanceService
+    ILogger<MaintenanceService> logger) : IMaintenanceService, IAuditQueueStatistics, IAsyncDisposable
 {
+    /// <summary>What the audit did not take.</summary>
+    private readonly AuditOutbox _later = new(audit, clock, ex => MaintenanceLog.AuditWaits(logger, ex), (action, lost) => MaintenanceLog.AuditLost(logger, action, lost));
+
+    /// <inheritdoc />
+    public AuditQueueBacklog Read() => _later.Read();
+
+    public ValueTask DisposeAsync() => _later.DisposeAsync();
+
     private const int HistoryCursorVersion = 1;
     private static readonly TimeSpan _overdueInterval = TimeSpan.FromMinutes(30);
 
@@ -415,7 +424,7 @@ internal sealed class MaintenanceService(
             return null;
         }
 
-        var period = ToDomain(await db.Periods.AsNoTracking().SingleAsync(p => p.Id == id, ct).ConfigureAwait(false));
+        var period = ToDomain(await db.Periods.AsNoTracking().SingleAsync(p => p.Id == id, CancellationToken.None).ConfigureAwait(false));
         status.Apply(period);
         await PublishEndedAsync(period, actor, ct).ConfigureAwait(false);
         return period;
@@ -454,23 +463,42 @@ internal sealed class MaintenanceService(
 
     private async Task PublishEndedAsync(MaintenancePeriod period, UserId? actor, CancellationToken ct)
     {
+        // The period has ended: this is written first, also when nobody waits for the answer any more, and an audit that fails stops nothing. The record waits then.
+        var auditActor = actor is { } a ? AuditActor.User(a.Value, DisplayNameOf(a)) : AuditActor.System("maintenance");
+        var reason = period.EndReason!.Value switch
+        {
+            MaintenanceEndReason.Manual => "manual",
+            MaintenanceEndReason.AutoEnded => "autoEnded",
+            MaintenanceEndReason.Superseded => "superseded",
+            var other => throw new InvalidOperationException($"The end reason {other} has no name in the audit."),
+        };
+        var record = new AuditRecord(
+            new AuditAction("maintenance.ended"),
+            AuditOutcome.Success,
+            auditActor,
+            [new AuditObjectRef("maintenance.period", period.Id)],
+            null,
+            JsonSerializer.SerializeToElement(new { reason }),
+            AuditSeverity.Sensitive,
+            null,
+            clock.GetUtcNow());
+        try
+        {
+            await audit.WriteAsync(record, CancellationToken.None).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // whatever goes wrong there, the period has ended and its record is tried again
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            MaintenanceLog.AuditWaits(logger, ex);
+            _later.Add(record);
+        }
+
         await events.PublishAsync(
             "maintenance.ended",
             new Dictionary<string, WpValue> { ["id"] = WpValue.String(period.Id.ToString()), ["endReason"] = WpValue.String(period.EndReason!.Value.ToString()) },
             relatedEntity: null,
             RecordOrigin.System,
-            ct).ConfigureAwait(false);
-
-        var auditActor = actor is { } a ? AuditActor.User(a.Value, DisplayNameOf(a)) : AuditActor.System("maintenance");
-        await audit.WriteAsync(
-            new AuditRecord(
-                new AuditAction("maintenance.ended"),
-                AuditOutcome.Success,
-                auditActor,
-                [new AuditObjectRef("maintenance.period", period.Id)],
-                null,
-                null,
-                AuditSeverity.Sensitive),
             ct).ConfigureAwait(false);
 
         MaintenanceLog.Ended(logger, period.Id, period.EndReason!.Value);

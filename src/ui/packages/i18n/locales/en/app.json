@@ -102,7 +102,6 @@
         "providerTested": "Directory or sign-on provider tested",
         "userCreated": "User created",
         "userUpdated": "User updated",
-        "userDisabled": "User disabled",
         "userDeleted": "User deleted",
         "workstationCodeCreated": "Workstation enrolment code created",
         "workstationEnrolled": "Workstation enrolled",
@@ -153,23 +152,23 @@
         "commented": "Alarm commented by a script"
       },
       "secrets": {
-        "created": "Secret created",
-        "replaced": "Secret replaced",
-        "deleted": "Secret deleted",
-        "readDenied": "Secret read denied",
-        "readAggregate": "Secret reads"
+        "create": "Secret created",
+        "replace": "Secret replaced",
+        "delete": "Secret deleted",
+        "denied": "Secret refused",
+        "read": "Secret reads"
       },
       "maintenance": {
         "started": "Maintenance started",
         "extended": "Maintenance extended",
-        "ended": "Maintenance ended",
-        "autoEnded": "Maintenance ended automatically"
+        "ended": "Maintenance ended"
       },
       "integrations": {
         "packageInstalled": "Package installed",
         "packageRemoved": "Package removed",
         "connectionEnabled": "Connection enabled",
         "connectionDisabled": "Connection disabled",
+        "connectionRestarted": "Connection restarted",
         "diagnosticActionRun": "Diagnostic action run",
         "hostPaired": "Host paired",
         "hostPairingCodeCreated": "Host pairing code created",

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Shouldly;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal;
+using Watchpoint.Identity.Internal.Audit;
 using Watchpoint.Identity.Internal.Sessions;
 using Watchpoint.Identity.Internal.Tokens;
 using Watchpoint.Kernel.Ids;
@@ -85,6 +86,31 @@ public sealed class SessionFromAnotherNodeTests : IDisposable
         }
 
         _pool.SynchronousOpens.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task IDN_U_205_A_token_used_again_is_one_audit_record_whichever_nodes_see_it()
+    {
+        var (user, session) = await SignedInElsewhereAsync();
+        var audit = new RecordingAuditSink();
+        var auditor = new IdentityAuditor(_harness.Clock, audit);
+        var here = new RefreshTokenStore(_harness.DbFactory, _here, _harness.Clock, auditor: auditor);
+        var there = new RefreshTokenStore(_harness.DbFactory, _harness.SessionRegistry, _harness.Clock, auditor: auditor);
+        var (token, _) = await here.CreateRefreshTokenAsync((await _harness.SessionRegistry.GetAsync(session, Ct)).Value, Ct);
+        (await here.RotateRefreshTokenAsync(token, new ClientContext(ClientKind.Desktop, "d-1"), Ct)).IsSuccess.ShouldBeTrue();
+
+        var thief = new ClientContext(ClientKind.Desktop, "d-2");
+        await Task.WhenAll(here.RotateRefreshTokenAsync(token, thief, Ct), there.RotateRefreshTokenAsync(token, thief, Ct));
+        (await here.RotateRefreshTokenAsync(token, thief, Ct)).IsSuccess.ShouldBeFalse();
+
+        // Two nodes may both write it; the audit stores a record with an id once.
+        audit.Records.Select(r => r.RecordId).Distinct().ShouldHaveSingleItem().ShouldNotBeNull();
+        var record = audit.Of("identity.tokenTheftDetected").First();
+        (record.Actor, record.Subject, record.Severity).ShouldBe((null, user, IdentityAuditSeverity.Sensitive));
+        record.Details.Values.ShouldNotContain(token);
+
+        // Who signs out afterwards ends nothing.
+        await _here.EndAsync(session, "Explicit sign-out", _ => throw new InvalidOperationException("it had ended"), Ct);
     }
 
     [Theory]

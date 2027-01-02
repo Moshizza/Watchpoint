@@ -9,6 +9,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Contracts.RightsCopy;
+using Watchpoint.Rights.Internal;
 using Watchpoint.Rights.Internal.Configuration;
 using Watchpoint.Rights.Internal.Copy;
 using Watchpoint.Rights.Internal.Drift;
@@ -24,15 +25,16 @@ internal sealed class CopyHarness : IDisposable
     public CopyHarness()
     {
         H = new Harness();
+        Audit = new RecordingAudit();
+        Changes = new RightsAudit(H.Time, NullLogger<RightsAudit>.Instance, Audit);
         Directory = new FakeCopyDirectory(H.Users);
         Guard = new EscalationGuard(H.Store, H.Users, H.Catalogue, H.Evaluator, H.Time, NullLogger<EscalationGuard>.Instance);
-        Groups = new UserGroupService(H.Persistence, H.Evaluator, new NoBulk(), H.Time);
-        Applier = new RightsConfigApplier(H.Store, Groups, H.Persistence, Guard, H.Time, () => Versions);
+        Groups = new UserGroupService(H.Persistence, H.Evaluator, new NoBulk(), H.Time, audit: Changes);
+        Applier = new RightsConfigApplier(H.Store, Groups, H.Persistence, Guard, H.Time, () => Versions, audit: Changes);
         Versions = new FakeVersions(H.Time);
         QuickEdit = new FakeQuickEdit(Applier, Versions);
-        Audit = new RecordingAudit();
         Copy = new RightsCopyService(H.Store, Directory, Groups, H.Catalogue, H.Registry, Guard, H.Persistence, () => QuickEdit, () => Versions, Audit, H.Time,
-            NullLogger<RightsCopyService>.Instance);
+            NullLogger<RightsCopyService>.Instance, changes: Changes);
         Drift = new DriftService(H.Store, Copy, H.Registry);
         Admin = NewUser("admin", admin: true);
         Actor = NewUser("actor");
@@ -55,6 +57,8 @@ internal sealed class CopyHarness : IDisposable
     public FakeQuickEdit QuickEdit { get; }
 
     public RecordingAudit Audit { get; }
+
+    public RightsAudit Changes { get; }
 
     public RightsCopyService Copy { get; }
 
@@ -224,8 +228,15 @@ internal sealed class RecordingAudit : IAuditSink
 {
     public List<AuditRecord> Records { get; } = [];
 
+    public bool Fails { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
+        if (Fails)
+        {
+            throw new IOException("the file cannot be written");
+        }
+
         Records.Add(record);
         return ValueTask.CompletedTask;
     }

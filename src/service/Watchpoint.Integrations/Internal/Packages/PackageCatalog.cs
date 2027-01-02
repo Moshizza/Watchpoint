@@ -54,10 +54,13 @@ internal sealed partial class PackageCatalog : IPackageCatalog, IDisposable
     private long _processed;
     private volatile bool _scanCompleted;
 
+    private readonly IntegrationAudit? _audit;
+
     public PackageCatalog(IntegrationsOptions options, PackageVerifier verifier, ITypeCatalog types, IStandardLibrary standardLibrary,
         IDocumentReader reader, IPackageStore store, IPackageConnections connections, PackageLoadContextPool pool, TimeProvider time,
-        ILogger<PackageCatalog> logger, UnpackLimits? limits = null)
+        ILogger<PackageCatalog> logger, UnpackLimits? limits = null, IntegrationAudit? audit = null)
     {
+        _audit = audit;
         _options = options;
         _verifier = verifier;
         _types = types;

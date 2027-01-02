@@ -303,6 +303,18 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
 
     public async Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct)
     {
+        await EndAsync(id, reason, null, ct).ConfigureAwait(false);
+        return Result.Success();
+    }
+
+    /// <summary>Revokes a session; only the call that really ended it writes that down.</summary>
+    /// <param name="id">The session.</param>
+    /// <param name="reason">Why.</param>
+    /// <param name="record">Writes it down, before anybody else is told.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>When it is done.</returns>
+    public async Task EndAsync(SessionId id, string reason, Func<Session, ValueTask>? record, CancellationToken ct)
+    {
         await LoadAsync(ct).ConfigureAwait(false);
         var now = _clock.GetUtcNow();
 
@@ -339,13 +351,16 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
                 IdentityLog.SessionRevoked(_logger, id.ToString(), reason);
             }
 
+            if (record is not null)
+            {
+                await record(revoked).ConfigureAwait(false);
+            }
+
             if (_eventSink is not null)
             {
                 await _eventSink.PublishSessionRevokedAsync(id, revoked.UserId, reason, ct).ConfigureAwait(false);
             }
         }
-
-        return Result.Success();
     }
 
     public async Task<int> RevokeAllAsync(UserId user, string reason, UserId? actor, CancellationToken ct)

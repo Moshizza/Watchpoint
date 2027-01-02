@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Events.Internal.Export;
+using Watchpoint.Events.Internal.Privacy;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -139,7 +140,7 @@ public static class EventsEndpoints
             q["person"].FirstOrDefault(), op, q["text"].FirstOrDefault(), Flag(q["alarms"].FirstOrDefault()), Flag(q["commands"].FirstOrDefault()));
     }
 
-    private static async Task<IResult> QueryAsync(HttpContext http, [FromServices] IEventReader reader)
+    private static async Task<IResult> QueryAsync(HttpContext http, [FromServices] IEventReader reader, [FromServices] EventAccessAudit audit)
     {
         var bound = Bind(http);
         var paging = http.Paging();
@@ -149,11 +150,23 @@ public static class EventsEndpoints
         }
 
         var page = await reader.QueryAsync(http.CurrentUser(), query, p.Page, http.RequestAborted).ConfigureAwait(false);
+        if (query.PersonRef is { } person && page.TryGetValue(out var found, out _) && found.Items.Count > 0)
+        {
+            audit.PersonViewed(http.CurrentUser().UserId, person);
+        }
+
         return HttpResults.From(page, x => ApiResults.Page([.. x.Items.Select(ToDto)], x.NextCursor));
     }
 
-    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IEventReader events) =>
-        HttpResults.From(await events.FindAsync(http.CurrentUser(), id, http.RequestAborted).ConfigureAwait(false), e => ApiResults.Ok(ToDto(e)));
+    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IEventReader events, [FromServices] EventAccessAudit audit)
+    {
+        var reader = http.CurrentUser();
+        return HttpResults.From(await events.FindAsync(reader, id, http.RequestAborted).ConfigureAwait(false), e =>
+        {
+            audit.EventViewed(reader.UserId, e);
+            return ApiResults.Ok(ToDto(e));
+        });
+    }
 
     private static async Task<IResult> AddNoteAsync(NoteBody? body, HttpContext http, [FromServices] IEventJournal journal)
     {

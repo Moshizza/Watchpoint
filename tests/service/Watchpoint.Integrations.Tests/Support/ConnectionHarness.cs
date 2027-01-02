@@ -7,6 +7,7 @@ using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Internal;
 using Watchpoint.Integrations.Internal.Connections;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
@@ -276,7 +277,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, Admission ?? new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
             _loggers.CreateLogger<ConnectionManager>(), () => Random(), Ownership, Audit, Policy, Repository, Repository,
-            registryCatchUp: Registry);
+            registryCatchUp: Registry, acts: new IntegrationAudit(Clock, _loggers.CreateLogger<IntegrationAudit>(), Audit));
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];
@@ -1066,4 +1067,14 @@ internal sealed class FakeEventLog : IEventLogWriter, ILogRecordTypeRegistry
     public TBody DeserializeBody<TBody>(string kind, JsonElement body) => body.Deserialize((JsonTypeInfo<TBody>)_typeInfos[kind])!;
 
     private readonly ConcurrentDictionary<string, JsonTypeInfo> _typeInfos = new();
+}
+
+/// <summary>By hand, for the tests to which it does not matter by whose.</summary>
+internal static class ManagerCalls
+{
+    public static Task<Result> StartAsync(this ConnectionManager manager, ConnectionId id, CancellationToken ct) => manager.StartAsync(id, ConnectionHarness.Ctx, ct);
+
+    public static Task<Result> StopAsync(this ConnectionManager manager, ConnectionId id, CancellationToken ct) => manager.StopAsync(id, ConnectionHarness.Ctx, ct);
+
+    public static Task<Result> RestartAsync(this ConnectionManager manager, ConnectionId id, CancellationToken ct) => manager.RestartAsync(id, ConnectionHarness.Ctx, ct);
 }

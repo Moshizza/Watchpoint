@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Identity.Contracts;
 
@@ -32,6 +34,20 @@ internal sealed class IdentityAuditor(TimeProvider clock, IIdentityAuditSink? au
         }
 
         return audit.RecordAsync(new IdentityAuditRecord(action, outcome, actor, subject, reason, severity, map, clock.GetUtcNow()), ct);
+    }
+
+    /// <summary>A session ended, for a reason that is an entry of its own: once, also when two nodes end it at the same time. It is done, so nothing cancels this.</summary>
+    public ValueTask SessionEndedAsync(string action, IdentityAuditOutcome outcome, IdentityAuditSeverity severity, Watchpoint.Kernel.Ids.UserId? actor,
+        Watchpoint.Identity.Contracts.Session session, string clientKind, string? remoteIp)
+    {
+        if (audit is null)
+        {
+            return ValueTask.CompletedTask;
+        }
+
+        var details = new Dictionary<string, string?>(StringComparer.Ordinal) { ["clientKind"] = clientKind, ["sessionId"] = session.Id.ToString(), ["remoteIp"] = remoteIp };
+        var once = new Guid(SHA256.HashData(Encoding.UTF8.GetBytes($"{action}:{session.Id.Value:N}"))[..16]);
+        return audit.RecordAsync(new IdentityAuditRecord(action, outcome, actor, session.UserId, null, severity, details, clock.GetUtcNow(), once), CancellationToken.None);
     }
 
     public ValueTask PublishAsync(string kind, IdentitySystemEventSeverity severity, CancellationToken ct, params (string Key, string? Value)[] payload)

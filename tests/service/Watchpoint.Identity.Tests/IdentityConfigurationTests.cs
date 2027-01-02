@@ -78,7 +78,7 @@ public sealed class IdentityConfigurationTests : IDisposable
         (await db.Users.SingleAsync(u => u.Id == id, Ct)).PasswordHash.ShouldBeNull();
         (await SignInAsync("New.User")).IsSuccess.ShouldBeFalse();
         _changes.Where(c => c.UserId == id).Select(c => c.ChangeType).ShouldBe(["Created", "PasswordReset", "Deleted", "Created"]);
-        _h.Audit.Of("identity.userCreated").Count().ShouldBe(2);
+        _h.Audit.Of("identity.userCreated").Count(r => r.Subject == id).ShouldBe(2);
     }
 
     [Fact]

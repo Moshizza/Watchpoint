@@ -102,7 +102,6 @@
         "providerTested": "Annuaire ou fournisseur de connexion testé",
         "userCreated": "Utilisateur créé",
         "userUpdated": "Utilisateur modifié",
-        "userDisabled": "Utilisateur désactivé",
         "userDeleted": "Utilisateur supprimé",
         "workstationCodeCreated": "Code d’enrôlement de poste créé",
         "workstationEnrolled": "Poste enrôlé",
@@ -153,23 +152,23 @@
         "commented": "Alarme commentée par un script"
       },
       "secrets": {
-        "created": "Secret créé",
-        "replaced": "Secret remplacé",
-        "deleted": "Secret supprimé",
-        "readDenied": "Lecture de secret refusée",
-        "readAggregate": "Lectures de secret"
+        "create": "Secret créé",
+        "replace": "Secret remplacé",
+        "delete": "Secret supprimé",
+        "denied": "Accès au secret refusé",
+        "read": "Lectures de secret"
       },
       "maintenance": {
         "started": "Maintenance démarrée",
         "extended": "Maintenance prolongée",
-        "ended": "Maintenance terminée",
-        "autoEnded": "Maintenance terminée automatiquement"
+        "ended": "Maintenance terminée"
       },
       "integrations": {
         "packageInstalled": "Paquet installé",
         "packageRemoved": "Paquet retiré",
         "connectionEnabled": "Connexion activée",
         "connectionDisabled": "Connexion désactivée",
+        "connectionRestarted": "Connexion redémarrée",
         "diagnosticActionRun": "Action de diagnostic exécutée",
         "hostPaired": "Hôte appairé",
         "hostPairingCodeCreated": "Code d'appairage d'hôte créé",
