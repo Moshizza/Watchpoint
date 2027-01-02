@@ -79,5 +79,5 @@ internal static class Findings
 
     /// <summary>Whether an issue is about one node: the others do not see it.</summary>
     public static bool OfNode(LicenceIssueKind kind) => kind is LicenceIssueKind.FootprintMismatch or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead
-        or LicenceIssueKind.NodeNotLicensed or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied;
+        or LicenceIssueKind.NodeNotLicensed or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied or LicenceIssueKind.ClientAtTwoAddresses;
 }

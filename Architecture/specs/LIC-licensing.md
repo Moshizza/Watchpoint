@@ -134,6 +134,7 @@ It ends by itself when they can be read again.
 
 ### 5.3 Containers
 
+- **Recommended for containers: the online-validated licence** (§9), on every platform. A container has no hardware of its own to compare; what follows serves sites that cannot reach the portal.
 - `tools/wphostid` (run on the container host, root) generates `/etc/watchpoint/hostid`
   containing `{ hostId (random 128-bit), board/os/nic hashes of the host }`; mounted read-only
   into the container at `/run/watchpoint/hostid`.
@@ -256,6 +257,10 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    see each other or the portal: the last check-in of the current licence was answered with `duplicate` (§9), or another machine writes the record as the same node. For
    that the record holds the run (one start of the service) in which each node last wrote; another run that still writes ten minutes after it was
    seen first is another machine, until it has not been seen for a day. A restart, a restored database and another node of the cluster are none. Nothing searches the network for others.
+   **A hardware-bound licence names its installation too** (`site.installationId`). On the licensed hardware another name is `OtherInstallation`, which is only told: an honest reinstallation has a new
+   `Site:Id`, and a restored backup the old one. The next licence, requested from this installation, ends it. Where the hardware does not match either, only that is said.
+   **A desktop or web client that is in use from two addresses** for 45 minutes is `ClientAtTwoAddresses`, only told as well: a VPN or a change of network can be the reason. In use is a session with activity in the
+   last 20 minutes. An IPv4 and an IPv6 address, and two of one IPv6 network (/64), are no two addresses. Each node looks at the sessions it knows; of those on another node it knows no activity.
 10. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
 
 Each evaluation is also stored in the file of the node (state, issues, licence summary, quotas, features).
@@ -342,7 +347,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   version; of one that is not newly issued, §10, the day it was issued), then restricted mode (grace banners from day 23); a site that was off all the time has 14 days more (§10).
 - **Trial**: the first evaluation of an installation that never had a licence starts it: Professional
   features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the record (§7.7); the earliest one that verifies counts, so removing one starts no
-  second trial. The 30 days are days of use, as a time of grace is a time of running: how far the time of the licence went forward while the site did not run (it was off, or its clock
+  second trial. A trial does not begin later than the first published version of the configuration (CFG §7.3); this is asked when it starts, and never where there is or was a licence. The 30 days are days of use, as a time of grace is a time of running: how far the time of the licence went forward while the site did not run (it was off, or its clock
   was wrong and put right) is added to the end, which is the one that is shown. Only that is added, also when the evaluation that sees it comes
   after the old end, and never more than the time itself went forward: a trial that has ended does not begin again. From seven days before its end it is announced (issue `TrialEnding`, §10). When it is
   over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
@@ -355,7 +360,7 @@ public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grac
     IReadOnlyList<LicenceIssue> Issues /* kind, since, graceUntil, details */, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
 public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, TermExpired, OnlineValidationOverdue, FootprintMismatch,
     NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding, Unverifiable, ClockAhead, RecordsLost,
-    LicenceOutdated, StateUnknown, CountsDiffer, LicenceCopied, TermEnding }
+    LicenceOutdated, StateUnknown, CountsDiffer, LicenceCopied, TermEnding, OtherInstallation, ClientAtTwoAddresses }
 ```
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |
@@ -376,6 +381,8 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | StateUnknown (the licence cannot be evaluated, §7) | 14 days of running | Banner and health warning after an hour; the limits last known hold for what is new; check the database | Restricted until an evaluation succeeds |
 | CountsDiffer (two counts of the devices do not agree, §6) | — | Health warning of the node, a line on the licence page with both numbers; restart the service, contact support if it stays | — |
 | LicenceCopied (the licence is used by another machine or installation as well, §7) | — | A line on the licence page, a notice; nothing is refused | — |
+| OtherInstallation (a hardware-bound licence names another installation than this one, §7) | — | A line on the licence page that says what to do; no notice, nothing is refused | — |
+| ClientAtTwoAddresses (one desktop or web client is in use from two addresses, §7) | — | The same | — |
 | Unverifiable (a key or a format that this build does not know) | 14 days | Banner; the limits last known | Restricted |
 | ClockRollback (the system clock of a node is behind the time of the licence, §7) | — | Health warning, system event, audit entry, a line on the licence page: nothing depends on that clock | — |
 | ClockAhead (a step forward of the system clock that does not count yet, §7) | — | The same | — |
@@ -386,7 +393,7 @@ members than `quotas.nodes`: those the licence names come first, then the older 
 `FootprintMismatch`, as on a single node. A trial covers every node. Looked at again when a member joins or leaves.
 
 **Findings**: each issue is kept as a finding with its start in the record of the site (§7.7), so a grace period starts once,
-whichever node evaluates and however often it restarts. `FootprintMismatch`, `ClockRollback`, `ClockAhead`, `CountsDiffer`, `LicenceCopied` and `NodeNotLicensed`
+whichever node evaluates and however often it restarts. `FootprintMismatch`, `ClockRollback`, `ClockAhead`, `CountsDiffer`, `LicenceCopied`, `ClientAtTwoAddresses` and `NodeNotLicensed`
 belong to the node they are about. The end of its time is fixed when it is opened (`graceUntil`). **A finding whose time has ended is marked**
 (`endedAt`) and restricts the site until its cause is repaired or a newly issued licence is imported, whatever the clock of the server says then. Newly
 issued is a licence that was never in this site and was issued after every one accepted so far; it closes what had ended, `Tampered` and
@@ -412,6 +419,9 @@ has retired, and a newer format, are `Unverifiable` instead (14 days with the li
 closed by itself): update the product or import a current licence. A database that does not answer, a
 row or file that cannot be read for a moment, two copies that differ, and a restored backup of the database raise
 nothing: they fail the evaluation, or are merged.
+
+**Accepted on purpose**: times of overuse are not added up over a year, because a site with regular failovers would meet such a limit. The time that a newly issued licence starts again goes by
+the clock of the server and the issue date alone; a clock that stays wrong is told, and restricts nothing.
 
 **Restricted mode** (`Restricted`, or `Unlicensed` after the trial): supervision continues (connections, events, states,
 alarms, sounds, notifications, commands, live video, running automations) and so does everything that keeps the site

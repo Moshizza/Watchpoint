@@ -32,7 +32,7 @@ internal static class LicenceDbFixtures
         string licenceId = "LIC-2026-000123",
         string issuedAt = "2026-01-02T10:00:00Z",
         string type = "hardwareBound",
-        string installationId = "install-1",
+        string? installationId = null,
         string? nodesJson = null,
         string modelJson = """{"kind":"perpetual"}""",
         string edition = "professional",
@@ -42,7 +42,7 @@ internal static class LicenceDbFixtures
         {
           "licenceId": "{{licenceId}}", "version": {{version}}, "issuedAt": "{{issuedAt}}",
           "customer": { "id": "C-1", "name": "Customer" },
-          "site": { "name": "Site", "installationId": "{{installationId}}" },
+          "site": { "name": "Site", "installationId": "{{installationId ?? Activation.ImportHarness.Site.ToString()}}" },
           "type": "{{type}}",
           "nodes": {{nodesJson ?? NodeOne}},
           "model": {{modelJson}},

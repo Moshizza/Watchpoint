@@ -4341,7 +4341,9 @@
         "featureMissing": "A feature in use is not licensed",
         "trialEnding": "The trial ends soon",
         "termEnding": "The licence ends soon: import the renewed one before its end",
-        "unverifiable": "This version cannot verify the licence"
+        "unverifiable": "This version cannot verify the licence",
+        "otherInstallation": "The licence was issued for another installation of Watchpoint; nothing is restricted. If this site was installed anew, send a request so that the next licence names this installation.",
+        "clientAtTwoAddresses": "One client is in use from two addresses at the same time; nothing is restricted. Look in the list of sessions whether it is really one computer."
       },
       "models": {
         "perpetual": "Perpetual",

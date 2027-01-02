@@ -26096,6 +26096,7 @@
           "unexpected",
           "revoked",
           "key",
+          "noAnswerKey",
           null
         ]
       },
@@ -33442,7 +33443,9 @@
           "stateUnknown",
           "countsDiffer",
           "licenceCopied",
-          "termEnding"
+          "termEnding",
+          "otherInstallation",
+          "clientAtTwoAddresses"
         ]
       },
       "LicenceModelKind": {

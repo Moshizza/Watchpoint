@@ -6049,7 +6049,7 @@ export interface components {
             failure: null | components["schemas"]["CheckInFailure"];
         };
         /** @enum {unknown} */
-        CheckInFailure: "unreachable" | "clock" | "refused" | "unexpected" | "revoked" | "key" | null;
+        CheckInFailure: "unreachable" | "clock" | "refused" | "unexpected" | "revoked" | "key" | "noAnswerKey" | null;
         /** @enum {unknown} */
         ChipState: "present" | "missing" | "virtual" | "unusable" | "notSupported";
         /**
@@ -7932,7 +7932,7 @@ export interface components {
             details: null | Record<string, never>;
         };
         /** @enum {unknown} */
-        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable" | "clockAhead" | "recordsLost" | "licenceOutdated" | "stateUnknown" | "countsDiffer" | "licenceCopied" | "termEnding";
+        LicenceIssueKind: "quotaExceeded" | "temporaryOveruse" | "supportExpired" | "termExpired" | "onlineValidationOverdue" | "footprintMismatch" | "nodeNotLicensed" | "missing" | "tampered" | "clockRollback" | "featureMissing" | "trialEnding" | "unverifiable" | "clockAhead" | "recordsLost" | "licenceOutdated" | "stateUnknown" | "countsDiffer" | "licenceCopied" | "termEnding" | "otherInstallation" | "clientAtTwoAddresses";
         /** @enum {unknown} */
         LicenceModelKind: "perpetual" | "subscription" | "trial" | "demo" | "nfr" | "developer";
         LicenceRequestBody: {
