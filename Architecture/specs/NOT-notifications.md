@@ -294,6 +294,9 @@ public interface INotificationChannel
 public sealed record DeliveryResult(DeliveryOutcome Outcome /* Sent | Transient | Permanent */, string? ProviderMessageId, string? Error);
 ```
 
+`Error` is for technicians: a code of §13, a code of the provider, or a fixed beginning with the words of the system (`no connection: …`, `timeout`, `http 503`,
+`smtp 550: …`, `SocketException: …`). A page that shows it says in the language of the person what it means (licence page: `deliveryError.ts`); a new beginning is added there.
+
 Channel instances are configured as CFG object type `notifications.channel`. The document has the ids of secrets, never a value.
 `POST/PUT /api/v1/notification-channels` takes new values next to the document (T5.05), by the path of their field:
 `{ "document": {…}, "secrets": { "/sms/secret": "…" } }`, for `/email/password`, `/email/oAuth/clientSecret`, `/email/oAuth/refreshToken`,

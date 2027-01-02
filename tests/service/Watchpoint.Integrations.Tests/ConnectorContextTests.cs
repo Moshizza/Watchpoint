@@ -96,9 +96,11 @@ public sealed class ConnectorContextTests
         await Eventually.UntilAsync(() => sink.Buffered == 100, because: "the rest waits", ct: Ct);
         h.Ingest.Calls.ShouldBe(1, "no flush before 50 ms");
 
-        await h.AdvanceAsync(TimeSpan.FromMilliseconds(50));
-
-        await Eventually.UntilAsync(() => h.Ingest.Calls == 2, because: "the remaining 100 within 50 ms", ct: Ct);
+        // In steps: the sender may have worked out how long to wait, and not wait yet. A single step would be lost then.
+        var sent = h.Clock.GetUtcNow();
+        await h.AdvanceUntilAsync(() => h.Ingest.Calls == 2, TimeSpan.FromMilliseconds(10), "the remaining 100");
+        ObservationSink.FlushInterval.ShouldBe(TimeSpan.FromMilliseconds(50));
+        (h.Clock.GetUtcNow() - sent).ShouldBeGreaterThanOrEqualTo(ObservationSink.FlushInterval);
         h.Ingest.Batches[1].Count.ShouldBe(100);
         h.Ingest.All.Select(o => o.Value).ShouldBe([.. Enumerable.Range(0, 600).Select(i => WpValue.Int(i))], "in order");
     }
