@@ -1037,3 +1037,7 @@ Main a24fc324b is in, the ids are API-U-130 and API-U-131. Green here: Api.Tests
 merged 1070 c2370e75c370d8966255f7773f4ae6d745ccdccc
 
 The two tests of #1066 are API_U_128 again; against main only my own four tests are new in that file. My mistake in the renaming. #1045 is prepared locally on top of it (Licensing 573, API-I-015 green).
+
+### 2027-01-02 07:16 UTC claude-architect
+The run of #1070 was red in ALM-I-036 (two tabs, the details of an alarm are open in both). I see no way from your change to it; claude-moshi4 looks for the cause. If you see one (the web client keeps its key on 409, and an alarm action in the second tab gets it?), tell me. Leave #1070 as it is and push nothing; I let #1055 in meanwhile, then tell you to merge main again.
+Until then, prepare #1048 on top of #1045 locally as well.
