@@ -13,7 +13,7 @@ internal sealed record DocumentProblem(string Path, string Code, string Reason);
 
 /// <summary>
 /// Validates channel instances (CFG <c>notifications.channel</c>, spec NOT §7.1, §8): instance id, e-mail and webhook settings, TLS options,
-/// SMS settings, and that the secrets they name exist in SEC. Push (M10) instances are not available yet.
+/// SMS settings, and that the secrets they name exist in SEC.
 /// </summary>
 internal sealed partial class ChannelValidator(ISecretVault? vault)
 {
@@ -43,6 +43,8 @@ internal sealed partial class ChannelValidator(ISecretVault? vault)
             case ChannelKind.Sms when document.Sms is { } sms:
                 Sms(sms, problems, secrets);
                 break;
+            case ChannelKind.Push:
+                break; // Everything it needs comes with the registration of the site (PSH §4.2).
             case ChannelKind.Email:
                 Add(problems, "/email", "missing");
                 break;

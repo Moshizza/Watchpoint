@@ -1031,6 +1031,23 @@
     "preview": {
       "no_sample": "Aucune alarme disponible pour l'aperçu."
     },
+    "push": {
+      "not_registered": "Ce site n'est pas enregistré pour les notifications mobiles. Demandez un code d'enregistrement sur le portail de licences.",
+      "no_relay": "Aucun relais de notifications n'est défini sur ce serveur (Notifications:Push:RelayUrl).",
+      "no_key": "La clé des notifications mobiles ne peut pas être lue dans le coffre.",
+      "unreachable": "Le relais de notifications ne répond pas. Il est interrogé à nouveau automatiquement ; si cela dure, vérifiez la connexion Internet de ce serveur.",
+      "code_refused": "Le code d'enregistrement n'a pas été accepté : il est destiné à une autre installation, trop ancien ou incomplet. Demandez-en un nouveau sur le portail de licences.",
+      "licence_revoked": "La licence de ce site a été retirée ; les notifications mobiles sont donc arrêtées. Une fois en possession d'une licence valide, demandez un nouveau code d'enregistrement sur le portail de licences.",
+      "site_disabled": "L'exploitant du relais a désactivé les notifications mobiles de ce site. Contactez votre fournisseur.",
+      "clock": "L'horloge de ce serveur est fausse ; le relais de notifications le refuse. Réglez l'heure du serveur.",
+      "refused": "Le relais de notifications refuse ce site. Enregistrez-le à nouveau avec un nouveau code du portail de licences.",
+      "too_many_phones": "Aucun autre téléphone ne peut être enregistré. Supprimez-en un qui n'est plus utilisé.",
+      "phone_invalid": "Le téléphone n'a pas pu être enregistré : les données envoyées par l'application sont incomplètes.",
+      "pending": "Le relais de notifications ne connaît pas encore le téléphone. Le message sera envoyé dès que ce sera le cas.",
+      "not_handed_over": "Le message n'a pas pu être remis à Apple ou à Google. L'envoi est retenté tant que le message est utile.",
+      "throttled": "Trop de notifications mobiles ont été envoyées ; celle-ci a été refusée.",
+      "phone_gone": "L'application n'est plus sur ce téléphone. L'ouvrir l'enregistre à nouveau."
+    },
     "calendar": {
       "unknown": "Le calendrier {calendar} n'existe pas."
     }

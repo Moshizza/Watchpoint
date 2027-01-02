@@ -56,8 +56,17 @@ internal static partial class NotificationsLog
     [LoggerMessage(EventId = 3123, Level = LogLevel.Warning, Message = "The next call of a roster for alarm {AlarmId} failed; it is tried again")]
     public static partial void RosterCallFailed(ILogger logger, Exception exception, Guid alarmId);
 
-    [LoggerMessage(EventId = 3124, Level = LogLevel.Warning, Message = "SMS template {Key} uses personal data; the shipped text is sent instead")]
+    [LoggerMessage(EventId = 3124, Level = LogLevel.Warning, Message = "Template {Key} for SMS or push uses personal data; the shipped text is sent instead")]
     public static partial void TemplateNotForSms(ILogger logger, string key);
+
+    [LoggerMessage(EventId = 3140, Level = LogLevel.Warning, Message = "Push relay: {Problem}")]
+    public static partial void PushProblem(ILogger logger, string problem);
+
+    [LoggerMessage(EventId = 3141, Level = LogLevel.Information, Message = "Push relay: answers the site again")]
+    public static partial void PushWell(ILogger logger);
+
+    [LoggerMessage(EventId = 3142, Level = LogLevel.Error, Message = "Push relay: the registration of the site by user {UserId} could not be written in the audit")]
+    public static partial void PushNotAudited(ILogger logger, Exception exception, Guid userId);
 
     [LoggerMessage(EventId = 3130, Level = LogLevel.Warning, Message = "GSM modem {Instance}: {Status} (signal {Signal})")]
     public static partial void ModemFault(ILogger logger, string instance, string status, int? signal);

@@ -704,7 +704,7 @@ public sealed partial class AdapterAndAdminTests : IDisposable
     private async Task<string> LastAsync() =>
         (await _h.MessagesAsync()).OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).Select(m => m.Body).Last();
 
-    private static string Root()
+    internal static string Root()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {

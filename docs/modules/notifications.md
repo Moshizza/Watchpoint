@@ -9,7 +9,7 @@ client is in the background.
 |---|---|---|
 | E-mail | SMTP via MailKit (TLS, authentication, OAuth for Microsoft 365/Google) | Works with an on-premise mail relay |
 | SMS | Provider plug-ins over HTTP (Twilio, Vonage, local operators) **or** a GSM modem/gateway connected to a node (AT commands over serial/USB or IP) | GSM modem works without internet |
-| Mobile push | Through the **Watchpoint push relay** to Apple (APNs) and Google (FCM) | Requires internet; the payload contains no sensitive data ("New Critical alarm — open the app"); the app then fetches details from the site |
+| Mobile push | Through the **Watchpoint push relay** to Apple (APNs) and Google (FCM) | Requires internet. The text is encrypted for the phone, so that neither the relay nor Apple or Google can read it. A locked phone shows only "New Critical alarm — open the app", unless the site chose to show the title |
 | Mobile in-app | Live stream of the mobile app when it can reach the site (Wi-Fi/VPN) | Works on site networks |
 | Desktop OS notifications | Electron notifications when the client is minimised | Yes |
 | Webhooks | HTTP POST (JSON, HMAC-signed) to customer systems (ticketing, Teams/Slack incoming webhooks) | On local networks |

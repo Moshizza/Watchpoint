@@ -18,6 +18,7 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Channels.Push;
 using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Contacts;
 using Watchpoint.Notifications.Internal.Outbox;
@@ -38,6 +39,7 @@ namespace Watchpoint.Notifications.Tests;
 /// <summary>The notifications module wired by hand over SQLite, with fakes for identity, rights, maintenance, calendars, channels and the log.</summary>
 internal sealed class NotificationsHarness : IDisposable
 {
+    private readonly RelayClient _client;
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
 
     public NotificationsHarness(Action<NotificationsOptions>? configure = null)
@@ -72,7 +74,7 @@ internal sealed class NotificationsHarness : IDisposable
             Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Unreached, Maintenance, Duty);
         Calls = new RosterCalls(Outbox, Router, Unreached, Clock, NullLogger<RosterCalls>.Instance, Alarms);
         Rosters = new RosterService(Config, Duty, Resolver, Verified, Users, Audit, Clock, Calendars, NotifyActions);
-        Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms)], Config);
+        Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms), new LatePushFactory(this)], Config);
         Fallback = new FallbackRouter(Outbox, Config, Resolver, Verified, Messages, Signal, Clock, NullLogger<FallbackRouter>.Instance);
         Gate = new QuotaGate(Factory, Config, Options, Clock, NullLogger<QuotaGate>.Instance, Events);
         Summaries = new FloodSummaries(Factory, Config, Messages, Gate, Timeline, Clock, NullLogger<FloodSummaries>.Instance);
@@ -84,7 +86,22 @@ internal sealed class NotificationsHarness : IDisposable
         Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Audit, Clock, Modems);
         Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
         Contacts = new ContactService(Config, Outbox, Audit, Clock);
+        _client = new RelayClient(Options, Clock, Relay, Relay);
+        Site = new PushSite(Factory, _client, Config, Audit, Clock, NullLogger<PushSite>.Instance);
+        Phones = new PushPhones(Factory, Site, Users, Clock, Vault);
+        Sender = new PushSender(Factory, Site, Phones, Outbox, Timeline, () => "Main site", new QuietHours(Calendar), Clock, Alarms);
+        Keeper = new PushKeeper(Site, Phones, Sender, Users, new NotificationsReady(), Clock, NullLogger<PushKeeper>.Instance);
     }
+
+    public FakePushRelay Relay { get; } = new();
+
+    public PushSite Site { get; }
+
+    public PushPhones Phones { get; }
+
+    public PushSender Sender { get; }
+
+    public PushKeeper Keeper { get; }
 
     /// <summary>Gets who looks after the modems on this node, <c>server-1</c>.</summary>
     public ModemDesk Modems { get; }
@@ -262,6 +279,8 @@ internal sealed class NotificationsHarness : IDisposable
 
     public void Dispose()
     {
+        Keeper.Dispose();
+        _client.Dispose();
         Metrics.Dispose();
         Config.Dispose();
         _connection.Dispose();
@@ -280,6 +299,14 @@ internal sealed class NotificationsHarness : IDisposable
 
         public INotificationChannel Create(StoredChannel channel) =>
             ModemDesk.IsModem(channel.Document) ? new GsmModemChannel(channel, harness.Modems, harness.Clock, harness.Vault) : new FakeChannel(harness, kind, channel.Document.InstanceId);
+    }
+
+    /// <summary>The real channel of mobile push; only the relay is a stand-in.</summary>
+    private sealed class LatePushFactory(NotificationsHarness harness) : IChannelFactory
+    {
+        public ChannelKind Kind => ChannelKind.Push;
+
+        public INotificationChannel Create(StoredChannel channel) => new PushChannelFactory(harness.Sender).Create(channel);
     }
 
     private sealed class FakeChannel(NotificationsHarness harness, ChannelKind kind, string instance) : INotificationChannel
@@ -309,6 +336,9 @@ internal sealed class FailingInterceptor : Microsoft.EntityFrameworkCore.Diagnos
 {
     public bool Armed { get; set; }
 
+    /// <summary>Gets or sets when the database refuses to save.</summary>
+    public Func<Microsoft.EntityFrameworkCore.DbContext, bool>? FailWhen { get; set; }
+
     /// <summary>Gets or sets which requests the database refuses.</summary>
     public Func<RequestRecord, bool> Refuses { get; set; } = _ => false;
 
@@ -320,6 +350,11 @@ internal sealed class FailingInterceptor : Microsoft.EntityFrameworkCore.Diagnos
         {
             Armed = false;
             throw new DbUpdateException("injected failure");
+        }
+
+        if (eventData.Context is { } context && FailWhen?.Invoke(context) == true)
+        {
+            throw new DbUpdateException("refused");
         }
 
         if (eventData.Context?.ChangeTracker.Entries<RequestRecord>().Any(e => Refuses(e.Entity)) == true)
@@ -367,9 +402,7 @@ internal sealed class FakeUsers : IUserDirectory
 {
     private readonly Dictionary<UserId, User> _users = [];
 
-#pragma warning disable CS0067
     public event EventHandler<UserChangedEventArgs>? Changed;
-#pragma warning restore CS0067
 
     public UserId Add(string name, string? email = null, string? phone = null, string language = "en", string? timeZone = null, UserKind kind = UserKind.Person, bool enabled = true)
     {
@@ -377,6 +410,19 @@ internal sealed class FakeUsers : IUserDirectory
         _users[id] = new User(id, name.ToLowerInvariant(), name, email, phone, language, timeZone, kind, enabled, false, AuthSource.Local, null, null, null, null,
             new HashSet<ClientKind>(), [], SessionPolicy.Default, MfaPolicy.Inherit, null, false, null, null, 1);
         return id;
+    }
+
+    /// <summary>Changes a user, or deletes it with <see langword="null"/>.</summary>
+    public void Change(UserId id, Func<User, User?> change)
+    {
+        var after = change(_users[id]);
+        _users.Remove(id);
+        if (after is not null)
+        {
+            _users[id] = after;
+        }
+
+        Changed?.Invoke(this, new UserChangedEventArgs(id, after is null ? "Deleted" : "Updated"));
     }
 
     public void SetEmail(UserId id, string email) => _users[id] = _users[id] with { Email = email };
@@ -521,6 +567,9 @@ internal sealed class FakeVault : ISecretVault
 {
     public Dictionary<SecretId, byte[]> Secrets { get; } = [];
 
+    /// <summary>Gets or sets with which code it reads nothing.</summary>
+    public string? Refuses { get; set; }
+
     public SecretId Add(string value)
     {
         var id = SecretId.New();
@@ -538,7 +587,7 @@ internal sealed class FakeVault : ISecretVault
     }
 
     public Task<Result<SecretValue>> ReadAsync(SecretId id, SecretOwner caller, string purpose, CancellationToken ct) =>
-        Task.FromResult(Secrets.TryGetValue(id, out var v) ? (Result<SecretValue>)SecretValue.Copy(v) : Error.NotFound("secrets.secret.not_found", ("id", id)));
+        Task.FromResult(Refuses is { } code ? Error.Unavailable(code) : Secrets.TryGetValue(id, out var v) ? (Result<SecretValue>)SecretValue.Copy(v) : SecretsErrors.NotFound(id.ToString()));
 
     public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct)
     {
@@ -604,8 +653,16 @@ internal sealed class RecordingAudit : IAuditSink
 {
     public List<AuditRecord> Records { get; } = [];
 
+    /// <summary>Gets or sets whether nothing can be written.</summary>
+    public bool Fails { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
+        if (Fails)
+        {
+            throw new InvalidOperationException("No audit.");
+        }
+
         Records.Add(record);
         return ValueTask.CompletedTask;
     }

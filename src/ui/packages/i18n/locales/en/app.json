@@ -204,6 +204,11 @@
         "biPasswordRenewed": "Password for BI tools renewed",
         "biDisabled": "Access for BI tools switched off"
       },
+      "notifications": {
+        "push": {
+          "registered": "Site registered for mobile push"
+        }
+      },
       "licence": {
         "activated": "Licence imported",
         "importRefused": "Licence import refused"
@@ -3235,7 +3240,8 @@
         "reports": "Reports",
         "licence": "Licence",
         "automations": "Automations",
-        "video": "Video"
+        "video": "Video",
+        "notifications": "Notifications"
       },
       "columns": {
         "occurredAt": "When",
@@ -3528,7 +3534,8 @@
         "channelNames": {
           "email": "E-mail",
           "sms": "SMS",
-          "webhook": "Webhook"
+          "webhook": "Webhook",
+          "push": "Mobile push"
         },
         "ownChannels": "None chosen: each recipient gets it by the channels they prefer.",
         "noRecipients": "Nobody chosen: only who subscribed to such alarms gets it.",
@@ -4542,7 +4549,8 @@
       "kinds": {
         "email": "E-mail",
         "sms": "SMS",
-        "webhook": "Webhook"
+        "webhook": "Webhook",
+        "push": "Mobile push"
       },
       "columns": {
         "name": "Name",
@@ -4657,7 +4665,8 @@
         "perHour": "Messages per hour",
         "perDay": "Messages per day",
         "perRecipientPerHour": "Messages per hour to one person",
-        "criticalBeyondQuota": "Send critical alarms also beyond the limit"
+        "criticalBeyondQuota": "Send critical alarms also beyond the limit",
+        "detailed": "Show the title and the text on a locked phone"
       },
       "securities": {
         "startTls": "STARTTLS",
@@ -4810,7 +4819,23 @@
         "preferredChannels": "Send by",
         "notes": "Notes"
       },
-      "newInDraft": "A new roster or contact is made in a draft. Choose or make one on the left."
+      "newInDraft": "A new roster or contact is made in a draft. Choose or make one on the left.",
+      "push": {
+        "title": "Mobile push",
+        "about": "Messages to the Watchpoint app, by way of the push relay and Apple or Google. What they say is encrypted for the phone: only the app can read it.",
+        "works": "Mobile push works.",
+        "registered": "Registered on {at}.",
+        "since": "Since {since}.",
+        "phones": "{count, plural, =0 {No phone is registered yet: a phone is added when somebody signs in with the app.} one {# phone is registered.} other {# phones are registered.}}",
+        "pending": "{count, plural, one {The relay does not know # of them yet; it is told again automatically.} other {The relay does not know # of them yet; they are told again automatically.}}",
+        "code": "Registration code",
+        "codeHint": "From the licensing portal. It belongs to this installation.",
+        "register": "Register",
+        "again": "Register again",
+        "cancel": "Cancel",
+        "detailedHint": "Otherwise a locked phone only says that there is an alarm. Whoever holds the phone can read what it shows.",
+        "testHint": "The test goes to your own phones."
+      }
     },
     "automations": {
       "type": "Automation",
@@ -5493,6 +5518,7 @@
       "notificationsRosters": "Fallback of the on-call rosters",
       "notificationsQuotas": "Sending quotas",
       "notificationsModem": "SMS modem",
+      "notificationsPush": "Mobile push",
       "eventLogWriting": "Writing of the event log on {node}",
       "eventLogLeader": "Leader of the event log, as {node} sees it"
     },
@@ -5587,6 +5613,9 @@
       "notificationsQuotaWaiting": "{count, plural, one {# message waits} other {# messages wait}} for room in a sending quota.",
       "notificationsModem": "The SMS modem {channel} cannot send: {status, select, unreachable {its port or address cannot be opened} silent {it does not answer} noSim {it has no SIM card} pinMissing {the SIM card asks for its PIN} pinRefused {the PIN was not accepted; it is not tried again until a new one is entered} blocked {the SIM card is blocked} noNetwork {it finds no mobile network} nodeAway {the server it is connected to is away} other {{status}}}. Critical messages use another channel of the person.",
       "notificationsModemWeak": "The SMS modem {channel} has a weak signal ({signal} %).",
+      "notificationsPush": "Mobile push does not work: {problem, select, not_registered {This site is not registered for mobile push. Get a registration code from the licensing portal.} no_relay {No push relay is set on this server (Notifications:Push:RelayUrl).} no_key {The key for mobile push cannot be read from the vault.} unreachable {The push relay does not answer. It is asked again automatically; if this lasts, check the internet connection of this server.} code_refused {The registration code was not accepted: it is for another installation, too old or not complete. Get a new one from the licensing portal.} licence_revoked {The licence of this site was taken back, so mobile push is off. Once you have a valid licence, get a new registration code from the licensing portal.} site_disabled {The operator of the push relay has switched mobile push off for this site. Ask your supplier.} clock {The clock of this server is wrong, so the push relay refuses it. Set the time of the server.} refused {The push relay refuses this site. Register it again with a new code from the licensing portal.} other {{problem}}} Critical messages use another channel of the person.",
+      "notificationsPushThrottled": "The push relay refused messages because there were too many, the latest at {latest}. Send less by push, or ask your supplier for a higher quota.",
+      "notificationsPushPending": "{count, plural, one {# phone gets} other {# phones get}} no push messages: the push relay does not accept {count, plural, one {it} other {them}} for more than an hour.",
       "eventLogDiskFull": "This node writes nothing into the event log since {since}: the disk is full ({free, number} MB free). {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} Free disk space; the node then goes on by itself.",
       "eventLogDiskFullOne": "The event log server of this node writes nothing since {since}: its disk is full ({free, number} MB free). The other servers go on. {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} Free disk space; the server then goes on by itself.",
       "eventLogCannotWrite": "The event log server of this node writes nothing since {since}: {words}. {count, plural, =0 {No report of a device was lost so far.} one {# report of a device was not recorded.} other {# reports of devices were not recorded.}} Check the disk; the service must be restarted afterwards.",

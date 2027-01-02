@@ -10,7 +10,7 @@ namespace Watchpoint.Notifications.Internal.Templates;
 /// <param name="schemas">The documented models.</param>
 internal sealed class TemplateValidator(ModelSchemas schemas)
 {
-    /// <summary>The reason of a placeholder that an SMS may not have.</summary>
+    /// <summary>The reason of a placeholder that an SMS or a push message may not have.</summary>
     public const string PersonalReason = "personal";
 
     public IReadOnlyList<TemplateProblem> Validate(NotificationTemplate template)
@@ -24,9 +24,9 @@ internal sealed class TemplateValidator(ModelSchemas schemas)
         }
 
         Check(TemplateParser.Parse(template.Body), paths, problems);
-        if (template.Channel == ChannelKind.Sms)
+        if (template.Channel is ChannelKind.Sms or ChannelKind.Push)
         {
-            // An SMS goes over the systems of others and stands on locked screens: no names, no free text about people.
+            // An SMS goes over the systems of others, and both stand on locked screens: no names, no free text about people.
             foreach (var text in new[] { template.Subject, template.Body })
             {
                 Personal(TemplateParser.Parse(text).Nodes, paths, [], problems);

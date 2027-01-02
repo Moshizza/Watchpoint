@@ -6,6 +6,7 @@
   e2e    the product, the harness or the build changed
   portal the licensing portal, what it shares with the product, or the build changed; a change of nothing but the portal needs
          none of the product's jobs (LPT §3)
+  pushrelay  the same for the push relay (PSH §3)
   quick  the pull request is a draft: the jobs of ci_ok.FULL_ONLY wait until it is ready for review. The other lines still say
          what the pull request needs, so ci-ok is red as long as a needed job has not run
 
@@ -28,29 +29,36 @@ E2E = re.compile(
     r"^(src/|tests/e2e/|tests/ui/|types/|tools/wpsim/|tools/ci/|\.github/workflows/ci\.yml$"
     r"|(Directory\.(Build|Packages)\.props|global\.json|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|\.npmrc)$)")
 
-# The licensing portal is a product of its own: only its job builds these folders.
-PORTAL_ONLY = re.compile(r"^(src|tests)/portal/")
+# The licensing portal and the push relay are products of their own: only their jobs build these folders.
+OWN_JOB = re.compile(r"^(src|tests)/(portal|pushrelay)/")
 PORTAL = re.compile(
     r"^((src|tests)/portal/|src/service/Watchpoint\.(Licensing\.Format|Kernel|Analyzers|Analyzers\.CodeFixes)/|tools/ci/|\.github/workflows/ci\.yml$"
     # Its pages use the controls, languages, colours and lint rules of the product's interface.
     r"|src/ui/(packages/(ui|i18n|eslint-plugin-watchpoint)/|tailwind/|[^/]+$)"
     r"|(Directory\.(Build|Packages)\.props|global\.json|\.editorconfig|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|\.npmrc)$)")
 
+PUSHRELAY = re.compile(
+    r"^((src|tests)/pushrelay/|src/service/Watchpoint\.(Licensing\.Format|Kernel|Analyzers|Analyzers\.CodeFixes)/|tools/ci/|\.github/workflows/ci\.yml$"
+    # Its tests put a node beside the relay (PSH-I-001): everything that they name of the product.
+    r"|src/service/Watchpoint\.(Notifications|Storage|Storage\.Postgres|Audit\.Contracts|(Identity|Rights|Secrets)/Contracts)/"
+    r"|(Directory\.(Build|Packages)\.props|global\.json|\.editorconfig)$)")
+
 
 def decide(event, files, draft=False, tested=None):
     """tested: the green full run of the same content, if there is one."""
     if event == "push" and tested:
-        return {"code": False, "specs": False, "e2e": False, "portal": False, "quick": False}
+        return {"code": False, "specs": False, "e2e": False, "portal": False, "pushrelay": False, "quick": False}
     quick = draft and event == "pull_request"
     if event != "pull_request" or not files:
-        return {"code": True, "specs": False, "e2e": True, "portal": True, "quick": quick}
-    product = [f for f in files if not PORTAL_ONLY.match(f)]
+        return {"code": True, "specs": False, "e2e": True, "portal": True, "pushrelay": True, "quick": quick}
+    product = [f for f in files if not OWN_JOB.match(f)]
     code = not all(DOCUMENTATION.match(f) for f in product)
     return {
         "code": code,
         "specs": not code and any(SPECS.match(f) for f in files),
         "e2e": any(E2E.match(f) for f in product),
         "portal": any(PORTAL.match(f) for f in files),
+        "pushrelay": any(PUSHRELAY.match(f) for f in files),
         "quick": quick,
     }
 

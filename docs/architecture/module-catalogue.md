@@ -16,7 +16,7 @@
 | **Desktop shell** | Electron app wrapping the UI | `@watchpoint/desktop` | Electron, electron-builder |
 | **Mobile app** (planned) | React Native app | `watchpoint-mobile` | React Native, Expo (builds in our own CI) |
 | **Integration packages** | One .NET project per integration, packed as `.wpkg` | `Watchpoint.Integration.<Vendor>` | .NET 10, `Watchpoint.Integration.Abstractions` |
-| **Company-side services** | Separate products operated by the company | Licensing portal (`src/portal`), push relay (planned) | ASP.NET Core, React, PostgreSQL |
+| **Company-side services** | Separate products operated by the company | Licensing portal (`src/portal`), push relay (`src/pushrelay`, in work) | ASP.NET Core, React, PostgreSQL |
 
 ```mermaid
 flowchart TB
@@ -142,7 +142,7 @@ flowchart TB
 | Service | Used for | Main components | Technologies |
 |---|---|---|---|
 | **Licensing portal** | Customer/partner accounts, orders, activation requests, review queue for the licensing team, signed licence issuance, renewals | `OrderService` (orders, CSV import), `ReviewEndpoints`, `IssueService` (signing key in a separate signer process, `Watchpoint.Portal.Signer`, or an HSM), `ReminderService`, `CheckInService` | ASP.NET Core, React, PostgreSQL, PKCS#11 |
-| **Push relay** (planned) | Forward minimal alarm notifications to Apple/Google for mobile apps | `SiteRegistration`, `PushForwarder` (APNs, FCM), rate limiting | ASP.NET Core, APNs/FCM APIs |
+| **Push relay** (in work) | Forward minimal alarm notifications to Apple/Google for mobile apps | `SiteRegistration`, `PushForwarder` (APNs, FCM), rate limiting | ASP.NET Core, APNs/FCM APIs |
 | **Update repository** (planned) | Distribute signed releases, APT/YUM repositories, client updates for sites with internet | Static signed artefacts, repository metadata | Object storage + CDN |
 
 ## 9. Cross-cutting libraries used everywhere in the service

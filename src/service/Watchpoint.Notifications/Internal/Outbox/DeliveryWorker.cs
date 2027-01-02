@@ -4,6 +4,7 @@ using Watchpoint.Kernel.Shutdown;
 using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Contracts.Channels;
 using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Channels.Push;
 using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
 using Watchpoint.Notifications.Internal.Storage;
 
@@ -58,6 +59,7 @@ internal sealed class DeliveryWorker(
             batch = await outbox.ClaimAsync(instance, time.GetUtcNow(), 1, options.Value.ClaimLease, ct, licence: true).ConfigureAwait(false);
         }
 
+        var together = new List<MessageRecord>();
         foreach (var message in batch)
         {
             if (await outbox.RenewAsync(message.Id, message.ClaimedUntil, time.GetUtcNow(), options.Value.ClaimLease, ct).ConfigureAwait(false) is { } claim)
@@ -78,6 +80,9 @@ internal sealed class DeliveryWorker(
 
                 switch (await gate.AdmitAsync(message, ct).ConfigureAwait(false))
                 {
+                    case Admission.Send when message.Channel == (short)ChannelKind.Push:
+                        together.Add(message);
+                        break;
                     case Admission.Send:
                         await FinishAsync(instance, message, await SendAsync(instance, message, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
                         break;
@@ -92,7 +97,36 @@ internal sealed class DeliveryWorker(
             }
         }
 
+        if (together.Count > 0)
+        {
+            var results = await SendTogetherAsync(instance, together, ct).ConfigureAwait(false);
+            for (var i = 0; i < together.Count; i++)
+            {
+                await FinishAsync(instance, together[i], results[i], ct).ConfigureAwait(false);
+            }
+        }
+
         return queued + batch.Count;
+    }
+
+    private async Task<IReadOnlyList<DeliveryResult>> SendTogetherAsync(string instance, List<MessageRecord> messages, CancellationToken ct)
+    {
+        using var lease = await channels.LeaseAsync(instance, ct).ConfigureAwait(false);
+        if (lease?.Channel is not IChannelOfMany channel)
+        {
+            return messages.ConvertAll(_ => DeliveryResult.Permanent(NotificationErrors.ChannelUnavailable));
+        }
+
+        ct.ThrowIfCancellationRequested();
+        using var sending = new OutlastingToken(SendAfterStop, time, ct);
+        try
+        {
+            return await channel.SendManyAsync(messages.ConvertAll(ToChannelMessage), sending.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !sending.Token.IsCancellationRequested)
+        {
+            return messages.ConvertAll(_ => DeliveryResult.Transient(ex.GetType().Name + ": " + ex.Message));
+        }
     }
 
     /// <summary>Whether a warning about the licence waited so long that its reason is gone. A new one is not asked about: this node may not know yet what another one saw.</summary>
@@ -191,8 +225,10 @@ internal sealed class DeliveryWorker(
         }
     }
 
-    private static ChannelMessage ToChannelMessage(MessageRecord m) => new(
+    /// <summary>A message as a channel gets it.</summary>
+    internal static ChannelMessage ToChannelMessage(MessageRecord m) => new(
         m.Id, m.Address, m.RecipientLabel, m.Subject, m.Body, m.TextBody, m.Culture, (NotificationPriority)m.Priority,
         m.AlarmId is { } a ? AlarmId.From(a) : null,
-        m.Attachments is { } json ? [.. (NotificationsJson.Deserialize<List<Guid>>(json) ?? []).Select(FileId.From)] : null);
+        m.Attachments is { } json ? [.. (NotificationsJson.Deserialize<List<Guid>>(json) ?? []).Select(FileId.From)] : null,
+        new NotificationKind(m.Kind), m.CreatedAt);
 }

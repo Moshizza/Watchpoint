@@ -101,8 +101,8 @@ snapshot (encrypted by SecureStore-held key, cleared on sign-out).
   subscriptions, files (snapshots) — explicit allow-list (`MobileEndpoint()` metadata) to keep
   the mobile surface small; others → `api.client_kind.not_allowed`.
 - `GET /api/v1/system/ca` (anonymous): site CA certificate (PEM) and fingerprint.
-- Mobile devices registry (IDN): `mobile_devices` table (id, user_id, platform, push_token
-  encrypted, app_version, name, created_at, last_seen, revoked_at).
+- Mobile devices registry (IDN): `mobile_devices` table (id, user_id, platform, app_version, name, created_at, last_seen, revoked_at).
+  The push token is not in it: NOT has the phones that get messages, with the token in the vault (`IPushPhones`, PSH §4.3).
 
 ## 9. Tests
 

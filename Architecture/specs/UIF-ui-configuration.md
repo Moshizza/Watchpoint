@@ -45,7 +45,7 @@ packages/configuration/src/
 ├── integrations/  (T3.11)            ConnectionsList, PackagesCatalogue, PackageDetails, InstallPackageDialog, ConnectionWizard, ConnectionTest, DiscoveryReview, ConnectionDetails, ConnectionEditor, Diagnostics, StateTimeline, SettingsForm (+ settings.ts: parameter schema → form), live.ts (`connections` and `jobs` topics)
 ├── registry/      (T3.12)            DevicesGrid, DeviceEditor, LocationsEditor, TagsEditor, LinksEditor, BulkEditDialog, ImportExportDialog
 ├── alarms/        (T3.13)            AlarmRulesList, AlarmRuleEditor, ScopeBuilder, TriggerEditor, CelEditor, OverridesEditor, ProceduresList, ProcedureEditor
-├── notifications/ (T5.05b)           NotificationsPage, ChannelEditor, ChannelForms (one form per kind), channelFields, channels.ts (API, usual limits)
+├── notifications/ (T5.05b)           NotificationsPage, ChannelEditor, ChannelForms (one form per kind), channelFields, channels.ts (API, usual limits), MobilePush (T10.02)
 ├── users/         (T3.14)            UsersGrid, UserEditor, GroupsEditor, RightsEditor, GrantDialog, EffectiveRightsInspector, RightsCopyWizard, CompareUsers, DriftBadge, BeyondGiver
 ├── system/        (T3.14)            SessionsGrid, MaintenanceDialog, MaintenanceBanner, AuditViewer, WorkstationsPage
 ├── synoptics/     (T6.03)            the editor of plans (SYN §9)
@@ -427,6 +427,15 @@ One page, `/config/notifications` (`config.notifications.view`; changes need `.e
 - Limits: an empty field has the usual limit of the kind, which it shows.
 - **Test message** to an address, through the channel as it is saved; the answer of the provider when it fails.
 - The form of a GSM modem says that sending through one was never tried with a real modem (NOT §9.2).
+
+**Mobile push** (PSH §4.2, T10.02): how the site stands with the push relay, in words that say what helps, since when, and how many phones there are and wait.
+
+- The code of the licensing portal registers the site. The form is open while the site is not registered; afterwards *Register again* opens it, for a licence that was
+  taken back and issued anew. After a success the code is gone from the page, after a refusal it is still there.
+- Without a relay in the settings, or without `.edit`, there is no form.
+- The registration makes the channel, so the list of channels is read again. Its editor has *what a locked phone shows* (`push.detailed`), with what that means; its test has
+  no address, it goes to one's own phones. A code of ours in the answer of a test (`notifications.…`) is shown in words, the answer of a provider as it is.
+- `push` can be chosen in the notify action of an alarm rule and in the step of an automation, not for contacts: they have no app.
 
 **On-call rosters** (NOT §10): list with who is on duty now, and the fallback when nobody of them can be reached.
 

@@ -13,6 +13,7 @@ using Watchpoint.Notifications.Contracts.Contacts;
 using Watchpoint.Notifications.Contracts.Subscriptions;
 using Watchpoint.Notifications.Contracts.Templates;
 using Watchpoint.Notifications.Internal;
+using Watchpoint.Notifications.Internal.Channels.Push;
 using Watchpoint.Notifications.Internal.Channels.Webhook;
 using Watchpoint.Notifications.Internal.Channels.Sms;
 using Watchpoint.Notifications.Internal.Channels.Sms.Modem;
@@ -70,6 +71,7 @@ public static class NotificationsEndpoints
         }).AllowAnonymous().WithMetadata(new RequestSizeLimitAttribute(64 * 1024)).Produces(StatusCodes.Status204NoContent).WithName("Notifications_Callback").WithSummary("Delivery status callback of a provider (signature validated)");
 
         MapChannels(api);
+        MapPush(api);
         MapTemplates(api);
         MapContacts(api);
         MapRosters(api);
@@ -109,6 +111,31 @@ public static class NotificationsEndpoints
             await secrets.DeleteAsync(id, ChannelSecrets.Of(channel.Document), CancellationToken.None).ConfigureAwait(false);
             return Results.NoContent();
         }).RequirePermission(Edit).ConfigurationEndpoint().Produces(StatusCodes.Status204NoContent).WithName("NotificationChannels_Delete").WithSummary("Deletes a channel instance");
+    }
+
+    private static void MapPush(RouteGroupBuilder api)
+    {
+        api.MapGet("/notifications/push", async (HttpContext http, [FromServices] PushSite site, [FromServices] PushPhones phones) =>
+            ApiResults.Ok(await StateAsync(site, phones, http.RequestAborted).ConfigureAwait(false)))
+            .RequirePermission(View).ConfigurationEndpoint().Produces<PushStateDto>().WithName("NotificationPush_Get").WithSummary("How the site stands with the push relay");
+
+        api.MapPost("/notifications/push/registration", async (PushRegistrationBody body, HttpContext http, [FromServices] PushSite site, [FromServices] PushPhones phones, [FromServices] PushKeeper keeper) =>
+        {
+            var registered = await site.RegisterAsync(body.Code ?? string.Empty, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            if (!registered.IsSuccess)
+            {
+                return HttpResults.Problem(registered.Error);
+            }
+
+            keeper.Wake();
+            return ApiResults.Ok(await StateAsync(site, phones, CancellationToken.None).ConfigureAwait(false));
+        }).RequirePermission(Edit).ConfigurationEndpoint().Produces<PushStateDto>().WithName("NotificationPush_Register").WithSummary("Registers the site at the push relay with a code of the licensing portal");
+    }
+
+    private static async Task<PushStateDto> StateAsync(PushSite site, PushPhones phones, CancellationToken ct)
+    {
+        var (known, (all, pending)) = (await site.GetAsync(ct).ConfigureAwait(false), await phones.CountAsync(ct).ConfigureAwait(false));
+        return new PushStateDto(site.Configured, known?.RegisteredAt, known?.Problem, known?.ProblemSince, all, pending);
     }
 
     private static async Task<IResult> SaveChannelAsync(Guid id, ChannelBody body, long? expectedVersion, HttpContext http, NotificationConfigStore store, ChannelValidator validator, ChannelSecrets secrets)
@@ -345,6 +372,19 @@ public static class NotificationsEndpoints
     {
         public static RosterDto Of(StoredRoster r) => new(r.Id.Value, r.Document.Name, r.Document.TimeZone, r.Document.Entries ?? [], r.Document.Fallback ?? [], r.Version);
     }
+
+    /// <summary>The code of the licensing portal.</summary>
+    /// <param name="Code">The text, as it was pasted.</param>
+    internal sealed record PushRegistrationBody(string? Code);
+
+    /// <summary>How the site stands with the push relay.</summary>
+    /// <param name="Available">Whether the settings name a relay.</param>
+    /// <param name="RegisteredAt">When the site registered; without it, it is not registered.</param>
+    /// <param name="Problem">What is wrong, a code of <c>notifications.push.*</c>.</param>
+    /// <param name="ProblemSince">Since when.</param>
+    /// <param name="Phones">The phones of all users.</param>
+    /// <param name="Pending">Those that the relay does not know yet.</param>
+    internal sealed record PushStateDto(bool Available, DateTimeOffset? RegisteredAt, string? Problem, DateTimeOffset? ProblemSince, int Phones, int Pending);
 
     internal sealed record TestBody(string? ChannelInstance, string? Address);
 

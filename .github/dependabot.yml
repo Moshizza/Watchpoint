@@ -52,3 +52,20 @@ updates:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
     commit-message: { prefix: "build(deps)" }
+
+  # The images of the push relay (PSH §3.10). A new major of .NET or PostgreSQL is a task of its own.
+  - package-ecosystem: docker
+    directory: "/src/pushrelay/container"
+    schedule: { interval: weekly, day: monday }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message: { prefix: "build(deps)" }
+
+  - package-ecosystem: docker-compose
+    directory: "/src/pushrelay/container"
+    schedule: { interval: weekly, day: monday }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    commit-message: { prefix: "build(deps)" }

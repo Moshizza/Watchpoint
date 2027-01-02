@@ -10,6 +10,7 @@ import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { defaultQuota, notificationsRoot, quotaFields, useChannels, type ChannelRecord } from './channels.ts';
 import { contactsPath, listContacts } from './contacts.ts';
+import { MobilePush } from './MobilePush.tsx';
 import { People } from './RosterPlan.tsx';
 import { rostersApi, rostersPath, type OnDuty } from './rosters.ts';
 
@@ -269,6 +270,7 @@ export function NotificationsPage() {
         </header>
         {channels.data === undefined ? null : <Channels channels={channels.data} />}
       </section>
+      {view ? <MobilePush canEdit={canEdit} /> : null}
       {view ? <Rosters canEdit={canEdit} /> : null}
       {view ? <Contacts canEdit={canEdit} /> : null}
     </ConfigPage>

@@ -4,14 +4,15 @@ using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
 using Watchpoint.Portal.Issuance;
+using Watchpoint.Portal.Push;
 using Watchpoint.Portal.Storage;
 using Watchpoint.Portal.Web;
 
 namespace Watchpoint.Portal.Sites;
 
-/// <summary><paramref name="Licence"/> is the newest one, also when it was taken back; <paramref name="OpenFlags"/> only for the staff.</summary>
+/// <summary><paramref name="Licence"/> is the newest one, also when it was taken back; <paramref name="OpenFlags"/> only for the staff; <paramref name="PushCode"/>: whether a code for the push relay can be had.</summary>
 internal sealed record InstallationView(
-    string Id, string Name, string? Country, Guid CustomerId, string CustomerName, DateTimeOffset FirstSeenAt, DateTimeOffset? LastCheckInAt, bool Duplicate, int? OpenFlags, SiteLicence? Licence = null);
+    string Id, string Name, string? Country, Guid CustomerId, string CustomerName, DateTimeOffset FirstSeenAt, DateTimeOffset? LastCheckInAt, bool Duplicate, int? OpenFlags, SiteLicence? Licence = null, bool PushCode = false);
 
 /// <summary><paramref name="Until"/>: the last day of the support of a perpetual licence, of the licence itself for the other models.</summary>
 internal sealed record SiteLicence(string LicenceId, int Version, bool Revoked, string Edition, LicenceModelKind Model, DateOnly Until, LicenceQuotas Quotas);
@@ -24,7 +25,7 @@ internal sealed record FlagClosing(string Remark);
 internal sealed record DuplicateDecision(bool Duplicate, string Remark);
 
 /// <summary>The installations a person sees, and the flags of the team (spec LPT §6.2, §8).</summary>
-internal sealed class SiteService(PortalDbContext db, TimeProvider time)
+internal sealed class SiteService(PortalDbContext db, PushKey push, TimeProvider time)
 {
     private const int PageSize = 100;
 
@@ -36,13 +37,15 @@ internal sealed class SiteService(PortalDbContext db, TimeProvider time)
 
     private async Task<IReadOnlyList<InstallationView>> ReadAsync(Actor actor, IQueryable<Installation> installations, CancellationToken ct)
     {
+        var offered = push.IsSet;
         var read = await (
         from installation in installations
         join customer in db.OrganisationsOf(actor) on installation.CustomerId equals customer.Id
         orderby EF.Functions.Collate(installation.Id, "C")
         select new InstallationView(
             installation.Id, installation.Name, installation.Country, customer.Id, customer.Name, installation.FirstSeenAt, installation.LastCheckInAt, installation.DuplicateSince != null,
-            actor.IsStaff ? db.Flags.Count(f => f.InstallationId == installation.Id && f.ClosedAt == null) : null, null)).Take(PageSize).ToListAsync(ct);
+            actor.IsStaff ? db.Flags.Count(f => f.InstallationId == installation.Id && f.ClosedAt == null) : null, null,
+            offered && db.NewestLicences().Any(l => l.InstallationId == installation.Id && l.RevokedAt == null))).Take(PageSize).ToListAsync(ct);
         var ids = read.ConvertAll(i => i.Id);
         var licences = (await (
             from licence in db.NewestLicences()

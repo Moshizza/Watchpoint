@@ -54,6 +54,10 @@
       "unavailable": "Le service de signature est injoignable. La demande garde son approbation ; réessayez plus tard.",
       "refused": "Le service de signature a refusé cette licence. Prévenez l’exploitant du portail.",
       "not_verified": "La signature n’a pas pu être vérifiée ; la licence n’a pas été enregistrée. Prévenez l’exploitant du portail."
+    },
+    "push": {
+      "unavailable": "Les codes pour les messages vers les téléphones ne sont pas configurés sur ce portail.",
+      "no_licence": "Ce site n’a pas de licence valable et ne reçoit donc pas de code."
     }
   }
 }

@@ -140,6 +140,16 @@
     "never": "Never",
     "duplicate": "This installation runs twice. Only one of them may use the licence; ask our licensing team when you need another one."
   },
+  "push": {
+    "title": "Messages to phones",
+    "about": "With this code the site registers for messages to the Watchpoint app. Paste it in Watchpoint under System, Notifications, Mobile push. It works for this installation only.",
+    "create": "Create a code",
+    "again": "Create a new code",
+    "code": "Code for messages to phones",
+    "until": "Good until {time}",
+    "copy": "Copy",
+    "copied": "Copied."
+  },
   "licence": {
     "title": "Licence",
     "none": "This site has no licence yet.",

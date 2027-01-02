@@ -92,4 +92,7 @@ internal sealed class IssuedLicence
     public DateTimeOffset IssuedAt { get; init; }
 
     public DateTimeOffset? RevokedAt { get; set; }
+
+    /// <summary>When the push relay heard that it was taken back.</summary>
+    public DateTimeOffset? RelayToldAt { get; set; }
 }

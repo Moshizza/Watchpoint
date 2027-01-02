@@ -58,7 +58,7 @@ internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer 
             }
         }
 
-        if (channel == ChannelKind.Sms)
+        if (channel is ChannelKind.Sms or ChannelKind.Push)
         {
             if (instance?.Document.Sms?.Short == true && request.Kind != NotificationKind.ContactVerification)
             {

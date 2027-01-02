@@ -663,6 +663,27 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task PSH_U_059_Mobile_push_as_it_stands()
+    {
+        var source = new FakeNotifications();
+        async Task<(HealthStatus?, string?)> Of(NotificationPushSample push)
+        {
+            source.Sample = new NotificationSample(0, null, [], Push: push);
+            var item = (await RunAsync(new NotificationsCollector(source)))["notifications.push"];
+            return (item.Status, item.Message?.Key);
+        }
+
+        source.Sample = new NotificationSample(0, null, []);
+        (await RunAsync(new NotificationsCollector(source))).ShouldNotContainKey("notifications.push", "the site does not use it");
+        (await Of(new(null, null, null, 0))).ShouldBe((HealthStatus.Ok, null));
+        (await Of(new("not_registered", null, null, 0))).ShouldBe((HealthStatus.Warning, "health.messages.notificationsPush"));
+        (await Of(new("licence_revoked", null, null, 2))).ShouldBe((HealthStatus.Error, "health.messages.notificationsPush"));
+        (await Of(new(null, null, At(0).AddHours(-23), 0))).ShouldBe((HealthStatus.Warning, "health.messages.notificationsPushThrottled"));
+        (await Of(new(null, null, At(0).AddHours(-25), 0))).ShouldBe((HealthStatus.Ok, null));
+        (await Of(new(null, null, null, 2))).ShouldBe((HealthStatus.Warning, "health.messages.notificationsPushPending"));
+    }
+
+    [Fact]
     public async Task HLT_U_098_The_reader_of_alarm_records_is_behind()
     {
         var source = new FakeNotifier();

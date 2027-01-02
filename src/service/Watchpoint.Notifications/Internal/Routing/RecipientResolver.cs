@@ -21,6 +21,7 @@ namespace Watchpoint.Notifications.Internal.Routing;
 /// <param name="Channels">The channels when the request names none: subscription channels, else preferred channels for the kind.</param>
 /// <param name="QuietCalendar">The quiet-hours calendar.</param>
 /// <param name="DeliverLater">Delay rather than drop during quiet hours.</param>
+/// <param name="HasPhone">Whether the app is on a phone of the user.</param>
 internal sealed record ResolvedRecipient(
     string Key,
     string Kind,
@@ -35,7 +36,8 @@ internal sealed record ResolvedRecipient(
     string TimeZone,
     IReadOnlyList<ChannelKind> Channels,
     string? QuietCalendar,
-    bool? DeliverLater)
+    bool? DeliverLater,
+    bool HasPhone = false)
 {
     public UserId? User => Kind == "user" && Id is { } id ? UserId.From(id) : null;
 
@@ -48,7 +50,7 @@ internal sealed record ResolvedRecipient(
         ChannelKind.Email when Email is { Length: > 0 } && (EmailVerified || allowUnverified) => Email,
         ChannelKind.Sms when Phone is { Length: > 0 } && (PhoneVerified || allowUnverified) => Phone,
         ChannelKind.Webhook => Webhook,
-        ChannelKind.Push when User is { } u => u.Value.ToString(),
+        ChannelKind.Push when HasPhone && User is { } u => u.Value.ToString(),
         _ => null,
     };
 }
@@ -128,7 +130,8 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
         return new ResolvedRecipient("user:" + id.Value, "user", id.Value, user.DisplayName, email,
             email is not null && verified.Contains((id.Value, ChannelKind.Email, email)), phone,
             phone is not null && verified.Contains((id.Value, ChannelKind.Sms, phone)), null,
-            user.Language, user.TimeZone ?? siteTimeZone(), settings.ChannelsFor(kind), settings.QuietCalendar, settings.DeliverLater);
+            user.Language, user.TimeZone ?? siteTimeZone(), settings.ChannelsFor(kind), settings.QuietCalendar, settings.DeliverLater,
+            verified.Contains((id.Value, ChannelKind.Push, id.Value.ToString())));
     }
 
     private void Expand(RecipientRef r, NotificationKind kind, Snapshot config, IReadOnlySet<(Guid, ChannelKind, string)> verified, DateTimeOffset now,

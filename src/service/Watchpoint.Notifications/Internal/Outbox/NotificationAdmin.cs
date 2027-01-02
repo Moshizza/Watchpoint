@@ -79,6 +79,11 @@ internal sealed class NotificationAdmin(
             return Error.Unavailable(NotificationErrors.ChannelUnavailable, ("instance", instance));
         }
 
+        if (channel.Kind == ChannelKind.Push)
+        {
+            address = actor.Value.ToString(); // One's own phones only.
+        }
+
         var valid = channel.Kind switch
         {
             ChannelKind.Email => Configuration.ChannelValidator.EmailRegex().IsMatch(address ?? string.Empty),

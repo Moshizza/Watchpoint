@@ -42,6 +42,7 @@ jobs:
       specs: ${{ steps.decide.outputs.specs }}
       e2e: ${{ steps.decide.outputs.e2e }}
       portal: ${{ steps.decide.outputs.portal }}
+      pushrelay: ${{ steps.decide.outputs.pushrelay }}
       quick: ${{ steps.decide.outputs.quick }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,7 +102,7 @@ jobs:
         run: |
           mkdir -p ci-output/tests
           find tests -path '*/bin/Release/net10.0/*Tests.dll' > ci-output/test-assemblies
-          for project in $(git ls-files 'tests/*.csproj' ':!tests/portal' | xargs grep -l 'Include="xunit.v3"' | xargs grep -l '<OutputType>Exe'); do
+          for project in $(git ls-files 'tests/*.csproj' ':!tests/portal' ':!tests/pushrelay' | xargs grep -l 'Include="xunit.v3"' | xargs grep -l '<OutputType>Exe'); do
             grep -q "/$(basename "$project" .csproj)\.dll$" ci-output/test-assemblies || { echo "::error::$project has no test assembly named *Tests.dll."; exit 1; }
           done
           xargs -P 4 -I{} sh -c 'dotnet "$1" -list full/json > "ci-output/tests/$(basename "$1" .dll).json"' _ {} < ci-output/test-assemblies
@@ -409,6 +410,40 @@ jobs:
           WATCHPOINT_REQUIRE_CONTAINERS: "1"
         run: dotnet test --solution "$SOLUTION" --no-build --configuration Release
 
+  # The push relay is a product of its own too (PSH §3), on its own PostgreSQL container.
+  pushrelay:
+    name: Push relay
+    needs: changes
+    if: ${{ needs.changes.outputs.pushrelay == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      SOLUTION: src/pushrelay/PushRelay.slnx
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-pushrelay-${{ runner.os }}-${{ hashFiles('src/pushrelay/**/packages.lock.json', 'tests/pushrelay/**/packages.lock.json') }}
+          restore-keys: nuget-pushrelay-${{ runner.os }}-
+
+      - name: Restore
+        run: dotnet restore "$SOLUTION"
+
+      - name: Build (warnings as errors)
+        run: dotnet build "$SOLUTION" --no-restore --configuration Release
+
+      - name: Test
+        env:
+          WATCHPOINT_REQUIRE_CONTAINERS: "1"
+        run: dotnet test --solution "$SOLUTION" --no-build --configuration Release
+
   ui:
     name: UI lint, type-check, tests, build
     needs: changes
@@ -696,7 +731,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [changes, build, unit, service, specs, portal, dotnet-windows, ui, e2e, secret-scan, semgrep]
+    needs: [changes, build, unit, service, specs, portal, pushrelay, dotnet-windows, ui, e2e, secret-scan, semgrep]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

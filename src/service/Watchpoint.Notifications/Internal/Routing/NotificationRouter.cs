@@ -146,8 +146,8 @@ internal sealed partial class NotificationRouter(
         void AddMessages(ResolvedRecipient recipient)
         {
             var channels = request.Channels ?? recipient.Channels;
-            // Critical fallback candidates (spec NOT §7): the recipient's other channels with an address, e-mail → SMS by default.
-            var usable = recipient.Channels.Concat([ChannelKind.Email, ChannelKind.Sms]).Distinct()
+            // Critical fallback candidates (spec NOT §7): the recipient's other channels with an address, e-mail → SMS → push by default.
+            var usable = recipient.Channels.Concat([ChannelKind.Email, ChannelKind.Sms, ChannelKind.Push]).Distinct()
                 .Where(c => !channels.Contains(c) && request.Kind != NotificationKind.ContactVerification && recipient.AddressFor(c) is not null).ToList();
             others[recipient.Key] = usable;
             foreach (var channel in channels)
@@ -190,6 +190,7 @@ internal sealed partial class NotificationRouter(
                     ChannelInstance = instance?.Document.InstanceId,
                     Culture = rendered.Culture,
                     TimeZone = recipient.TimeZone,
+                    QuietCalendar = channel == ChannelKind.Push ? recipient.QuietCalendar : null,
                     Subject = rendered.Subject,
                     Body = rendered.Body,
                     TextBody = rendered.TextBody,

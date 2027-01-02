@@ -11,7 +11,7 @@ company's sign-in provider (OpenID Connect, with a second factor), and an HSM or
 
 1. Build the images with `build.sh <tag>` (needs the .NET SDK, Node, pnpm and Docker, in the versions of the repository), and copy `compose.yaml` into a folder on the machine that only the administrator may read.
 2. Run `prepare.sh <that folder>`. It makes the folder `secrets` with the passwords of the database, the certificates with which portal and
-   signer know each other (valid for three years), and the key with which the portal signs its answers to check-ins (`answer-key`).
+   signer know each other (valid for three years), and the key with which the portal signs its answers to check-ins (`answer-key`) and its codes for the push relay (`push-key`).
 3. Write into `secrets` what only you know: `token-pin`, `sign-in-secret` (the client secret of the provider) and `mail-password`.
    No secret belongs in a setting or on a command line.
 4. Copy `portal.example.env` to `portal.env` and `signer.example.env` to `signer.env`, and fill them in.
@@ -36,6 +36,13 @@ docker compose run --rm --no-deps portal answer-key
 It goes into a release too, under the id in `Portal__CheckIn__KeyId`. Until sites have that release, no online licence can check in with them;
 so this comes before the first online licence is issued. The portal says at its start when the product does not know the key.
 
+A third key, `secrets/push-key`, signs the codes with which sites register for messages to phones. Nobody gets a code until
+`Portal__PushRelay__KeyId` is set. This shows its public half, which goes into the settings of the push relay under the same id:
+
+```bash
+docker compose run --rm --no-deps portal push-key
+```
+
 The signer can use a key file instead (`make-key`), but only for trying things out: in production it refuses to start with one.
 
 ### Start
@@ -54,7 +61,7 @@ docker compose up --detach --wait
   signer, e-mails that were not sent. The signer sends nothing: its network has no way out, so watch its log.
 - Look at once at: **6051** (the signer was asked to sign another content under a number that it signed before: after a restore expected, else
   somebody may have taken over the portal), **6052** (too many signatures in an hour), **6047** (the portal got a licence that the product
-  would refuse) and **6053** (below).
+  would refuse) and **6053** (below). When **6054** or **6055** comes again and again, the push relay does not know which licences were taken back: its address or the key in its settings is wrong, or it is older than the portal.
 
 ## Copies
 
@@ -123,7 +130,9 @@ The signer writes 6053 when it starts without its file. That is right at the fir
 
 ## Changes
 
-- **New version**: build, write the new `TAG` into `.env`, take the copies, `docker compose up --detach --wait`.
+- **New version**: build, write the new `TAG` into `.env`, take the copies, `docker compose up --detach --wait`. The push relay is updated before
+  the portal. A folder `secrets` from before the push relay needs its key once: `openssl rand -base64 32 > secrets/push-key`, readable like the
+  others.
 - **New signing key**: make it in the token, bring its public half into a release, wait until sites have the release, change
   `Portal__Signer__KeyId`, start again. Old licences stay valid.
 - **New key for the answers to check-ins**: write the output of `openssl rand -base64 32` into a new file, bring its public half into a release beside

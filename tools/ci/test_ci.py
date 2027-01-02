@@ -239,8 +239,23 @@ class Changes(unittest.TestCase):
         self.assertEqual(decide("README.md"), (False, False, False))
         self.assertTrue(changes.decide("push", [])["portal"])
 
+    def test_the_push_relay_needs_only_its_own_job(self):
+        def decide(*files):
+            decided = changes.decide("pull_request", list(files))
+            return decided["code"], decided["e2e"], decided["portal"], decided["pushrelay"]
+
+        self.assertEqual(decide("src/pushrelay/Watchpoint.PushRelay/Program.cs", "tests/pushrelay/a.cs", "Architecture/specs/PSH-push-relay.md"), (False, False, False, True))
+        self.assertEqual(decide("src/portal/Watchpoint.Portal/Program.cs"), (False, False, True, False))
+        self.assertEqual(decide("src/service/Watchpoint.Registry/a.cs"), (True, True, False, False))
+        self.assertEqual(decide("src/service/Watchpoint.Licensing.Format/a.cs"), (True, True, True, True))
+        # The node in its tests is built from these (PSH-I-001).
+        for folder in ("Notifications/Internal", "Storage", "Storage.Postgres/Internal", "Audit.Contracts", "Identity/Contracts", "Rights/Contracts", "Secrets/Contracts"):
+            self.assertEqual(decide(f"src/service/Watchpoint.{folder}/a.cs"), (True, True, False, True))
+        self.assertEqual(decide("src/service/Watchpoint.Identity/Internal/a.cs"), (True, True, False, False))
+        self.assertTrue(changes.decide("push", [])["pushrelay"])
+
     def test_draft_is_quick_and_still_says_what_it_needs(self):
-        self.assertEqual({"code": True, "specs": False, "e2e": True, "portal": False, "quick": True}, changes.decide("pull_request", ["src/a.cs"], draft=True))
+        self.assertEqual({"code": True, "specs": False, "e2e": True, "portal": False, "pushrelay": False, "quick": True}, changes.decide("pull_request", ["src/a.cs"], draft=True))
         for event in ("push", "workflow_dispatch"):
             self.assertFalse(changes.decide(event, [], draft=True)["quick"], event)
 
@@ -296,7 +311,7 @@ class Proof(unittest.TestCase):
 
     def test_green_full_run_of_the_same_content(self):
         self.assertEqual("https://run/7", self.find())
-        self.assertEqual({"code": False, "specs": False, "e2e": False, "portal": False, "quick": False}, changes.decide("push", [], tested="https://run/7"))
+        self.assertEqual({"code": False, "specs": False, "e2e": False, "portal": False, "pushrelay": False, "quick": False}, changes.decide("push", [], tested="https://run/7"))
 
     def test_anything_else_is_no_proof(self):
         for conclusion in ("failure", "cancelled", "timed_out", "skipped", "neutral", "action_required", None):

@@ -424,7 +424,22 @@ internal sealed class NotificationsCollector(INotificationHealthSource? source) 
                 s.RostersWithoutFallback.Count > 0 ? Texts.Says("rosterWithoutFallback", ("rosters", string.Join(", ", s.RostersWithoutFallback))) : null, "health.notifications"),
             Quotas(s.Quotas ?? new NotificationQuotaSample(0, 0, [])),
             .. (s.Modems ?? []).Select(Modem),
+            .. s.Push is { } push ? [Push(push, at)] : Array.Empty<HealthReading>(),
         ];
+    }
+
+    /// <summary>Red when nothing can be sent, with what helps; a warning when some phones get nothing.</summary>
+    private HealthReading Push(NotificationPushSample p, DateTimeOffset at)
+    {
+        var (status, message) = p switch
+        {
+            { Problem: "not_registered" } => (HealthStatus.Warning, Texts.Says("notificationsPush", ("problem", p.Problem))),
+            { Problem: { } problem } => (HealthStatus.Error, Texts.Says("notificationsPush", ("problem", problem), ("since", p.Since))),
+            { ThrottledAt: { } last } when last > at - Period => (HealthStatus.Warning, Texts.Says("notificationsPushThrottled", ("latest", last))),
+            { Pending: > 0 } => (HealthStatus.Warning, Texts.Says("notificationsPushPending", ("count", p.Pending))),
+            _ => (HealthStatus.Ok, null),
+        };
+        return new("notifications.push", Category, Texts.Item("notificationsPush"), [], status, message, "health.notifications");
     }
 
     /// <summary>One item for a modem: red when it cannot send, a warning when the signal is so weak that it soon may not.</summary>

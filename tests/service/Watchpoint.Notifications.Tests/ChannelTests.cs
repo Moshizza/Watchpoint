@@ -313,7 +313,7 @@ public sealed class ChannelTests : IDisposable
             ["/webhook/url:insecure_not_allowed", "/webhook/preset:unsupported", "/webhook/timeoutSeconds:out_of_range"]);
         (await Problems(new ChannelDocument("hook", ChannelKind.Webhook, Webhook: new WebhookSettings("https://x.example/h", BodyTemplate: "{{#open}}")))).ShouldBe(["/webhook/bodyTemplate:template"]);
         (await Problems(new ChannelDocument("sms-1", ChannelKind.Sms))).ShouldBe(["/sms:missing"]);
-        (await Problems(new ChannelDocument("push-1", ChannelKind.Push))).ShouldBe(["/kind:unsupported"]);
+        (await Problems(new ChannelDocument("push-1", ChannelKind.Push))).ShouldBeEmpty();
         (await Problems(new ChannelDocument("hook", ChannelKind.Webhook))).ShouldBe(["/webhook:missing"]);
 
         // As the CFG object type: problems, unique instance ids, permissions; published through the applier into the store.
