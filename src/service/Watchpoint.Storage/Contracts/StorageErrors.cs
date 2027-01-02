@@ -34,6 +34,9 @@ public static class StorageErrors
     /// <summary><c>storage.write.busy</c>.</summary>
     public const string WriteBusyCode = "storage.write.busy";
 
+    /// <summary><c>storage.write.unconfirmed</c>.</summary>
+    public const string WriteUnconfirmedCode = "storage.write.unconfirmed";
+
     /// <summary><c>storage.state.batch_too_large</c>.</summary>
     public const string StateBatchTooLargeCode = "storage.state.batch_too_large";
 
@@ -110,6 +113,10 @@ public static class StorageErrors
     /// <summary>The database ended the transaction because of another one (<see cref="WriteCollision"/>): nothing of it is written, the same request can be sent again.</summary>
     /// <returns>The error.</returns>
     public static Error WriteBusy() => Error.Create(ErrorKind.Conflict, WriteBusyCode);
+
+    /// <summary>The write is on one of the two database servers only (<see cref="UnconfirmedWrite"/>): it may stay, and it may be lost. Nobody sends it again without looking.</summary>
+    /// <returns>The error.</returns>
+    public static Error WriteUnconfirmed() => Error.Create(ErrorKind.Unavailable, WriteUnconfirmedCode);
 
     /// <summary>A module registered no context for the configured provider.</summary>
     /// <param name="module">The module.</param>

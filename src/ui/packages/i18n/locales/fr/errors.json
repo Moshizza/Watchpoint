@@ -656,7 +656,8 @@
       "program_too_old": "Ce programme a la version {program}, mais la base de données a été migrée par la version {database}. Installez la version {database} ou restaurez une sauvegarde faite avec {program}."
     },
     "write": {
-      "busy": "Une autre modification était enregistrée au même moment ; la vôtre n'a pas été terminée. Vérifiez l'état actuel, puis réessayez."
+      "busy": "Une autre modification était enregistrée au même moment ; la vôtre n'a pas été terminée. Vérifiez l'état actuel, puis réessayez.",
+      "unconfirmed": "Le deuxième serveur de base de données n'a pas répondu à temps : il n'est pas certain que votre dernière modification soit conservée. Vérifiez l'état actuel avant de réessayer."
     }
   },
   "rights": {

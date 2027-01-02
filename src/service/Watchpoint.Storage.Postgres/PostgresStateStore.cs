@@ -7,7 +7,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Storage.Postgres;
 
 /// <summary>State snapshots in <c>wp_state.items</c> and <c>wp_state.checkpoints</c> (spec STO §7.3).</summary>
-internal sealed partial class PostgresStateStore(NpgsqlDataSource source) : IStateStore
+internal sealed partial class PostgresStateStore(PostgresSource source) : IStateStore
 {
     private const string UpsertSql = """
         INSERT INTO wp_state.items (kind, key, partition, payload, sequence, updated_at)
@@ -42,7 +42,7 @@ internal sealed partial class PostgresStateStore(NpgsqlDataSource source) : ISta
 
         // The last change of a key wins inside a batch (ON CONFLICT cannot touch a row twice in one statement).
         var upserts = batch.Upserts.GroupBy(i => (i.Kind, i.Key)).Select(g => g.Last()).ToList();
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         // First, because its row lock lets one node at a time write a partition: the check holds until the commit.
@@ -54,7 +54,7 @@ internal sealed partial class PostgresStateStore(NpgsqlDataSource source) : ISta
             command.Parameters.Add(new NpgsqlParameter<long>("collected", batch.CollectedAt));
             command.Parameters.Add(new NpgsqlParameter("stream", NpgsqlDbType.Bigint) { Value = (object?)batch.Stream ?? DBNull.Value });
             command.Parameters.Add(new NpgsqlParameter("reset", NpgsqlDbType.Bigint) { Value = (object?)batch.ResetFrom ?? DBNull.Value });
-            if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
+            if (await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false) == 0)
             {
                 return false;
             }
@@ -71,7 +71,7 @@ internal sealed partial class PostgresStateStore(NpgsqlDataSource source) : ISta
                 NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Jsonb,
             });
             command.Parameters.Add(new NpgsqlParameter<long[]>("sequences", [.. upserts.Select(i => i.Sequence)]));
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         if (batch.Deletes.Count > 0)
@@ -79,7 +79,7 @@ internal sealed partial class PostgresStateStore(NpgsqlDataSource source) : ISta
             await using var command = new NpgsqlCommand(DeleteSql, connection, transaction);
             command.Parameters.Add(new NpgsqlParameter<string[]>("kinds", [.. batch.Deletes.Select(d => d.Kind)]));
             command.Parameters.Add(new NpgsqlParameter<Guid[]>("keys", [.. batch.Deletes.Select(d => d.Key)]));
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         if (BeforeCommit is { } hook)
@@ -87,7 +87,7 @@ internal sealed partial class PostgresStateStore(NpgsqlDataSource source) : ISta
             await hook(ct).ConfigureAwait(false);
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         return true;
     }
 
@@ -96,7 +96,7 @@ internal sealed partial class PostgresStateStore(NpgsqlDataSource source) : ISta
     {
         StateStoreRules.ValidateName(kind, nameof(kind));
         ArgumentNullException.ThrowIfNull(partitions);
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             "SELECT kind, key, partition, payload::text, sequence FROM wp_state.items WHERE kind = @kind AND partition = ANY(@partitions)", connection);
         command.Parameters.Add(new NpgsqlParameter<string>("kind", kind));
@@ -111,7 +111,7 @@ internal sealed partial class PostgresStateStore(NpgsqlDataSource source) : ISta
     public async Task<IReadOnlyDictionary<int, long>> ReadCheckpointsAsync(string consumer, CancellationToken ct)
     {
         StateStoreRules.ValidateName(consumer, nameof(consumer));
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("SELECT partition, sequence FROM wp_state.checkpoints WHERE consumer = @consumer", connection);
         command.Parameters.Add(new NpgsqlParameter<string>("consumer", consumer));
         var checkpoints = new Dictionary<int, long>();
@@ -127,7 +127,7 @@ internal sealed partial class PostgresStateStore(NpgsqlDataSource source) : ISta
     public async Task<IReadOnlyDictionary<int, long>> ReadStreamsAsync(string consumer, CancellationToken ct)
     {
         StateStoreRules.ValidateName(consumer, nameof(consumer));
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("SELECT partition, stream FROM wp_state.checkpoints WHERE consumer = @consumer AND stream IS NOT NULL", connection);
         command.Parameters.Add(new NpgsqlParameter<string>("consumer", consumer));
         var streams = new Dictionary<int, long>();

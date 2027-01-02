@@ -325,7 +325,15 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
                 AuditLog.BatchFailed(_logger, ex.GetType().Name);
                 await Task.Delay(delay, _clock, ct).ConfigureAwait(false);
                 delay = TimeSpan.FromSeconds(Math.Min(30, delay.TotalSeconds * 2));
-                if (rows.Count > 0 && await CommittedAsync(rows, ct).ConfigureAwait(false))
+                var committed = rows.Count == 0 ? false : await CommittedAsync(rows, ct).ConfigureAwait(false) ?? await CommittedAsync(rows, ct).ConfigureAwait(false);
+                while (committed is null)
+                {
+                    await Task.Delay(delay, _clock, ct).ConfigureAwait(false);
+                    delay = TimeSpan.FromSeconds(Math.Min(30, delay.TotalSeconds * 2));
+                    committed = await CommittedAsync(rows, ct).ConfigureAwait(false);
+                }
+
+                if (committed == true)
                 {
                     break;
                 }
@@ -371,10 +379,11 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
     }
 
     /// <summary>
-    /// After a failed append, reloads the head: whether the attempt had committed after all. A store that still fails
-    /// here leaves the head as it was and the batch is tried again; it must not end the writer loop.
+    /// After a failed append, reloads the head: whether the attempt had committed after all. A store that still fails here must not end the
+    /// writer loop, and it must not let the batch be written again either: sealed anew it has another hash, and the first one would not be known any more.
     /// </summary>
-    private async Task<bool> CommittedAsync(List<AuditRow> rows, CancellationToken ct)
+    /// <returns>Whether it is stored, or <see langword="null"/> while nobody can say: then the same question is asked again.</returns>
+    private async Task<bool?> CommittedAsync(List<AuditRow> rows, CancellationToken ct)
     {
         AuditChainHead? head;
         try
@@ -384,7 +393,7 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             AuditLog.BatchFailed(_logger, ex.GetType().Name);
-            return false;
+            return null;
         }
 
         _head = head;

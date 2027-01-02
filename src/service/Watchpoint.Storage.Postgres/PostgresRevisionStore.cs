@@ -5,7 +5,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Storage.Postgres;
 
 /// <summary>The revisions of the configuration (spec STO §7.4): one row per part, raised by a trigger before every statement that writes a table of the part.</summary>
-internal sealed class PostgresRevisionStore(NpgsqlDataSource source) : IRevisionStore
+internal sealed class PostgresRevisionStore(PostgresSource source) : IRevisionStore
 {
     /// <summary>The name of the trigger on every table.</summary>
     public const string TriggerName = "wp_module_revision";
@@ -13,14 +13,14 @@ internal sealed class PostgresRevisionStore(NpgsqlDataSource source) : IRevision
     public async Task InstallAsync(IReadOnlyCollection<RevisionedTable> tables, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(tables);
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, PostgresProvider.EmbeddedSql("module-revisions.sql"), ct).ConfigureAwait(false);
         await using (var parts = new NpgsqlCommand(
             "INSERT INTO wp_config.module_revisions (module, revision, revision_before) SELECT unnest(@parts), 1, 1 ON CONFLICT (module) DO NOTHING", connection, transaction))
         {
             parts.Parameters.AddWithValue("parts", tables.Select(t => t.Part).Distinct(StringComparer.Ordinal).ToArray());
-            await parts.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await parts.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         foreach (var table in tables)
@@ -28,12 +28,12 @@ internal sealed class PostgresRevisionStore(NpgsqlDataSource source) : IRevision
             await InstallAsync(connection, transaction, table, ct).ConfigureAwait(false);
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyDictionary<string, long>> ReadAsync(CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("SELECT module, revision FROM wp_config.module_revisions", connection);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         var revisions = new Dictionary<string, long>(StringComparer.Ordinal);
@@ -117,7 +117,7 @@ internal sealed class PostgresRevisionStore(NpgsqlDataSource source) : IRevision
     private static async Task ExecuteAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, CancellationToken ct)
     {
         await using var command = new NpgsqlCommand(sql, connection, transaction);
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     private static string Identifier(string name) => "\"" + name.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"";

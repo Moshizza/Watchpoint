@@ -130,7 +130,8 @@ A test compares this list with the code (AUD-U-026). Some actions are listed and
 5. `Critical` records are flushed immediately (no 50 ms wait) and also logged at Warning; `WriteAsync` returns once such a
    record is stored (or after the channel wait, when the store is down — the record stays queued).
 6. A failed batch is retried with back-off (1 s doubling to 30 s); after a failure the writer re-reads the chain head, and a
-   batch that had in fact committed is not written twice, so sequences never have gaps or duplicates. A crash between
+   batch that had in fact committed is not written twice, so sequences never have gaps or duplicates. While the head
+   cannot be read, it asks again and writes nothing: sealed anew, the batch would not recognise its first try (T9.04). A crash between
    ingesting a fallback file and deleting it can ingest its records twice (at-least-once; the chain stays valid).
 7. **A record with an id is stored once** (T2.01b), whichever node writes it again: before a batch is sealed, the ids that are stored already,
    in any chain, are left out. If another node stores one in between, the unique index refuses the batch and the next try leaves it out.

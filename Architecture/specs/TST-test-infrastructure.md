@@ -68,7 +68,8 @@ src/service/
 │   ├── BlockingWaitAnalyzer.cs           WP0004
 │   ├── SleepInTestsAnalyzer.cs           WP0005
 │   ├── SyncDatabaseAccessAnalyzer.cs     WP0006
-│   └── TimeAsTextAnalyzer.cs             WP0007
+│   ├── TimeAsTextAnalyzer.cs             WP0007
+│   └── UnconfirmedWriteAnalyzer.cs       WP0008
 └── Watchpoint.Analyzers.CodeFixes/       code fixes (separate assembly: they need Workspaces, which the command-line compiler does not load — RS1038)
     └── WallClockCodeFixProvider.cs       WP0003 fix
 ```
@@ -316,6 +317,7 @@ automatically.
 | WP0005 | Error | `Thread.Sleep` and `Task.Delay` without a `TimeProvider` argument are forbidden in tests | Test projects |
 | WP0006 | Error | Synchronous database access: EF Core, ADO.NET and Npgsql methods that have an `…Async` counterpart, and queries (`IQueryable`) run by a LINQ operator or a `foreach`. SQLite files are exempt; an exception needs `#pragma warning disable WP0006` with its reason (T1.10c) | `src/` |
 | WP0007 | Error | A time made into text among the arguments of an error or a message (`ToString`, an interpolation, `UtcDateTimeOffsetConverter.Format`): the argument is the `DateTimeOffset` (K §5.4). A text made in a variable first, or passed through a method that takes a text, is not seen | Product projects |
+| WP0008 | Error | A write of the database driver that nobody asks about: `DbTransaction.CommitAsync`, `NpgsqlCommand`/`NpgsqlBatch.ExecuteNonQueryAsync`, `NpgsqlDataSource.OpenConnectionAsync` (STO §7.7). The transactions of EF Core and SQLite files are exempt, and the portal, which has one database | `src/service` |
 
 Each analyzer ships with a code-fix where obvious: WP0003 → use the `TimeProvider` in scope (field,
 property, parameter or local), else `TimeProvider.System`. A test that checks `default(Result)` on

@@ -10,7 +10,7 @@ namespace Watchpoint.Storage.Postgres.History;
 /// partitions otherwise. Bulk writes use binary COPY into a temporary table and one <c>INSERT … SELECT … ON CONFLICT</c>
 /// per batch, in one transaction.
 /// </summary>
-internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, DatabaseGate gate) : IHistoryStore, IHistoryPrivacyStore, IHistoryArchiveStore
+internal sealed partial class PostgresHistoryStore(PostgresSource source, DatabaseGate gate) : IHistoryStore, IHistoryPrivacyStore, IHistoryArchiveStore
 {
     private const string EventColumns =
         "time, id, seq, kind, category, severity, source_time, entity_id, entity_kind, server_id, location_id, location_ids, type_id, tag_keys, " +
@@ -46,7 +46,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, Data
 
     private async Task MakeSchemaAsync(DateTimeOffset now, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_schema'))", ct).ConfigureAwait(false);
         var newer = await gate.IsNewerAsync(ct).ConfigureAwait(false);
@@ -89,7 +89,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, Data
             }
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<int> WriteEventsAsync(IReadOnlyList<HistoryEventRow> rows, CancellationToken ct)
@@ -330,7 +330,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, Data
             return result;
         }
 
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("SELECT id, min(time) FROM wp_history.commands WHERE id = ANY(@ids) GROUP BY id", connection);
         command.Parameters.Add(new NpgsqlParameter<Guid[]>("ids", [.. ids]));
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -349,7 +349,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, Data
             return [];
         }
 
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             """
             SELECT p.time, p.device_id, p.path, p.v_num, p.v_text, p.v_bool, p.v_json::text, p.quality, p.source_time, p.record_id
@@ -374,7 +374,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, Data
 
     public async Task<IReadOnlyList<HistoryPolicyOverrideRow>> GetPolicyOverridesAsync(CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("SELECT scope, key, path, policy::text FROM wp_history.policy_overrides", connection);
         var result = new List<HistoryPolicyOverrideRow>();
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -388,10 +388,10 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, Data
 
     private async Task<int> InTransactionAsync(Func<NpgsqlConnection, NpgsqlTransaction, Task<int>> work, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         var result = await work(connection, transaction).ConfigureAwait(false);
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         return result;
     }
 
@@ -401,7 +401,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source, Data
     private static async Task<int> ExecuteAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string sql, CancellationToken ct)
     {
         await using var command = new NpgsqlCommand(sql, connection, transaction);
-        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     private static async Task<HashSet<string>> ExistingTablesAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, CancellationToken ct)

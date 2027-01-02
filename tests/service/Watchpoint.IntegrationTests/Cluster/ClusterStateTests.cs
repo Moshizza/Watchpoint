@@ -216,7 +216,7 @@ public sealed class ClusterStateTests(PostgresContainerFixture postgres)
             await schema.ExecuteNonQueryAsync(Ct);
         }
 
-        var store = new PostgresStateStore(source);
+        var store = new PostgresStateStore(new PostgresSource(source));
         var id = Guid.NewGuid().ToString("N")[..8];
         var pipeline = new PipelineOptions
         {

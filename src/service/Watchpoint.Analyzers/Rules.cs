@@ -54,6 +54,12 @@ public static class Rules
         "A time in an error or a message stays a time",
         "A {0} is made into text among the arguments of an error or a message; give the DateTimeOffset itself");
 
+    /// <summary>WP0008: a write of the database driver itself, which nobody asks whether it was confirmed.</summary>
+    public static readonly DiagnosticDescriptor UnconfirmedWrite = Create(
+        "WP0008",
+        "Ask whether the write was confirmed",
+        "'{0}' of the driver reports a write as done that only one server has; use {1}");
+
     /// <summary>Returns whether the analysed project is test code (under <c>tests/</c>).</summary>
     /// <param name="options">The analyzer options.</param>
     /// <returns><see langword="true"/> for test code.</returns>

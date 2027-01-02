@@ -174,8 +174,7 @@ outside Development.
 
 - One `NpgsqlDataSource` per database definition (built with `NpgsqlDataSourceBuilder`),
   `Pooling=true`, `Maximum Pool Size` from settings (default 50), `Timeout=15`,
-  `Command Timeout=30`, `Keepalive=30`, `Target Session Attributes=primary` when
-  `AdditionalHosts` is non-empty.
+  `Command Timeout=30`, `Keepalive=30`. With `AdditionalHosts` there is one for each server, with other times (§7.8).
 - The probe lists installed extensions; **optional** `timescaledb` sets the `TimeSeriesExtension`
   capability (and compression/continuous aggregates). Missing `timescaledb` is a warning
   (`STO1203`), not an error. `pgcrypto` is not required: `gen_random_uuid()` is built into
@@ -502,6 +501,69 @@ An `IOException` of 2 and 3 carries the error number of the system in `HResult`,
 
 A file system that knows neither (some network and cloud folders) can only look first: there two that finish in the same moment are not kept apart.
 
+### 7.7 A write that only one of two servers has (T9.04, ADR-006)
+
+With two database servers a commit waits until both have it. PostgreSQL gives the wait up when the command takes longer than its time, when its caller cancels it, or when somebody
+ends it on the server. It then answers **success**, with a warning beside it: the write is on one server only. When that one is lost, the write is gone. So such a write is **unanswered**:
+never told as done, and never simply done again.
+
+**One place asks.** `UnconfirmedWrite` (contract) and the provider of PostgreSQL look after every write whether the warning came, and throw `UnconfirmedWriteException`. It is a
+`DbException` that passes (`IsTransient`): who knows a connection that is lost at the commit treats it the same. The warning is known by the function of the server that writes it, not by its
+text, which is in the language of the server.
+
+| Write | Who asks |
+|---|---|
+| EF Core: `SaveChanges`, a transaction, `ExecuteUpdate`, `ExecuteDelete`, SQL | an interceptor in every context; a module does nothing. The exception comes without the `DbUpdateException` that EF Core puts around it, because most who catch that one take it as "another one stored the row first" |
+| The driver: a transaction | `CommitConfirmedAsync` instead of `CommitAsync` |
+| The driver: a command of its own | `ExecuteConfirmedAsync` instead of `ExecuteNonQueryAsync`, on a connection of `OpenAsync` |
+
+The analyzer refuses the three calls of the driver that go around it (WP0008, TST §7).
+
+**What is found is not yet done.** After an unanswered write everybody can read the row. Who tries again finds it "already there", writes nothing, and a commit that wrote nothing does not
+wait: the same write would be told as done although one server has it. So the process remembers for each database that something is **owed**. Until it is paid, every commit, every update that finds nothing
+to change and every insert that meets an existing row first writes a small mark into the log of the database, which waits for the second server and so for everything before it. Who looks for
+a write of before without writing calls `ConfirmEarlierAsync` (the head of the audit chain, the version of a publish). Who only reads does not wait. With two servers a commit that failed
+in any other way (the connection was lost) is owed too. While nothing is owed this costs the look at two numbers: no query, no commit that waits longer.
+
+**Who repeats, and who must not:**
+
+| Group | Writers | After an unanswered write |
+|---|---|---|
+| Requests of a person or a program | every endpoint of the API: configuration, rights, users, sessions, secrets, files, drafts, maintenance, exports | **Not repeated.** `503 storage.write.unconfirmed` (2040); the text asks to look first. The `Idempotency-Key` keeps this answer, so the same request does not run again (API §5.5) |
+| Direct writes of the configuration | `ConfigurationWriter` (§7.4) | **Not repeated**: its own write has raised the revision and must not be taken for one of another node |
+| Publish | `PublishOrchestrator` | **Not repeated.** It asks under the publish lock whether the version is there, confirmed; without an answer `config.publish.unconfirmed` (CFG §7.3) |
+| Commands | none in the database: they are in the event log | **Never sent again** because of the database. The first record in the history is written by the group "History" |
+| Notifications | the outbox (NOT) | The request is stored again under its id, which makes one of it. A message goes out only after its claim is **confirmed**. An unanswered "sent" stays as it is; when it is lost with the server, the claim ends and the message goes out a second time: rather twice than never |
+| Audit trail | `AuditWriter` (AUD §5) | The batch is written again **only when it is known not to be there**. It asks the head of the chain until there is an answer, and takes what it finds only when it is confirmed |
+| History | the consumers of the event log (HIS) | Repeated: the event is acknowledged after the commit only, and a record that is there is left as it is |
+| State and positions | snapshots (§7.2), the engine and the run history of automations, `recorded`, positions of schedules | Repeated with the next snapshot; an older one never replaces a newer one |
+| Housekeeping | retention, archive, aggregates, erasure, collection of files, cleaning | Repeated by the next pass, which looks anew at what is left |
+| Claims between nodes | exports, schedules of reports, upgrades, warnings of the licence | The claim counts as not taken; the next round finds it taken or free, confirmed |
+| Start | tables, migrations, revisions, running versions | The start waits and tries again (§6.3); every step may run twice |
+
+**Limits.** Who only reads can see a write that one server has, and it can be gone after a change of server. The memory of what is owed is that of the process: another node that finds the
+row does not know of it. When a node is stopped while the audit trail waits for an answer, the batch goes to its file and may be in the trail twice, never not at all.
+
+### 7.8 Which of several servers a node works with (T9.04, ADR-006)
+
+Only with `AdditionalHosts`. With one server nothing of this section runs: the same data source, the same settings, no query more.
+
+- The node chooses the server itself (`PostgresServers`), not the driver. It asks each one every 2 s, on a connection of its own (`watchpoint-watch`), whether it is a primary and on which **timeline**:
+  each promotion begins a new one with a higher number. Connections go to the **primary of the newest timeline** the node knows, and to no other one. An old primary that
+  nobody has stopped still answers, with old rights and old settings; it is not used, not even when the new one is away, and the log says so (1242).
+- A new connection is asked the same before it is used. When the server changes, the idle connections to the old one are closed, and the others when they are given back. A context of EF Core
+  that was made before gets a connection to the new one when it opens the next time.
+- A server without an answer for 6 s is not used any more. Who needs a connection while there is none waits up to 3 s, which is enough for an ordered change, and then gets a failure that passes, as
+  with a database that is away. A node that starts asks all servers once before it takes one.
+- **Every commit waits for the second server**: each connection starts with `synchronous_commit=on`, which counts more than the setting of the server, the database or the user. A server with `off` would answer without
+  waiting, and without the warning of §7.7. Whether there is a second server to wait for is the setting of the server.
+- **A write that hangs** on a server that is gone is given up before the other one takes its place: `Command Timeout` 20 s instead of 30, and 5 s instead of 15 to connect. The driver
+  tries to end the command on the server on a new connection first, so it is over after 25 s, at most 27 s. A commit waits 7 s at most for a standby that has just lost its network (ADR-006 §4.1). `ExtraOptions` can change both times. What was
+  given up is unanswered (§7.5, §7.7), and its connection does not go back to the pool.
+
+**Limits.** An old primary can be read for up to 2 s after a promotion, longer by what was already being read. What the node knows is in its memory: one that starts while only the old primary can be reached
+takes that one. After a restore into a new server, whose timelines begin again at 1, the nodes have to be started again.
+
 ## 8. Settings
 
 | Key | Type | Default | Notes |
@@ -514,7 +576,7 @@ A file system that knows neither (some network and cloud folders) can only look 
 | `Database:Databases:<key>:PasswordRef` | string | `bootstrap:database.default` | SEC bootstrap secret reference |
 | `Database:Databases:<key>:PasswordDev` | string | — | Development only |
 | `Database:Databases:<key>:Tls` | enum | `Prefer` (Production bundled: `Require`) | |
-| `Database:Databases:<key>:AdditionalHosts` | list | [] | `host:port` |
+| `Database:Databases:<key>:AdditionalHosts` | list | [] | `host:port` of the other servers of the same database (§7.8) |
 | `Database:Databases:<key>:MaxPoolSize` | int | 50 | 5–500 |
 | `Database:Stores:Configuration` / `State` / `History` / `Audit` | string | `default` | database key |
 | `Database:StartupWait` | duration | `PT5M` | How long start-up waits for the database before exit 75 |
@@ -533,6 +595,7 @@ A file system that knows neither (some network and cloud folders) can only look 
 | `storage.version.database_incomplete` | Conflict | A newer version began to update the database and did not finish (args `database`, `missing`; §6.3) |
 | `storage.concurrency.conflict` | PreconditionFailed | `row_version` mismatch on save (mapped by modules to `common.version.conflict`) |
 | `storage.write.busy` | Conflict | Another write was in the way and the database ended this one; nothing of that transaction is written (§7.5) |
+| `storage.write.unconfirmed` | Unavailable | One of two database servers has the write, the second one did not answer in time: it may stay, and it may be lost (§7.7). Not sent again without looking |
 | `storage.state.batch_too_large` | Validation | > 5,000 items in one batch (args `count`, `max`) |
 | `storage.module.context_missing` | Validation | A module registered no context for the configured provider (args `module`, `provider`); start-up stops with exit 78 |
 | `storage.settings.invalid` | Validation | Storage settings invalid; field errors name the keys (unknown database key, `PasswordDev` outside Development, insecure remote TLS, port/pool out of range, bad `StartupWait`) |
@@ -561,6 +624,9 @@ A file system that knows neither (some network and cloud folders) can only look 
 | 1230 | Critical | The update of the database to a newer version has not finished: what this program misses (§6.3) |
 | 1231 | Information | The database is of a newer version: this program changes none of its tables (§6.3) |
 | 1232 | Warning | Nothing written in {Part}: the database ended the write because of another one (§7.5) |
+| 1240 | Information | Database {Key} is used on server {Server} (timeline {Timeline}), §7.8 |
+| 1241 | Warning | Server {Server} is not the primary any more, and no other one is yet |
+| 1242 | Error | Server {Server} still answers as the primary with an old timeline; it is not used |
 
 Metrics (`Watchpoint.Storage`): `watchpoint.storage.snapshot.duration` (ms, tag `consumer`),
 `watchpoint.storage.snapshot.items` (counter), `watchpoint.storage.pool.busy` (gauge, tag

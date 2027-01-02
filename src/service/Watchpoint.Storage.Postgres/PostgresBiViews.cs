@@ -11,7 +11,7 @@ internal static class PostgresBiViews
     public const string Schema = "wp_bi";
 
     /// <summary>Runs a script of a store, once more without the views when they were in its way.</summary>
-    public static async Task RunAsync(NpgsqlDataSource source, Func<Task> script, CancellationToken ct)
+    public static async Task RunAsync(PostgresSource source, Func<Task> script, CancellationToken ct)
     {
         try
         {
@@ -30,7 +30,7 @@ internal static class PostgresBiViews
 
     /// <summary>Removes the views when they can be the reason of a failure, and what somebody else has built on them.</summary>
     /// <returns>Whether there were any: then it is worth trying again.</returns>
-    public static async Task<bool> RemoveAsync(NpgsqlDataSource source, Exception failure, CancellationToken ct)
+    public static async Task<bool> RemoveAsync(PostgresSource source, Exception failure, CancellationToken ct)
     {
         var cause = failure;
         while (cause is not null and not PostgresException)
@@ -43,7 +43,7 @@ internal static class PostgresBiViews
             return false;
         }
 
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var find = new NpgsqlCommand($"SELECT string_agg(c.oid::regclass::text, ', ') FROM pg_class c WHERE c.relnamespace = to_regnamespace('{Schema}') AND c.relkind = 'v' AND c.relname ~ '^v[0-9]+_'", connection);
         if (await find.ExecuteScalarAsync(ct).ConfigureAwait(false) is not string views)
         {
@@ -54,7 +54,7 @@ internal static class PostgresBiViews
 #pragma warning disable CA2100
         await using var drop = new NpgsqlCommand($"DROP VIEW IF EXISTS {views} CASCADE", connection);
 #pragma warning restore CA2100
-        await drop.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await drop.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         return true;
     }
 

@@ -34,7 +34,7 @@ public sealed class ReplacedLogIntegrationTests(PostgresContainerFixture postgre
         var options = PipelineNode.OptionsFor(nats.CreateScope(nameof(ReplacedLogIntegrationTests)));
         options.RecreateMissingAfter = TimeSpan.Zero;
         await using var node = await PipelineNode.StartAsync(
-            nats.Url, options, Ct, services => services.AddSingleton<IEventLogIdentityStore>(new PostgresStateStore(source)));
+            nats.Url, options, Ct, services => services.AddSingleton<IEventLogIdentityStore>(new PostgresStateStore(new PostgresSource(source))));
         var identity = node.Services.GetRequiredService<IEventLogIdentity>();
         await identity.StartWatchingAsync(Ct);
         var device = PipelineNode.DeviceIn(1);

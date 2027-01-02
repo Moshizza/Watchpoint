@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -46,6 +47,8 @@ internal sealed class StorageNode : IAsyncDisposable
     public IStorageStartup Startup => _services.GetRequiredService<IStorageStartup>();
 
     public IStoreConnectionFactory Connections => _services.GetRequiredService<IStoreConnectionFactory>();
+
+    public IDbContextFactory<TestModContext> Contexts => _services.GetRequiredService<IDbContextFactory<TestModContext>>();
 
     public IStorageProvider Provider => Connections.GetProvider(StoreKind.Configuration);
 

@@ -135,6 +135,39 @@ public sealed class ConfigurationWriterTests : IDisposable
     }
 
     [Fact]
+    public async Task STO_U_048_A_direct_write_whose_commit_nobody_confirmed_is_not_run_again()
+    {
+        // The own write has raised the revision: read again, it looks like one of another node.
+        var unconfirmed = await Record.ExceptionAsync(() => _writer.WriteAsync<int>(ConfigurationParts.Alarms, async (write, ct) =>
+        {
+            _runs++;
+            await InsertAsync(write, ct);
+            UnconfirmedWrite.Watch(write.Connection, new AtTheCommit(() => _provider.Revisions.Raise(ConfigurationParts.Alarms)));
+            UnconfirmedWrite.Note(write.Connection);
+            await write.CommitAsync(ct);
+            return _runs;
+        }, Ct));
+
+        UnconfirmedWrite.Is(unconfirmed).ShouldBeTrue();
+        _runs.ShouldBe(1);
+        Written().ShouldBe([1], "it may stay");
+
+        // Nothing stays held.
+        (await _writer.WriteAsync(ConfigurationParts.Alarms, (write, ct) => RunAsync(write, false, ct), Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    private sealed class AtTheCommit(Action action) : WriteConfirmation
+    {
+        public override bool HasSecond => true;
+
+        public override Task WriteMarkAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction? transaction, CancellationToken ct)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
     public async Task STO_U_038_Direct_writes_of_a_part_take_turns_on_a_node_of_its_own_too()
     {
         var (revisions, writer) = Node(clustered: false);

@@ -4,7 +4,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Storage.Postgres;
 
 /// <summary>The version of the configuration database and of the programs that run on it (spec STO §6.3). Times are the database's: the clocks of the nodes differ.</summary>
-internal sealed class PostgresVersionStore(NpgsqlDataSource source) : IVersionStore
+internal sealed class PostgresVersionStore(PostgresSource source) : IVersionStore
 {
     /// <summary>A program that has not said for so long that it runs does not count: three beats.</summary>
     internal const int SilentAfterSeconds = 180;
@@ -16,7 +16,7 @@ internal sealed class PostgresVersionStore(NpgsqlDataSource source) : IVersionSt
 
     public async Task<DatabaseVersions> ReadAsync(Guid node, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using (var exists = new NpgsqlCommand("SELECT to_regclass('wp_config.program_version') IS NOT NULL AND to_regclass('wp_config.running_programs') IS NOT NULL", connection))
         {
             if (await exists.ExecuteScalarAsync(ct).ConfigureAwait(false) is not true)
@@ -43,11 +43,11 @@ internal sealed class PostgresVersionStore(NpgsqlDataSource source) : IVersionSt
     public async Task EnterAsync(StorageProgram program, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(program);
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await using (var tables = new NpgsqlCommand(PostgresProvider.EmbeddedSql("program-versions.sql"), connection, transaction))
         {
-            await tables.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await tables.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         await SayAsync(connection, program, ct).ConfigureAwait(false);
@@ -59,26 +59,26 @@ internal sealed class PostgresVersionStore(NpgsqlDataSource source) : IVersionSt
                 "INSERT INTO wp_config.program_version (version, migrated_at) VALUES (@version, now()) ON CONFLICT (id) DO UPDATE SET version = excluded.version, migrated_at = excluded.migrated_at",
                 connection, transaction);
             command.Parameters.AddWithValue("version", program.Version.ToString());
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<Version?> BeatAsync(StorageProgram program, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(program);
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await SayAsync(connection, program, ct).ConfigureAwait(false);
         return await VersionAsync(connection, ct).ConfigureAwait(false);
     }
 
     public async Task LeaveAsync(Guid node, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("DELETE FROM wp_config.running_programs WHERE node_id = @node", connection);
         command.Parameters.AddWithValue("node", node);
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     private static async Task SayAsync(NpgsqlConnection connection, StorageProgram program, CancellationToken ct)
@@ -87,7 +87,7 @@ internal sealed class PostgresVersionStore(NpgsqlDataSource source) : IVersionSt
         command.Parameters.AddWithValue("node", program.Node);
         command.Parameters.AddWithValue("name", program.Name);
         command.Parameters.AddWithValue("version", program.Version.ToString());
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     private static async Task<Version?> VersionAsync(NpgsqlConnection connection, CancellationToken ct)

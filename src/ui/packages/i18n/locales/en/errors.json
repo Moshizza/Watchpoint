@@ -656,7 +656,8 @@
       "program_too_old": "This program is version {program}, but the database was migrated by version {database}. Install version {database}, or restore a backup made with {program}."
     },
     "write": {
-      "busy": "Something else was being saved at the same moment, so your last change was not completed. Check what is there now, then try again."
+      "busy": "Something else was being saved at the same moment, so your last change was not completed. Check what is there now, then try again.",
+      "unconfirmed": "The second database server did not answer in time, so it is not certain that your last change is kept. Check the current state before you try again."
     }
   },
   "rights": {

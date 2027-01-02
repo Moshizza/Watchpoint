@@ -23,7 +23,7 @@ public sealed class EventLogIdentityStoreTests(PostgresContainerFixture postgres
             await schema.ExecuteNonQueryAsync(Ct);
         }
 
-        IEventLogIdentityStore store = new PostgresStateStore(source);
+        IEventLogIdentityStore store = new PostgresStateStore(new PostgresSource(source));
         var at = new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
         var first = new EventLogIdentity("WP_LOG", 0, 100, 5, "a", at, null);
 

@@ -101,7 +101,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task<IHistoryArchiveSession?> TryBeginArchiveAsync(Guid node, CancellationToken ct)
     {
-        var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         try
         {
             await NoteArchiveAsync(connection, new HistoryArchiveUse(node, true, null), ct).ConfigureAwait(false);
@@ -139,10 +139,10 @@ internal sealed partial class PostgresHistoryStore
         {
             command.Parameters.AddWithValue("node", use.Node);
             command.Parameters.Add(new NpgsqlParameter("keep", NpgsqlDbType.Interval) { Value = (object?)use.Keep ?? DBNull.Value });
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>Whether any node archives. The caller holds the lock of the retention, so the answer stays true until its transaction ends.</summary>
@@ -233,7 +233,7 @@ internal sealed partial class PostgresHistoryStore
         }
 
         await ExecuteAsync(connection, transaction, "DELETE FROM wp_history.archived_days WHERE dropped_at IS NULL", ct).ConfigureAwait(false);
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         return true;
     }
 
@@ -274,7 +274,7 @@ internal sealed partial class PostgresHistoryStore
         {
             await using var command = Command("INSERT INTO wp_history.archive_target (id) VALUES (@id) ON CONFLICT (only_one) DO UPDATE SET id = EXCLUDED.id");
             command.Parameters.AddWithValue("id", id);
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         public async Task<HistoryArchivePlan> PlanAsync(
@@ -315,7 +315,7 @@ internal sealed partial class PostgresHistoryStore
                 """,
                 part))
             {
-                await seal.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await seal.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
 
             // Every writer that began before the seal has ended once this lock is given; the next ones see it.
@@ -323,7 +323,7 @@ internal sealed partial class PostgresHistoryStore
             {
                 await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
                 await ExecuteAsync(connection, transaction, $"SELECT pg_advisory_xact_lock({SealLock})", ct).ConfigureAwait(false);
-                await transaction.CommitAsync(ct).ConfigureAwait(false);
+                await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
             }
 
             return await PurgedAsync(part, ct).ConfigureAwait(false);
@@ -389,10 +389,10 @@ internal sealed partial class PostgresHistoryStore
             await using (var command = DayCommand("UPDATE wp_history.archived_days SET rows = @rows WHERE table_name = @table AND day = @day", table, day))
             {
                 command.Parameters.AddWithValue("rows", rows);
-                await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
 
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         public async Task<bool> DropAsync(HistoryArchivePart part, CancellationToken ct)
@@ -410,7 +410,7 @@ internal sealed partial class PostgresHistoryStore
             {
                 check.Parameters.Add(new NpgsqlParameter<DateOnly[]>("days", [.. counted.Select(c => c.Day)]));
                 check.Parameters.Add(new NpgsqlParameter<long[]>("rows", [.. counted.Select(c => c.Rows)]));
-                if (await check.ExecuteNonQueryAsync(ct).ConfigureAwait(false) > 0)
+                if (await check.ExecuteConfirmedAsync(ct).ConfigureAwait(false) > 0)
                 {
                     return false;
                 }
@@ -421,7 +421,7 @@ internal sealed partial class PostgresHistoryStore
             if (timescale)
             {
                 await using var drop = PartCommand("SELECT count(*) FROM drop_chunks(('wp_history.' || @table)::regclass, older_than => @to, newer_than => @from)", part);
-                await drop.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await drop.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
             else
             {
@@ -435,10 +435,10 @@ internal sealed partial class PostgresHistoryStore
             await using (var done = PartCommand(
                 "UPDATE wp_history.archived_days SET dropped_at = now(), rows = coalesce(rows, 0) WHERE table_name = @table AND day >= @first AND day < @last", part))
             {
-                await done.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await done.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
 
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
             return true;
         }
 
@@ -461,7 +461,7 @@ internal sealed partial class PostgresHistoryStore
                         await ExecuteAsync(connection, transaction, $"UPDATE wp_history.waiting_{table} SET archive_state = 2 WHERE archive_state = 1", ct).ConfigureAwait(false);
                     }
 
-                    await transaction.CommitAsync(ct).ConfigureAwait(false);
+                    await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
                 }
 
                 await using var ready = Command(
@@ -483,10 +483,10 @@ internal sealed partial class PostgresHistoryStore
                 $"DELETE FROM wp_history.waiting_{_archive[table].Name} t WHERE t.time >= @from AND t.time < @to AND t.archive_state = 2",
                 new HistoryArchivePart(table, day, day.AddDays(1))))
             {
-                await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
 
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         public async ValueTask DisposeAsync()
@@ -494,7 +494,7 @@ internal sealed partial class PostgresHistoryStore
             try
             {
                 await using var command = Command($"SELECT pg_advisory_unlock({ArchiveLock})");
-                await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+                await command.ExecuteConfirmedAsync(CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException)
             {
@@ -629,7 +629,7 @@ internal sealed partial class PostgresHistoryStore
             command.Parameters.AddWithValue("rows", file.Rows);
             command.Parameters.AddWithValue("bytes", file.Bytes);
             command.Parameters.AddWithValue("sha256", file.Sha256);
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         private async Task CleanWaitingAsync(
@@ -641,7 +641,7 @@ internal sealed partial class PostgresHistoryStore
             if (string.Equals(table.Name, "events", StringComparison.Ordinal))
             {
                 await using var learn = Command(LearnSql("wp_history.waiting_events", "t.archive_state = 1"));
-                await learn.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await learn.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
 
             IReadOnlyList<string> references = [];
@@ -657,7 +657,7 @@ internal sealed partial class PostgresHistoryStore
             await using (var clean = Command($"UPDATE wp_history.waiting_{table.Name} t SET {table.Cleaned} WHERE t.archive_state = 1 AND ({table.Personal})"))
             {
                 clean.Parameters.Add(References());
-                await clean.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await clean.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
             }
 
             await ExecuteAsync(connection, transaction, "DROP TABLE tmp_pseudonyms", ct).ConfigureAwait(false);

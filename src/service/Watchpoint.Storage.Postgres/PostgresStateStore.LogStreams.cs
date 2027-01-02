@@ -9,7 +9,7 @@ internal sealed partial class PostgresStateStore : IEventLogIdentityStore
 {
     async Task<EventLogIdentity?> IEventLogIdentityStore.ReadAsync(string stream, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             "SELECT generation, created, sequence, record_id, record_time, replaced_at, newest_had, newest_now, acknowledged_at, acknowledged_by, resume_from, known_as "
             + "FROM wp_state.log_streams WHERE stream = @stream",
@@ -32,7 +32,7 @@ internal sealed partial class PostgresStateStore : IEventLogIdentityStore
 
     async Task<bool> IEventLogIdentityStore.TryWriteAsync(EventLogIdentity row, int? expectedGeneration, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             expectedGeneration is null
                 ? "INSERT INTO wp_state.log_streams (stream, generation, created, sequence, record_id, record_time, replaced_at, newest_had, newest_now, acknowledged_at, acknowledged_by, resume_from, known_as) "
@@ -63,24 +63,24 @@ internal sealed partial class PostgresStateStore : IEventLogIdentityStore
             Add("expected", NpgsqlDbType.Integer, expected);
         }
 
-        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
+        return await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false) == 1;
     }
 
     async Task<bool> IEventLogIdentityStore.TryClaimRecreationAsync(string stream, DateTimeOffset now, DateTimeOffset until, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             "UPDATE wp_state.log_streams SET recreate_claim_until = @until WHERE stream = @stream AND (recreate_claim_until IS NULL OR recreate_claim_until <= @now)",
             connection);
         command.Parameters.AddWithValue("stream", stream);
         command.Parameters.AddWithValue("now", now.UtcDateTime);
         command.Parameters.AddWithValue("until", until.UtcDateTime);
-        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
+        return await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false) == 1;
     }
 
     async Task<bool> IEventLogIdentityStore.AcknowledgeAsync(string stream, int generation, string by, DateTimeOffset at, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand(
             "UPDATE wp_state.log_streams SET acknowledged_at = @at, acknowledged_by = @by "
             + "WHERE stream = @stream AND generation = @generation AND replaced_at IS NOT NULL AND acknowledged_at IS NULL",
@@ -89,6 +89,6 @@ internal sealed partial class PostgresStateStore : IEventLogIdentityStore
         command.Parameters.AddWithValue("generation", generation);
         command.Parameters.AddWithValue("by", by);
         command.Parameters.AddWithValue("at", at.UtcDateTime);
-        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 1;
+        return await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false) == 1;
     }
 }

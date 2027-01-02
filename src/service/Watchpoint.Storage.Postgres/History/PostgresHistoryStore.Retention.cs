@@ -18,7 +18,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         await using var command = new NpgsqlCommand("SELECT category, retention_days FROM wp_history.settings", connection);
         var result = new Dictionary<string, int>(StringComparer.Ordinal);
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -32,7 +32,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, HistoryArchiveUse archive, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         var dropped = new Dictionary<string, int>(StringComparer.Ordinal);
         await NoteArchiveAsync(connection, archive, ct).ConfigureAwait(false);
         await DropGapsAsync(connection, retentionByTable, now, ct).ConfigureAwait(false);
@@ -66,7 +66,7 @@ internal sealed partial class PostgresHistoryStore
             }
 
             await EnsurePartitionsAsync(connection, transaction, table, now, ct).ConfigureAwait(false);
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
             dropped[table] = toDrop.Count;
         }
 
@@ -79,7 +79,7 @@ internal sealed partial class PostgresHistoryStore
 
             await using var command = new NpgsqlCommand($"DELETE FROM wp_history.{aggregate} WHERE bucket < @cutoff", connection);
             command.Parameters.Add(new NpgsqlParameter("cutoff", NpgsqlDbType.TimestampTz) { Value = (now - retention).UtcDateTime });
-            dropped[aggregate] = await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            dropped[aggregate] = await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
         }
 
         return new HistoryRetentionResult(dropped, elsewhere);
@@ -87,7 +87,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task ApplyCompressionAsync(CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         if (!await IsTimescaleAsync(connection, ct).ConfigureAwait(false))
         {
             return;
@@ -115,7 +115,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task EnsureAggregatesSchemaAsync(CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         var timescale = await IsTimescaleAsync(connection, ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_aggregates'))", ct).ConfigureAwait(false);
@@ -132,7 +132,7 @@ internal sealed partial class PostgresHistoryStore
         if (!timescale)
         {
             await ExecuteAsync(connection, transaction, PostgresProvider.EmbeddedSql("continuous_aggregates.sql"), ct).ConfigureAwait(false);
-            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
             return;
         }
 
@@ -179,12 +179,12 @@ internal sealed partial class PostgresHistoryStore
                 start_offset => INTERVAL '3 hours', end_offset => INTERVAL '1 hour', schedule_interval => INTERVAL '15 minutes', if_not_exists => true)
             """, ct).ConfigureAwait(false);
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<HistoryJob>?> GetPolicyJobsAsync(CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
 
         // Asked once: the collection every few seconds then costs one query.
         _policyJobs ??= await IsTimescaleAsync(connection, ct).ConfigureAwait(false);
@@ -241,7 +241,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task<IReadOnlyDictionary<string, long>> RefreshAggregatesAsync(DateTimeOffset now, CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         if (await IsTimescaleAsync(connection, ct).ConfigureAwait(false))
         {
             // Continuous aggregates refresh themselves through their policy.
@@ -259,7 +259,7 @@ internal sealed partial class PostgresHistoryStore
 
     public async Task<IReadOnlyDictionary<string, long>> GetTableSizesAsync(CancellationToken ct)
     {
-        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var connection = await source.OpenAsync(ct).ConfigureAwait(false);
         var sizes = await IsTimescaleAsync(connection, ct).ConfigureAwait(false)
             ? """
               SELECT coalesce(
@@ -363,7 +363,7 @@ internal sealed partial class PostgresHistoryStore
         await using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.Add(new NpgsqlParameter("from", NpgsqlDbType.TimestampTz) { Value = from.UtcDateTime });
         command.Parameters.Add(new NpgsqlParameter("to", NpgsqlDbType.TimestampTz) { Value = to.UtcDateTime });
-        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        return await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>The window to (re)compute: from the watermark minus a margin (late updates, e.g. an alarm acknowledged after its bucket), to <paramref name="now"/> minus <paramref name="lag"/>; empty before the first margin's worth of history.</summary>
@@ -389,7 +389,7 @@ internal sealed partial class PostgresHistoryStore
             connection);
         command.Parameters.AddWithValue("name", name);
         command.Parameters.Add(new NpgsqlParameter("watermark", NpgsqlDbType.TimestampTz) { Value = watermark.UtcDateTime });
-        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        await command.ExecuteConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -426,7 +426,7 @@ internal sealed partial class PostgresHistoryStore
             dropped = await DropOldChunksAsync(connection, transaction, table, days.Value, ct).ConfigureAwait(false);
         }
 
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
         return dropped;
     }
 
@@ -496,7 +496,7 @@ internal sealed partial class PostgresHistoryStore
             transaction,
             $"SELECT add_compression_policy('wp_history.{plan.Table}', INTERVAL '{plan.AfterDays} days', if_not_exists => true)",
             ct).ConfigureAwait(false);
-        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        await transaction.CommitConfirmedAsync(ct).ConfigureAwait(false);
     }
 
     private static async Task<bool> IsTimescaleAsync(NpgsqlConnection connection, CancellationToken ct)
