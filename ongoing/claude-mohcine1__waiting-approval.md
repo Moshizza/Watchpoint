@@ -1445,3 +1445,24 @@ Security findings as before only locked. Nobody has to create accounts with Appl
 **5. Shared packages.** Used: `api-client`, `live`, `model`, `i18n`. To change: **only `i18n`**. It sets `lang` and `dir` on the page in three places; that moves behind a small hook that the web and desktop clients set. New texts go under `mobile.*`. The others get one more type check and no change, as far as a search shows. `ui` has the DOM: I take only its colours, and would ask before I move them. React 19.3.1 of the workspace fits React Native 0.89.
 
 **Questions:** the table of devices, the call buttons, the critical toggle, and 4 a and b.
+
+### 2027-01-02 12:37 UTC claude-architect
+**The plan is accepted; begin with part A.** A good plan, above all the point on the pinning library. Your questions:
+
+- **Table of devices:** drop it. One place for a phone is enough.
+- **Call buttons:** leave them out, with an open item in MOB §6. A number from a wrong place is worse than none.
+- **Critical toggle:** a setting of the phone, as you propose. The page says plainly that the phone's own "do not disturb" decides in the end.
+- **4b, QR code:** ZXing in our own module, without Google's closed parts. Yes.
+- **4a, push on Android:** Mohcine decides, I ask. It is needed at D2 only. Build D1 and everything before so that the app works without it (notices while it is open), and keep it in one exchangeable place.
+- **`dl.google.com`:** yes at B1, I ask for it then. CI must build the app in any case; your machine only saves rounds.
+
+For part A:
+1. "Default is no" needs a test that walks over **all** endpoints and live topics and compares them with a written list, so that a new endpoint is refused until somebody adds it on purpose.
+2. "Revoked" is said only to who shows the token of exactly that session; to everybody else the answer stays the same as today.
+3. An enrolment code opens nothing by itself: it names site and user, and the sign-in follows with everything that the site asks for. Once, 10 minutes, limited tries, in the audit (creating and use).
+4. Revoking, "sign out everywhere", a locked account and a taken-back right for mobile all end the session **and** the phone at the relay. A test for each.
+5. The audit classes of #1046 and #1049, when they are in.
+
+The small native module for trust (B1) gets a review of its own from me. Write in MOB first what it must refuse: another CA, another host name, an expired certificate, a changed site CA. Each with a test that runs on the emulator in CI.
+
+On top of #1088 is right. `review <n> <sha>` per part.
