@@ -135,6 +135,26 @@ public sealed class ConfigurationWriterTests : IDisposable
     }
 
     [Fact]
+    public async Task STO_U_049_A_direct_write_whose_answer_to_the_commit_is_lost_is_not_run_again()
+    {
+        // The database commits, and its revision goes up; then the commit fails here, as with a lost connection.
+        _provider.Revisions.AtTheCommit = transaction =>
+        {
+            _provider.Revisions.AtTheCommit = null;
+            transaction.Commit();
+            _provider.Revisions.Raise(ConfigurationParts.Alarms);
+        };
+
+        await Should.ThrowAsync<InvalidOperationException>(() => _writer.WriteAsync(ConfigurationParts.Alarms, (write, ct) => RunAsync(write, false, ct), Ct));
+
+        _runs.ShouldBe(1);
+        Written().ShouldBe([1]);
+
+        // Nothing stays held, and the next write reads what this one left.
+        (await _writer.WriteAsync(ConfigurationParts.Alarms, (write, ct) => RunAsync(write, false, ct), Ct)).Value.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task STO_U_038_Direct_writes_of_a_part_take_turns_on_a_node_of_its_own_too()
     {
         var (revisions, writer) = Node(clustered: false);

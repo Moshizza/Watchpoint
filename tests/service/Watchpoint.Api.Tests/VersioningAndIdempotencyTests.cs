@@ -137,8 +137,47 @@ public sealed class VersioningAndIdempotencyTests
         host.Logs.WithEventId(2038).ShouldBeEmpty();
     }
 
-    private sealed class CollisionException(string? state = "40P01") : System.Data.Common.DbException("planned: " + state)
+    [Theory]
+    [InlineData(null)]
+    [InlineData("08006")]
+    [InlineData("57P01")]
+    public async Task API_U_123_A_request_that_lost_the_database_on_its_way_is_not_run_again_with_its_key(string? state)
     {
+        var calls = 0;
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", IResult () =>
+        {
+            calls++;
+            throw new InvalidOperationException("the commit failed", new CollisionException(state, passes: true));
+        }).RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        for (var i = 0; i < 3; i++)
+        {
+            await ProblemOf(await client.SendAsync(Post("k", "{}"), Ct), HttpStatusCode.InternalServerError, "common.internal");
+        }
+
+        calls.ShouldBe(1, "it may be written");
+        await ProblemOf(await client.SendAsync(Post("another", "{}"), Ct), HttpStatusCode.InternalServerError, "common.internal");
+        calls.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task API_U_123_A_request_that_failed_for_another_reason_runs_again_with_its_key()
+    {
+        var calls = 0;
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", IResult () =>
+            ++calls == 1 ? throw new InvalidOperationException("a bug", new CollisionException("23505")) : Results.Created("/api/v1/orders/1", new { n = 1 }))
+            .RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        await ProblemOf(await client.SendAsync(Post("k", "{}"), Ct), HttpStatusCode.InternalServerError, "common.internal");
+        (await client.SendAsync(Post("k", "{}"), Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+    }
+
+    private sealed class CollisionException(string? state = "40P01", bool passes = false) : System.Data.Common.DbException("planned: " + state)
+    {
+        public override bool IsTransient => passes;
+
         public override string? SqlState => state;
     }
 
