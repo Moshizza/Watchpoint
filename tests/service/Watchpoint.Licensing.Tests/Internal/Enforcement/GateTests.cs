@@ -189,7 +189,7 @@ public sealed class GateTests : IDisposable
         using var trial = new ImportHarness(trial: true);
         await trial.Validator.ValidateAsync(Ct);
         var sessions = new FakeSessionRegistry();
-        var seats = new SeatGuard(new LicenceGuard(trial.Validator), () => sessions);
+        var seats = new SeatGuard(new LicenceGuard(trial.Validator), () => sessions, () => throw new NotSupportedException());
 
         for (var client = 1; client <= 40; client++)
         {
@@ -226,7 +226,7 @@ public sealed class GateTests : IDisposable
         (await _node.Importer.ImportAsync(LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"desktopSeats":1}""")), UserId.New(), Ct))
             .IsSuccess.ShouldBeTrue();
         var sessions = new FakeSessionRegistry();
-        var seats = new SeatGuard(_guard, () => sessions);
+        var seats = new SeatGuard(_guard, () => sessions, () => throw new NotSupportedException());
         var taken = _node.Time.GetUtcNow();
         sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "one") with { CreatedAt = taken });
         async Task<Result> SignInAsync(User user, string instance, AdmissionPhase phase = AdmissionPhase.SignIn) =>

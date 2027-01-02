@@ -27,10 +27,10 @@ public enum LicenceState
 /// <summary>The kind of a <see cref="LicenceIssue"/> (spec LIC §10).</summary>
 public enum LicenceIssueKind
 {
-    /// <summary>A quota would be exceeded by a pending configuration change; the change itself is refused.</summary>
+    /// <summary>More seats or mobile users are in use than the licence has. It restricts nothing: they are limited where somebody signs in.</summary>
     QuotaExceeded,
 
-    /// <summary>Usage exceeds a quota without a configuration change (e.g. failover, re-enabled devices on import).</summary>
+    /// <summary>Device units or remote hosts exceed their quota without a configuration change (e.g. failover, re-enabled devices on import).</summary>
     TemporaryOveruse,
 
     /// <summary>The running version was released after the licence's <c>supportUntil</c> date.</summary>

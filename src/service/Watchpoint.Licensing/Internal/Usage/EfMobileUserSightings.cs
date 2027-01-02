@@ -31,9 +31,16 @@ internal sealed class EfMobileUserSightings(IDbContextFactory<LicensingDbContext
     }
 
     /// <inheritdoc />
-    public async Task<int> CountSinceAsync(DateTimeOffset since, CancellationToken ct)
+    public async Task<IReadOnlyList<Guid>> SeenSinceAsync(DateTimeOffset since, CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        return await db.MobileSightings.CountAsync(s => s.LastSeenAt >= since, ct).ConfigureAwait(false);
+        return await db.MobileSightings.Where(s => s.LastSeenAt >= since).Select(s => s.UserId).ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task CorrectAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.MobileSightings.Where(s => s.LastSeenAt > now).ExecuteUpdateAsync(set => set.SetProperty(s => s.LastSeenAt, now), ct).ConfigureAwait(false);
     }
 }

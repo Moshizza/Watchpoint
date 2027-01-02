@@ -32,6 +32,9 @@ internal sealed class LicenceGuard(LicenceValidator validator, TrustedKeys? keys
         _ => null,
     };
 
+    /// <summary>Gets the limit of mobile users, or <see langword="null"/> when there is none or it is not known.</summary>
+    public int? MobileUserLimit => Known is null ? null : Limits().Quotas?.MobileUsers;
+
     /// <summary>Gets the device unit limit, or <see langword="null"/> when there is none or it is not known.</summary>
     public decimal? DeviceUnitLimit => Known is null ? null : Limits().Quotas?.DeviceUnits;
 

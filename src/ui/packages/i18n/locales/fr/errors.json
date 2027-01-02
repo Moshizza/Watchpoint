@@ -1076,6 +1076,9 @@
     "warnings": {
       "invalid": "Ces avertissements ne peuvent pas être enregistrés. Vérifiez les destinataires et les jours.",
       "test_too_soon": "Un test a été envoyé il y a moins d’une minute. Patientez un instant."
+    },
+    "mobile_users": {
+      "exhausted": "La licence n’a plus de place pour un autre utilisateur de l’application mobile. Utilisez le client de bureau ou web, ou adressez-vous à la personne qui gère la licence : désactiver un compte qui n’est plus utilisé libère aussitôt sa place."
     }
   },
   "health": {

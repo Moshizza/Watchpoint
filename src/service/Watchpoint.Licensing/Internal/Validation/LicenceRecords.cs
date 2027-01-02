@@ -38,6 +38,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     private RecordKey? _keyKept;
     private long _keyLooked;
     private StoredStatus? _status;
+    private readonly HashSet<string> _damaged = new(StringComparer.Ordinal);
 
     /// <summary>Gets the time of the licence.</summary>
     public LicenceClock Clock { get; } = new(time, machine ?? new MachineRun());
@@ -61,8 +62,11 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     public Task<SiteRecord> CheckAsync(CancellationToken ct) => UpdateAsync(static record => record, ct);
 
     /// <summary>A licence is the current one (<see cref="SiteRecord.Accept"/>).</summary>
+    /// <param name="licence">The licence.</param>
+    /// <param name="row">Its row in the database.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>Whether it put right a time that was ahead.</returns>
-    public async Task<bool> AcceptAsync(LicencePayload licence, CancellationToken ct)
+    public async Task<bool> AcceptAsync(LicencePayload licence, Guid row, CancellationToken ct)
     {
         // Nobody imports a licence before it was issued.
         Clock.Learn(licence.IssuedAt);
@@ -71,7 +75,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
             record =>
             {
                 before = record.Resets;
-                return record.Accept(licence, Cut(time.GetUtcNow()));
+                return record.Accept(licence, Cut(time.GetUtcNow()), row);
             },
             ct).ConfigureAwait(false);
         return after.Resets > before;
@@ -182,7 +186,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var row = await db.Records.AsTracking().FirstOrDefaultAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
-        var (loaded, started) = await LoadAsync(db, row, ct).ConfigureAwait(false);
+        var (loaded, started, damaged) = await LoadAsync(db, row, ct).ConfigureAwait(false);
         var before = loaded.Resets;
         var record = change(loaded);
         LookForOther(loaded);
@@ -208,7 +212,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         _wrote = time.GetTimestamp();
         if (record.Resets > before)
         {
-            Clock.Reset();
+            Clock.Reset(record.Time);
         }
 
         (_off, _resets) = (TimeSpan.Zero, record.Resets);
@@ -216,15 +220,24 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         await KeepAsync(record, key, ct).ConfigureAwait(false);
         if (started is not null)
         {
-            await TellAsync(started, ct).ConfigureAwait(false);
+            LicensingLog.RecordsStarted(logger, options.NodeId, started);
+            await TellAsync("licence.recordsStarted", "reason", started, ct).ConfigureAwait(false);
+        }
+
+        // Once, also when the disk does not let the file be made good.
+        _damaged.IntersectWith(damaged);
+        foreach (var copy in damaged.Where(_damaged.Add).ToList())
+        {
+            LicensingLog.RecordRepaired(logger, options.NodeId, copy);
+            await TellAsync("licence.recordRepaired", "copy", copy, ct).ConfigureAwait(false);
         }
 
         return record;
     }
 
     /// <summary>One record of everything that is kept, at the time it is now.</summary>
-    /// <returns>The record, and why it starts anew when it does.</returns>
-    private async Task<(SiteRecord Record, string? Started)> LoadAsync(LicensingDbContext db, LicenceRecordRow? row, CancellationToken ct)
+    /// <returns>The record, why it starts anew when it does, and the copies that do not verify and are made good from another one.</returns>
+    private async Task<(SiteRecord Record, string? Started, List<string> Damaged)> LoadAsync(LicensingDbContext db, LicenceRecordRow? row, CancellationToken ct)
     {
         var (site, siteFault) = await OpenAsync(row?.Document, SitePurpose, LicensingJsonContext.Default.SiteRecord, ct).ConfigureAwait(false);
         if (row is not null && siteFault == Fault.None && (site is null || site.Count != row.Count))
@@ -242,7 +255,10 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         var kept = keys.ReadRecord();
         var foreign = new[] { site, node?.Site, kept?.Site }.Any(c => c is not null && c.Site != options.SiteId);
         var record = Own(site, node?.Site, kept?.Site);
-        var changed = siteFault == Fault.Changed || nodeFault == Fault.Changed;
+
+        // While another copy is right, one that does not verify is made good and is no finding: a disk can change a bit as well.
+        List<string> damaged = record is null ? [] : [.. new[] { (Name: SitePurpose, Fault: siteFault), (Name: NodePurpose, Fault: nodeFault) }.Where(c => c.Fault == Fault.Changed).Select(c => c.Name)];
+        var changed = record is null && (siteFault == Fault.Changed || nodeFault == Fault.Changed);
         var system = Cut(time.GetUtcNow());
         string? started = null;
         var lost = false;
@@ -293,7 +309,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
             record = record.Raise(LicenceIssueKind.RecordsLost, Findings.Grace[LicenceIssueKind.RecordsLost]);
         }
 
-        return (record, started);
+        return (record, started, damaged);
     }
 
     // Since this run wrote, only it writes as this node.
@@ -455,20 +471,19 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
             LicensingLog.StateNotStored(logger, ex);
         }
 
-        static bool Same(SiteRecord? a, SiteRecord? b) => ReferenceEquals(a, b) || (a is not null && b is not null && a.Resets == b.Resets && a.TrialStart == b.TrialStart
-            && a.LastIssued == b.LastIssued && a.Validated == b.Validated && a.Current == b.Current && a.Findings.SequenceEqual(b.Findings));
+        static bool Same(SiteRecord? a, SiteRecord? b) => ReferenceEquals(a, b) || (a is not null && b is not null && a.Resets == b.Resets && a.TrialStart == b.TrialStart && a.TrialPaused == b.TrialPaused
+            && a.LastIssued == b.LastIssued && a.Validated == b.Validated && a.Current == b.Current && a.CurrentRow == b.CurrentRow && a.Findings.SequenceEqual(b.Findings));
     }
 
-    private async Task TellAsync(string reason, CancellationToken ct)
+    private async Task TellAsync(string action, string name, string value, CancellationToken ct)
     {
-        LicensingLog.RecordsStarted(logger, options.NodeId, reason);
         if (audit is null)
         {
             return;
         }
 
-        using var details = JsonDocument.Parse(new System.Text.Json.Nodes.JsonObject { ["node"] = options.NodeId, ["reason"] = reason }.ToJsonString());
-        await audit.WriteAsync(new AuditRecord(new AuditAction("licence.recordsStarted"), AuditOutcome.Success, AuditActor.System("licensing"), [], null,
+        using var details = JsonDocument.Parse(new System.Text.Json.Nodes.JsonObject { ["node"] = options.NodeId, [name] = value }.ToJsonString());
+        await audit.WriteAsync(new AuditRecord(new AuditAction(action), AuditOutcome.Success, AuditActor.System("licensing"), [], null,
             details.RootElement.Clone(), AuditSeverity.Sensitive), ct).ConfigureAwait(false);
     }
 }
