@@ -142,10 +142,10 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
             return IdentityErrors.LoginTaken(login);
         }
 
-        // U2: Template and Script users cannot sign in and have AuthSource.None
+        // U2: Template, Script and Federation users cannot sign in and have AuthSource.None
         var effectiveKind = user.Kind;
         var effectiveAuthSource = user.AuthSource;
-        if (effectiveKind is UserKind.Template or UserKind.Script)
+        if (!effectiveKind.SignsIn())
         {
             effectiveAuthSource = AuthSource.None;
         }
@@ -183,7 +183,7 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
             effectiveMfa = MfaPolicy.NotRequired;
         }
 
-        if (effectiveKind == UserKind.Script && effectiveAdministrator)
+        if (PrivilegeRules.IsUnattendedAdministrator(effectiveKind, effectiveAdministrator))
         {
             return IdentityErrors.ScriptAdministrator();
         }
@@ -329,7 +329,7 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
             return IdentityErrors.AdminRequired();
         }
 
-        if (PrivilegeRules.IsScriptAdministrator(after))
+        if (PrivilegeRules.IsUnattendedAdministrator(after.Kind, after.Administrator))
         {
             return IdentityErrors.ScriptAdministrator();
         }
@@ -440,7 +440,7 @@ internal sealed partial class UserDirectory : IUserDirectory, IUserNames
         // Automatic revocation if disabled or admin flag removed (spec IDN §6.3)
         // ... or the kind became one that cannot sign in (U2)
         if (update.Enabled is false || (update.Administrator is false && entity.Administrator == false) ||
-            update.Kind is UserKind.Template or UserKind.Script)
+            update.Kind?.SignsIn() == false)
         {
             await _sessionRegistry.RevokeAllAsync(id, "User disabled or privileges changed", ctx.Actor, ct).ConfigureAwait(false);
         }

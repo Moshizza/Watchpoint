@@ -794,7 +794,7 @@ public sealed class IdentitySecurityTests : IDisposable
     public async Task IDN_U_124_Kind_changed_to_template_or_script_revokes_the_sessions()
     {
         var auth = _harness.CreateAuthService();
-        foreach (var kind in new[] { UserKind.Template, UserKind.Script })
+        foreach (var kind in new[] { UserKind.Template, UserKind.Script, UserKind.Federation })
         {
             var signed = await SignedAsync(auth, $"kind.{kind}".ToLowerInvariant());
             var version = _harness.UserDirectory.Get(signed.User.Id).Value.Version;
@@ -805,9 +805,9 @@ public sealed class IdentitySecurityTests : IDisposable
             (await auth.RefreshAsync(signed.Tokens.RefreshToken, _desktop, Ct)).IsSuccess.ShouldBeFalse();
         }
 
-        // A change that keeps a sign-in kind keeps the session.
+        // A change that keeps the kind keeps the session.
         var kept = await SignedAsync(auth, "kind.person");
-        (await _harness.UserDirectory.UpdateAsync(kept.User.Id, new UserUpdate(Kind: UserKind.Federation), _harness.UserDirectory.Get(kept.User.Id).Value.Version, _systemCtx, Ct)).IsSuccess.ShouldBeTrue();
+        (await _harness.UserDirectory.UpdateAsync(kept.User.Id, new UserUpdate(Kind: UserKind.Person, Notes: "moved"), _harness.UserDirectory.Get(kept.User.Id).Value.Version, _systemCtx, Ct)).IsSuccess.ShouldBeTrue();
         _harness.SessionRegistry.IsRevoked(kept.Tokens.Session).ShouldBeFalse();
     }
 

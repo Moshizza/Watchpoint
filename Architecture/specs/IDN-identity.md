@@ -92,7 +92,7 @@ Rules:
 | # | Rule |
 |---|---|
 | U1 | `Login`: 2–64 chars, `^[A-Za-z0-9._@-]+$`, unique **case-insensitively** |
-| U2 | `Template` and `Script` users cannot sign in (sign-in → `identity.signin.invalid_credentials`, no hint) and have `AuthSource.None` |
+| U2 | `Template`, `Script` and `Federation` users cannot sign in (sign-in → `identity.signin.invalid_credentials`, no hint) and have `AuthSource.None` |
 | U3 | At least one **active administrator** of kind Person must always exist, and one who **can sign in** when there is one now: enabled, valid today, with a local password or an enabled provider (deleting, disabling, demoting, expiring the last one, moving it to a source it cannot sign in with, or disabling or deleting its provider → `identity.user.last_administrator`). One rule, `AdministratorRule`, for direct changes of users and providers and for a publish (§4.1) |
 | U4 | A user cannot change their own `Administrator`, `Enabled`, `Kind` |
 | U5 | Only administrators can create administrators **or promote a user to administrator** (the acting user must be an enabled administrator; a change without acting user is the system: bootstrap, seed) |
@@ -101,7 +101,7 @@ Rules:
 | U8 | Changing, deleting or setting the password of an **administrator** or a **break-glass** account needs an enabled administrator as acting user (else `identity.user.admin_required`, audited `Denied`); a change without acting user is the system. In `UserDirectory`, so every caller (API, CFG, rights copy, group bulk actions) is held to it; the rights copy of a non-administrator always leaves administrators out (RGT §8) |
 | U9 | Setting **another** user's password, and changing another user's `AuthSource`, `ExternalId` or `ExternalProvider`, needs an enabled administrator too (same error and audit): these take over an account and its rights. Creating a user with a password stays `config.users.edit`; one's own password (`auth/change-password`, change token) is unaffected; giving the same values again is no change |
 | U10 | **Restoring** a deleted account (the same id, by a published configuration, §4.1) needs an enabled administrator, whoever it was: the rights stored for its id come back with it |
-| U11 | A `Script` user is never an administrator (`identity.user.script_administrator` at `/administrator`), whoever asks and by whichever way: it acts with nobody signing in, so with the rights it was given and no more |
+| U11 | A `Script` or `Federation` user (the identity of a federation link, FED §7) is never an administrator (`identity.user.script_administrator` at `/administrator`), whoever asks and by whichever way: it acts with nobody signing in, so with the rights it was given and no more |
 
 ```csharp
 public interface IUserDirectory

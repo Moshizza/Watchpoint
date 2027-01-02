@@ -122,7 +122,7 @@ internal sealed partial class IdentityRules
         Phone = Text(user.Phone),
         Language = Text(user.Language) ?? "en",
         TimeZone = Text(user.TimeZone),
-        AuthSource = user.Kind is UserKind.Template or UserKind.Script ? AuthSource.None : user.AuthSource,
+        AuthSource = !user.Kind.SignsIn() ? AuthSource.None : user.AuthSource,
         ExternalId = Text(user.ExternalId),
         ExternalProvider = Guid.TryParse(user.ExternalProvider, out var provider) ? provider.ToString() : Text(user.ExternalProvider),
         ValidFrom = UserDocumentVersion.Stored(user.ValidFrom),
@@ -200,7 +200,7 @@ internal sealed partial class IdentityRules
 
         CheckFields(save, live);
         CheckPrivileges(save, before, live);
-        if (save.User is { AuthSource: AuthSource.Local, Kind: not (UserKind.Template or UserKind.Script) } && !_after[save.Id].HasPassword)
+        if (save.User.AuthSource == AuthSource.Local && save.User.Kind.SignsIn() && !_after[save.Id].HasPassword)
         {
             Warn(save, null, Error.Create(ErrorKind.Unprocessable, "identity.user.no_password", ("login", save.User.Login)));
         }
@@ -229,7 +229,7 @@ internal sealed partial class IdentityRules
             Field(save, "/kind", CommonErrorCodes.ValueNotAllowed);
         }
 
-        if (PrivilegeRules.IsScriptAdministrator(_after[save.Id].Privileges))
+        if (PrivilegeRules.IsUnattendedAdministrator(_after[save.Id].Privileges.Kind, _after[save.Id].Privileges.Administrator))
         {
             Field(save, "/administrator", ErrorCode.FromTrusted(IdentityErrors.ScriptAdministratorCode));
         }

@@ -158,7 +158,7 @@ internal sealed class AuthenticationService : IAuthenticationService
         const string invalid = "identity.signin.invalid_credentials";
         if (string.IsNullOrWhiteSpace(login) || login.Trim().Length > 64 || !Argon2PasswordHasher.TryNormalize(password, out _)
             || !_userDirectory.FindByLogin(login).TryGetValue(out var user, out _)
-            || user.Kind is UserKind.Template or UserKind.Script || user.AuthSource != AuthSource.Local)
+            || !user.Kind.SignsIn() || user.AuthSource != AuthSource.Local)
         {
             await _hasher.VerifyDummyAsync(password, ct).ConfigureAwait(false);
             return (invalid, null);
@@ -233,7 +233,7 @@ internal sealed class AuthenticationService : IAuthenticationService
             return IdentityErrors.InvalidCredentials();
         }
 
-        if (user!.Kind is UserKind.Template or UserKind.Script || user.AuthSource is AuthSource.None or AuthSource.Directory or AuthSource.Oidc ||
+        if (!user!.Kind.SignsIn() || user.AuthSource is AuthSource.None or AuthSource.Directory or AuthSource.Oidc ||
             (user.Kind == UserKind.BreakGlass && user.AuthSource != AuthSource.Local))
         {
             await _hasher.VerifyDummyAsync(request.Password, ct).ConfigureAwait(false);
@@ -400,7 +400,7 @@ internal sealed class AuthenticationService : IAuthenticationService
     /// </summary>
     internal async Task<Error?> CheckExternalSignInAsync(UserId userId, ClientContext client, CancellationToken ct)
     {
-        if (!_userDirectory.Get(userId).TryGetValue(out var user, out _) || user.Kind is UserKind.Template or UserKind.Script or UserKind.BreakGlass)
+        if (!_userDirectory.Get(userId).TryGetValue(out var user, out _) || !user.Kind.SignsIn() || user.Kind == UserKind.BreakGlass)
         {
             return IdentityErrors.InvalidCredentials();
         }
@@ -723,7 +723,7 @@ internal sealed class AuthenticationService : IAuthenticationService
     private async Task<(Error? Error, User? User)> AdmitRefreshAsync(Session session, ClientContext client, CancellationToken ct)
     {
         if (!_userDirectory.Get(session.UserId).TryGetValue(out var user, out _) ||
-            user.Kind is UserKind.Template or UserKind.Script)
+            !user.Kind.SignsIn())
         {
             await _sessionRegistry.RevokeAsync(session.Id, "User deleted", null, ct).ConfigureAwait(false);
             return (IdentityErrors.RefreshInvalid(), null);
@@ -785,7 +785,7 @@ internal sealed class AuthenticationService : IAuthenticationService
         // The account may have changed since the token was issued: same checks as sign-in steps 5 and 6.
         if (!_userDirectory.Get(entry.UserId).TryGetValue(out var user, out _) ||
             !user.MustChangePassword ||
-            user.Kind is UserKind.Template or UserKind.Script || user.AuthSource != AuthSource.Local)
+            !user.Kind.SignsIn() || user.AuthSource != AuthSource.Local)
         {
             return IdentityErrors.TokenInvalid();
         }
@@ -848,7 +848,7 @@ internal sealed class AuthenticationService : IAuthenticationService
     private async Task<Result<SignInOutcome>> CompleteSignInAsync(UserId userId, ClientContext client, string method, CancellationToken ct)
     {
         var now = _clock.GetUtcNow();
-        if (!_userDirectory.Get(userId).TryGetValue(out var user, out _) || user.Kind is UserKind.Template or UserKind.Script)
+        if (!_userDirectory.Get(userId).TryGetValue(out var user, out _) || !user.Kind.SignsIn())
         {
             return IdentityErrors.TokenInvalid();
         }
