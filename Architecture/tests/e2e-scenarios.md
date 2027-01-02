@@ -289,11 +289,11 @@ Toxiproxy between them and the node.
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Add MQTT connection with rule `site/{building}/{deviceId}/temperature`, auto-import off | Test shows messages received on the rule |
-| 2 | Publisher starts 50 sensors in 2 buildings | Discovery review lists 50 devices with suggested locations; import all |
-| 3 | One sensor publishes 45 °C | Alarm raised |
-| 4 | Sensor stops publishing for `staleAfter` | Quality Uncertain shown (stale marker) |
-| 5 | Broker restarted while a sensor publishes QoS 1 | No message lost after reconnect (persistent session) |
+| 1 | A sensor sends. Add an MQTT connection with the rule `site/{building}/{deviceId}/temperature` in the wizard and test it | The test says how many messages on how many topics came in 5 s |
+| 2 | Create it, finish without importing. 50 sensors in 2 buildings send; compare the devices, open the review | Nothing is imported by itself. 50 devices, each with the place that the system suggests; put there only after "Use the suggested locations"; import all |
+| 3 | One sensor sends 45 °C, the limit of the rule is 40 °C | One alarm, of this sensor |
+| 4 | It sends nothing for `staleAfter` | Its last value stays and is marked "Uncertain" for the operator; the one that goes on sending has no mark |
+| 5 | The broker restarts while a sensor sends 60 values with QoS 1 | Every value is in the event log, in order (persistent session) |
 
 ### E-033 — Isolated host crash and recovery
 
