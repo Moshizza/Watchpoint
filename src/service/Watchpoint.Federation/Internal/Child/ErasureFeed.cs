@@ -75,8 +75,11 @@ internal sealed class ErasureFeed(LinkSession session, ErasureStore erasures, Li
                 foreach (var some in fresh.Chunk(MaxIds))
                 {
                     var batch = new Batch { Items = { some.Select(e => make(ItemKinds.Erase, e.Id, e.Before, new ErasureDocument(e.Person is null ? "personalData" : "person", e.Person, e.Before))) } };
-                    _sent.Enqueue(((ulong)++_place, [.. some.Select(e => e.Id)]));
-                    await Window(_incarnation).SendAsync(() => (batch, _place), ct).ConfigureAwait(false);
+                    var place = ++_place;
+                    await Window(_incarnation).SendAsync(() => (batch, place), ct).ConfigureAwait(false);
+
+                    // Only now: one that was given up before is not confirmed by what comes after it.
+                    _sent.Enqueue(((ulong)place, [.. some.Select(e => e.Id)]));
                     told.UnionWith(some.Select(e => e.Id));
                 }
             }

@@ -1,7 +1,7 @@
-using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using System.Collections.Concurrent;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal.Child;
 using Watchpoint.Federation.Internal.Session;
@@ -11,6 +11,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Rights.Contracts;
 using Watchpoint.State.Tests.Fakes;
 using Watchpoint.Testing.Async;
 
@@ -434,7 +435,7 @@ public sealed partial class FeedTests : IAsyncLifetime
     public async Task FED_U_100_Nothing_is_too_large_for_a_message()
     {
         await ChooseAsync(_all);
-        const int Count = (2 * Feed.MaxIds) + 1;
+        const int Count = (30 * Feed.MaxIds) + 1;
         for (var i = 1; i <= Count; i++)
         {
             _registry.CreateDevice(ChildSamples.Device(i));
@@ -453,6 +454,23 @@ public sealed partial class FeedTests : IAsyncLifetime
 
         await SoonAsync(() => central.Of("now").Where(i => i.Kind == ItemKinds.Removed).Sum(i => i.Read<RemovedDocument>().Ids.Count).ShouldBe(Count), TimeSpan.FromSeconds(1));
         central.Of("now").Where(i => i.Kind == ItemKinds.Removed).Max(i => i.Read<RemovedDocument>().Ids.Count).ShouldBe(Feed.MaxIds);
+
+        // What is gone goes in as many messages as it needs.
+        central.Batches.Where(b => b.Items.Any(i => i.Kind == ItemKinds.Removed)).Max(b => b.CalculateSize()).ShouldBeLessThan(Feed.MaxBytes + 100_000);
+    }
+
+    [Fact]
+    public async Task FED_U_107_Alarms_that_all_leave_the_sight_at_once_go_in_as_many_messages_as_they_need()
+    {
+        const int Count = (30 * Feed.MaxIds) + 1;
+        var one = _samples.Open();
+        _samples.Data.Open(Enumerable.Range(1, Count - 1).Select(_ => one with { Id = AlarmId.New() }));
+        await ChooseAsync(_all);
+        await using var central = Connect();
+        await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.SetEnd).ShouldBe(1));
+        _samples.Data.Rights.Priorities = new PriorityRange(1, 100);
+        await SoonAsync(() => central.Of("log").Where(i => i.Kind == ItemKinds.Removed).Sum(i => i.Read<RemovedDocument>().Ids.Count).ShouldBe(Count), TimeSpan.FromSeconds(1));
+        central.Batches.Where(b => b.Items.Any(i => i.Kind == ItemKinds.Removed)).Max(b => b.CalculateSize()).ShouldBeLessThan(Feed.MaxBytes + 100_000);
     }
 
     [Fact]

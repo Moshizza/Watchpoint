@@ -29,7 +29,7 @@ internal sealed class ChildData : IEventProjector, IAlarmQuery, IAlarmHistoryRea
     public List<Alarm> Alarms { get; private set; } = [];
 
     /// <summary>Another list each time: a feed may be reading the one before.</summary>
-    public void Open(Alarm alarm) => Alarms = [.. Alarms, alarm];
+    public void Open(params IEnumerable<Alarm> alarms) => Alarms = [.. Alarms, .. alarms];
 
     public void Close(Alarm alarm) => Alarms = [.. Alarms.Where(a => a != alarm)];
 

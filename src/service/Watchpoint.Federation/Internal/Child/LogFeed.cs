@@ -249,19 +249,22 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
             }, () => place);
         }
 
-        yield return new Piece((outgoing, items) =>
+        if (due)
         {
-            if (due)
-            {
-                var closed = _shown.Keys.Where(id => !open.ContainsKey(id)).ToList();
-                gone.AddRange(closed.Where(_differed.Contains));
-                differ.UnionWith(closed);
-                _differed = differ;
-            }
+            var closed = _shown.Keys.Where(id => !open.ContainsKey(id)).ToList();
+            gone.AddRange(closed.Where(_differed.Contains));
+            differ.UnionWith(closed);
+            _differed = differ;
+        }
 
-            gone.ForEach(id => _shown.Remove(id));
-            items.AddRange(Cut(gone).Select(ids => Make(outgoing, ItemKinds.Removed, new RemovedDocument(ItemKinds.Alarm, ids))));
-        }, () => place);
+        foreach (var ids in Cut(gone))
+        {
+            yield return new Piece((outgoing, items) =>
+            {
+                Array.ForEach(ids, id => _shown.Remove(id));
+                items.Add(Make(outgoing, ItemKinds.Removed, new RemovedDocument(ItemKinds.Alarm, ids)));
+            }, () => place);
+        }
     }
 
     /// <summary>The open alarms of this log.</summary>
