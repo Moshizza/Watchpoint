@@ -203,7 +203,8 @@ device until rules/overrides/registry change.
   raised it, as of the time since when it is so (the connectivity: since it changed; anything else: since the device last changed), and the start delay counts
   from there. Devices that are disabled, in maintenance or whose server is unavailable are passed over, as for a record. That a partition has looked is in its
   evaluation snapshot (`looked`); a node that stops before looks again, which raises nothing twice, since what is active is in the snapshot or the log. Rules
-  that people make, change or switch on do not look.
+  that people make, change or switch on do not look. A site that is updated to the version with this look does it once for the installed rules it has: an alarm
+  that was missing until then comes.
 - **Template states** (alarm setting `templates`: key → `{ hash, dismissed }`): the SHA-256 of the
   template a site rule was installed from; `GET /api/v1/alarm-rule-templates` flags `changed`
   when the current template's hash differs (a user's edit of the rule is not a template change).
