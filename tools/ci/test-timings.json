@@ -105,6 +105,7 @@
     "Watchpoint.IntegrationTests.Host.FullDiskTests": 54.1,
     "Watchpoint.IntegrationTests.Host.HostIntegrationTests": 77.2,
     "Watchpoint.IntegrationTests.Host.HostProcessOutputTests": 0.1,
+    "Watchpoint.IntegrationTests.Host.LogAwayHostTests": 203.9,
     "Watchpoint.IntegrationTests.Host.SettingsFileFullDiskTests": 0.1,
     "Watchpoint.IntegrationTests.Host.SupervisorIntegrationTests": 11.9,
     "Watchpoint.IntegrationTests.Identity.IdentityExternalIntegrationTests": 16.1,

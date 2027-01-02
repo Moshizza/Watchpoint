@@ -241,11 +241,32 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         var replicated = toSequence is not null && await IsReplicatedAsync(stream, ct).ConfigureAwait(false);
         if (!replicated)
         {
+            // The first message is nearly always the answer. Behind a mark there can be a day of them: they are taken together.
+            var marks = false;
             await foreach (var found in ReadAvailableAsync(stream, filters, start, 1, ct).ConfigureAwait(false))
             {
                 if (!LogNaming.IsMark(found.Subject))
                 {
                     return found.Sequence <= (toSequence ?? long.MaxValue) ? found.Sequence : null;
+                }
+
+                marks = true;
+                break;
+            }
+
+            if (marks)
+            {
+                await foreach (var found in ReadAvailableAsync(stream, filters, start, options.ReadPageSize, ct).ConfigureAwait(false))
+                {
+                    if (found.Sequence > (toSequence ?? long.MaxValue))
+                    {
+                        return null;
+                    }
+
+                    if (!LogNaming.IsMark(found.Subject))
+                    {
+                        return found.Sequence;
+                    }
                 }
             }
 

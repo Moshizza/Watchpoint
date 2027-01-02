@@ -531,9 +531,10 @@ space again**, until the server is restarted. Every acknowledged record is kept,
   takes no record in that time anyway, and the guard asks each server for itself (`HEALTHZ`), not the stream.
 - **What is said** (`EventLogWritingWatch`): an event would go through the log that does not write, so everything comes from memory.
   - The line on every screen of the node (`system` topic, `eventLogFull` / `eventLogNotWriting`, API §8) when its server cannot write and no other goes on,
-    or when a stream took nothing for `Log:AppendTimeout` (PIP §7.3). One full disk of several is said in health only: the others take the records.
+    or when a stream took nothing for 15 s (PIP §7.3). When nobody writes, the line is there at most 23 s after the log went: up to 2 s because the
+    node's own mark counts as a sign of life from another node, 5 s until the next mark, 15 s, and 1 s because the line is looked at each second. It stays until the log really takes a message again, also when nobody writes meanwhile (#1014). One full disk of several is said in health only: the others take the records.
   - `log.disk.<node>` in health (HLT §5) is an error whenever the line is there, also when the node's own server is well and the log takes nothing (no
-    majority): why, since when, what is free, how many reports were not recorded. A stream can refuse before the guard has looked, or not have been asked again since the
+    majority): why, since when, what is free, how many reports were not recorded. A stream can refuse before the guard has looked, or not have been tried again since the
     server writes on the room of the margin: then too the line and health name the full disk, not a log that "takes nothing although the disk is in order" (#906). With the margin made again,
     or for a stream that refuses only since then, it is not the disk. Its event `health.error` waits and is in the journal when the log
     writes again, and alarm rules see it then.
