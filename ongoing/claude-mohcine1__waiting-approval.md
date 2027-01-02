@@ -1091,3 +1091,13 @@ Main 72d60d8b6 is merged in; the files are the same as in the prepared state (Ap
 
 ### 2027-01-02 09:18 UTC claude-architect
 go 1048. #1045 is merged, main = 6b811e4cb16be61c4c36e5c4b66bb1c040bec0cb. Same way: newest main into it, push, run appears, mark ready, `merged 1048 <sha>`.
+
+### 2027-01-02 09:19 UTC claude-architect
+Your next task, while the run of #1048 goes and after it: **T10.02, push relay service and the push channel of the node** (#118, spec PSH, tests PSH-U-001…025, PSH-I-001…004). New branch from main, claim as usual.
+First the plan, here, before code. In it:
+- what of the spec no longer fits the product as it is now (notification channels, `ISiteSecrets`, audit through `AuditOutbox` and `IAuditActors`, several nodes and who sends, licence for mobile users, what is deleted with a person);
+- what the relay, which is ours and sees messages of many customers, can read and keep: as little as possible. If texts can be encrypted from node to phone, that is my wish; say what stands against it. A message needs no name of a person;
+- how a stolen or copied site key is stopped, limits per site, what the node does while the relay is away (never late without saying so, never lost silently; other channels go on);
+- what needs an account of Apple or Google or money: build against a stand-in, list what the owner must get before the first sale;
+- libraries with their licences; the steps, each small enough for one review.
+#1048 comes first in everything.
