@@ -117,6 +117,9 @@ internal sealed class LicensedSite : IDisposable
 
     public bool NamesKeys { get; set; }
 
+    /// <summary>The installation that the next licence names.</summary>
+    public Guid LicensedInstallation { get; set; } = ImportHarness.Site;
+
     private bool Online { get; }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -198,7 +201,7 @@ internal sealed class LicensedSite : IDisposable
         return Licence = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(
             issuedAt: Text(Time.GetUtcNow()),
             type: Online ? "onlineValidated" : "hardwareBound",
-            installationId: ImportHarness.Site.ToString(),
+            installationId: LicensedInstallation.ToString(),
             modelJson: Subscription ? $$"""{"kind":"subscription","termEnd":"{{Text(TermEnd)}}"}""" : """{"kind":"perpetual"}""",
             quotasJson: $$"""{"deviceUnits":{{Units}},"nodes":2{{MoreQuotas}}}""",
             version: ++_version,
@@ -340,7 +343,7 @@ internal sealed class SiteNode : IDisposable
             new FakeFeatureUsageSource(), Clock, cluster: Site.Members, users: Site.Users, records: Records);
         Validator = new LicenceValidator(database, _hardware, Records, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
             new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members,
-            second: new SecondCount(Site.Stored, Site.Classes), chip: _keys);
+            second: new SecondCount(Site.Stored, Site.Classes), chip: _keys, clients: new ClientAddresses(Site.Sessions, Clock));
         Guard = new LicenceGuard(Validator, LicenceDbFixtures.Trusted);
         Seats = new SeatGuard(Guard, () => Site.Sessions, () => Usage);
         _importer = new LicenceImporter(database, Validator, Records, LicenceDbFixtures.Trusted, new RecordingAudit(), Clock, NullLogger<LicenceImporter>.Instance);

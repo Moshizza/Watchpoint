@@ -20,6 +20,7 @@ using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Licensing.Internal.Validation;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
@@ -236,6 +237,25 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         (await PublishAsync(node, (await Drafts(node).GetAsync(rollbackId, _bob, Ct)).Value, _bob)).Version.ShouldBe(6);
         node.Registry.GetCustomFields(CustomFieldTarget.Device).Single(f => f.Key == "state").Options.ShouldBe(["good", "bad"]);
         FieldsNow().ShouldBe("""{"owner":{"k":"str","v":"Security"}}""");
+    }
+
+    [Fact]
+    [Trait("spec", "LIC")]
+    public async Task LIC_I_017_Licensing_reads_when_the_configuration_was_first_published()
+    {
+        await using var node = await StartAsync("lic017");
+        var first = new FirstVersion(() => node.Services.GetService<IVersionService>());
+        (await first.PublishedAtAsync(Ct)).ShouldBeNull();
+
+        for (var version = 1; version <= 2; version++)
+        {
+            var draft = await SetAsync(node, await NewDraftAsync(node), "registry.location", Guid.CreateVersion7(), EntryOperation.Create,
+                $$"""{"name":{"default":"Zone {{version}}"},"kind":"zone","parentId":"{{node.Root.Value}}"}""");
+            (await PublishAsync(node, draft)).Version.ShouldBe(version);
+        }
+
+        var stored = await node.ScalarAsync<DateTime>("SELECT published_at FROM wp_config.versions WHERE version = 1", Ct);
+        (await first.PublishedAtAsync(Ct)).ShouldBe(new DateTimeOffset(stored, TimeSpan.Zero));
     }
 
     [Fact]

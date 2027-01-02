@@ -57,6 +57,8 @@ internal sealed class LicenceValidator : IDisposable
     private readonly IClusterMembership? _cluster;
     private readonly SecondCount? _second;
     private readonly ChipKeys? _chip;
+    private readonly FirstVersion? _first;
+    private readonly ClientAddresses? _clients;
     private DateTimeOffset? _differ;
     private decimal? _counted;
 
@@ -76,8 +78,12 @@ internal sealed class LicenceValidator : IDisposable
         NodeFootprints? footprints = null,
         IClusterMembership? cluster = null,
         SecondCount? second = null,
-        ChipKeys? chip = null)
+        ChipKeys? chip = null,
+        FirstVersion? first = null,
+        ClientAddresses? clients = null)
     {
+        _first = first;
+        _clients = clients;
         _chip = chip;
         _second = second;
         _footprints = footprints;
@@ -402,9 +408,16 @@ internal sealed class LicenceValidator : IDisposable
         {
             summary = ValidateDocument(document, await ReadChipAsync(document.Payload, ct).ConfigureAwait(false), issues, previous, now);
             await CheckNodeAsync(document, issues, previous, now, ct).ConfigureAwait(false);
-            if (document.Payload.Type == LicenceType.OnlineValidated)
+            var online = document.Payload.Type == LicenceType.OnlineValidated;
+            if (!IsForThisInstallation(db, licenceRow!, document.Payload.Site.InstallationId)
+                && issues.All(i => i.Kind is not (LicenceIssueKind.FootprintMismatch or LicenceIssueKind.NodeNotLicensed)))
             {
-                CheckInstallation(db, licenceRow!, document.Payload.Site.InstallationId, issues, previous, now);
+                // On the licensed hardware it is told, and nothing more: an installation made anew has another id.
+                Add(issues, previous, now, online ? LicenceIssueKind.FootprintMismatch : LicenceIssueKind.OtherInstallation, ("reason", "installation_mismatch"));
+            }
+
+            if (online)
+            {
                 await CheckOnlineAsync(db, document.Payload, record.Validated ?? now, issues, previous, now, ct).ConfigureAwait(false);
             }
 
@@ -431,7 +444,8 @@ internal sealed class LicenceValidator : IDisposable
             var licensed = !_trial || record.Licences.Count > 0 || await db.Licences.AnyAsync(ct).ConfigureAwait(false);
             if (record.TrialStart is null && !licensed)
             {
-                record = await _records.UpdateAsync(static r => r with { TrialStart = r.TrialStart ?? r.Time }, ct).ConfigureAwait(false);
+                var published = _first is null ? null : await _first.PublishedAtAsync(ct).ConfigureAwait(false);
+                record = await _records.UpdateAsync(r => r with { TrialStart = r.TrialStart ?? (published < r.Time ? published : r.Time) }, ct).ConfigureAwait(false);
             }
 
             if (_trial && !outdated && record.TrialEnd is { } end && now < end)
@@ -459,12 +473,17 @@ internal sealed class LicenceValidator : IDisposable
             ValidateQuotas(document, usage with { DeviceUnits = units }, issues, previous, now);
         }
 
-        var copied = _records.OtherMachine ? "node" : document?.Payload is { Type: LicenceType.OnlineValidated } online
-            && await db.CheckIns.AnyAsync(c => c.Flag == "duplicate" && c.LicenceId == online.LicenceId, ct).ConfigureAwait(false) ? "portal" : null;
+        var copied = _records.OtherMachine ? "node" : document?.Payload is { Type: LicenceType.OnlineValidated } checkedIn
+            && await db.CheckIns.AnyAsync(c => c.Flag == "duplicate" && c.LicenceId == checkedIn.LicenceId, ct).ConfigureAwait(false) ? "portal" : null;
         if (copied is not null)
         {
             // Told, and nothing more: nobody can say here which of the two is the right one.
             Add(issues, previous, now, LicenceIssueKind.LicenceCopied, ("seenBy", copied));
+        }
+
+        if (_clients?.Look() == true)
+        {
+            Add(issues, previous, now, LicenceIssueKind.ClientAtTwoAddresses);
         }
 
         AddClock(issues, previous, now);
@@ -663,24 +682,23 @@ internal sealed class LicenceValidator : IDisposable
         }
     }
 
-    private void CheckInstallation(LicensingDbContext db, LicenceRecord licence, string licensed, List<LicenceIssue> issues,
-        IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    private bool IsForThisInstallation(LicensingDbContext db, LicenceRecord licence, string licensed)
     {
         bool Is(string? id) => string.Equals(licensed, id, StringComparison.OrdinalIgnoreCase);
 
         if (Is(_installationId.Current) || Is(licence.AcceptedInstallationId))
         {
-            return;
+            return true;
         }
 
         if (_installationId.ReadLegacy() is { } legacy && Is(legacy))
         {
             db.Attach(licence);
             licence.AcceptedInstallationId = legacy;
-            return;
+            return true;
         }
 
-        Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("reason", "installation_mismatch"));
+        return false;
     }
 
     // What is refused where somebody signs in restricts nothing afterwards: seats and mobile users above their limit are shown. Nothing refuses what a failover or an import
@@ -720,7 +738,7 @@ internal sealed class LicenceValidator : IDisposable
     private static LicenceState ComputeState(LicenceRecord? licenceRow, bool inTrial, IReadOnlyList<LicenceIssue> issues)
     {
         if (licenceRow is null && !inTrial && issues.All(i => i.Kind is LicenceIssueKind.Missing or LicenceIssueKind.ClockRollback or LicenceIssueKind.ClockAhead
-            or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied))
+            or LicenceIssueKind.CountsDiffer or LicenceIssueKind.LicenceCopied or LicenceIssueKind.ClientAtTwoAddresses))
         {
             return LicenceState.Unlicensed;
         }
