@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Shouldly;
 using Watchpoint.Licensing.Format;
@@ -24,14 +23,15 @@ public sealed class LicenceTextTests
             .Where(kind => !texts.TryGetProperty(kind, out var text) || string.IsNullOrWhiteSpace(text.GetString())).ShouldBeEmpty();
     }
 
-    private static string Root([CallerFilePath] string file = "")
+    private static string Root()
     {
-        var directory = Path.GetDirectoryName(file);
-        while (directory is not null && !File.Exists(Path.Combine(directory, "Directory.Packages.props")))
+        // From the test output folder (CallerFilePath is path-mapped in CI builds).
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "Directory.Packages.props")))
         {
-            directory = Path.GetDirectoryName(directory);
+            directory = directory.Parent;
         }
 
-        return directory ?? throw new InvalidOperationException("repository root not found from " + file);
+        return directory?.FullName ?? throw new InvalidOperationException("repository root not found from " + AppContext.BaseDirectory);
     }
 }
