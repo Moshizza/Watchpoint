@@ -327,7 +327,7 @@ Audit: every create/replace/delete/denied read produces an audit record through
 `ISecretsAuditSink` (implemented by AUD from T3.06; until then a logging implementation, event
 2231, is registered).
 Reads are audited in aggregate (one record per secret per hour with a count), to avoid
-flooding.
+flooding. A caller that is not the owner (§5) is `secrets.denied`, refused and sensitive, each time.
 
 ## 12. Security
 
