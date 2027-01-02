@@ -15,6 +15,20 @@ internal class FederationDbContext(DbContextOptions options, StorageContextInfo 
 
     public DbSet<OpenErasureRecord> OpenErasures => Set<OpenErasureRecord>();
 
+    public DbSet<CursorRecord> Cursors => Set<CursorRecord>();
+
+    public DbSet<ChildSiteRecord> ChildSites => Set<ChildSiteRecord>();
+
+    public DbSet<ReceivedAlarm> Alarms => Set<ReceivedAlarm>();
+
+    public DbSet<ReceivedEvent> Events => Set<ReceivedEvent>();
+
+    public DbSet<ReceivedState> States => Set<ReceivedState>();
+
+    public DbSet<ReceivedDevice> Devices => Set<ReceivedDevice>();
+
+    public DbSet<ReceivedLocation> Locations => Set<ReceivedLocation>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -90,6 +104,7 @@ internal class FederationDbContext(DbContextOptions options, StorageContextInfo 
             b.HasOne<ErasureRecord>().WithMany().HasForeignKey(e => e.ErasureId).OnDelete(DeleteBehavior.Cascade);
             b.HasOne<LinkRecord>().WithMany().HasForeignKey(e => e.LinkId).OnDelete(DeleteBehavior.Cascade);
         });
+        Received.Build(modelBuilder);
     }
 }
 

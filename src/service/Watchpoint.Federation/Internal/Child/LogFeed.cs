@@ -42,10 +42,13 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
     private HashSet<Guid> _differed = [];
     private TaskCompletionSource _sightChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private (long Second, int Sent, int Skipped, Guid Last) _rate;
+    private long _end;
 
     public static string NameOf(LogStream stream) => stream == LogStream.Log ? "log" : "sys";
 
     public override void SightChanged() => Volatile.Read(ref _sightChanged).TrySetResult();
+
+    protected override long End => Math.Max(_end, _at?.Position ?? 0);
 
     protected override async Task SendAsync(CancellationToken ct)
     {
@@ -56,7 +59,7 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
 
         var (from, gap) = await BeginAsync(end, ct).ConfigureAwait(false);
         var incarnation = Incarnation(end);
-        _rate = default;
+        (_rate, _end) = (default, end.LastSequence);
 
         await Task.Delay(_settle, services.Time, ct).ConfigureAwait(false);
         if (await SendAsync(incarnation, Alarms(from - 1, gap), () => from - 1, always: false, ct).ConfigureAwait(false) is null)
@@ -66,7 +69,7 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
 
         _at = (incarnation, from - 1);
         int? generation = null;
-        var (told, untold, compared) = (services.Time.GetTimestamp(), false, services.Time.GetTimestamp());
+        var (told, untold, compared, looked) = (services.Time.GetTimestamp(), false, services.Time.GetTimestamp(), services.Time.GetTimestamp());
         await foreach (var batch in WithPausesAsync(services.Consumers.FollowAsync(stream, _kinds[stream], from, MaxRecords, _poll, ct), ct).ConfigureAwait(false))
         {
             if (batch is not null && (generation ??= batch.Generation) != batch.Generation)
@@ -76,6 +79,13 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
 
             var (place, started) = (batch?.Position ?? _at.Value.Position, services.Time.GetTimestamp());
             untold |= batch is not null;
+            if (services.Time.GetElapsedTime(looked) >= _idle)
+            {
+                // The central says with it how far behind it is.
+                _end = (await services.Reader.GetEndAsync(stream, ct).ConfigureAwait(false))?.LastSequence ?? _end;
+                looked = services.Time.GetTimestamp();
+            }
+
             var tell = untold && services.Time.GetElapsedTime(told) >= _idle;
             switch (await SendAsync(incarnation, batch is null ? [] : Records(batch), () => place, tell, ct).ConfigureAwait(false))
             {

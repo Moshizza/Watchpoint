@@ -76,6 +76,8 @@ message Batch {
   // The place after these items; it also moves on when the filters let nothing through.
   Position upto = 1;
   repeated Item items = 2;
+  // For a log: its last place, as the child knows it now.
+  uint64 end = 3;
 }
 
 message Item {

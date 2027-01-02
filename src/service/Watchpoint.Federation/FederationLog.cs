@@ -27,6 +27,15 @@ internal static partial class FederationLog
     [LoggerMessage(EventId = 3642, Level = LogLevel.Warning, Message = "Erases that no central has to be told any more could not be forgotten; tried again later")]
     public static partial void ErasuresNotSwept(ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 3643, Level = LogLevel.Warning, Message = "What came over federation link {LinkId} could not be stored; tried again in a few seconds, and the other site waits")]
+    public static partial void BatchNotStored(ILogger logger, Exception exception, Guid linkId);
+
+    [LoggerMessage(EventId = 3644, Level = LogLevel.Warning, Message = "Item {ItemId} of federation link {LinkId} cannot be read and is left out")]
+    public static partial void ItemNotRead(ILogger logger, string itemId, Guid linkId);
+
+    [LoggerMessage(EventId = 3645, Level = LogLevel.Error, Message = "More than {Limit} of {Kind} came over federation link {LinkId}; what is more is left out")]
+    public static partial void TooManyRows(ILogger logger, int limit, string kind, Guid linkId);
+
     [LoggerMessage(EventId = 3609, EventName = "ItemTooLarge", Level = LogLevel.Error, Message = "Item {ItemId} has {Bytes} bytes, too many for a message, and is not sent over federation link {LinkId}")]
     public static partial void ItemTooLarge(ILogger logger, string itemId, int bytes, Guid linkId);
 

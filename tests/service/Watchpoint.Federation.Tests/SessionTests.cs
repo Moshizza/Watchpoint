@@ -532,6 +532,6 @@ public sealed class SessionTests
         }
 
         private Envelope Hello(TestSite site, Guid[] sites) =>
-            new() { Hello = Internal.Session.Handshake.Hello(site.Links.Find(Link)!, site.First.Site, sites, site.Time.GetUtcNow()) };
+            new() { Hello = Internal.Session.Handshake.Hello(site.Links.Find(Link)!, site.First.Site, sites, [], site.Time.GetUtcNow()) };
     }
 }

@@ -15,7 +15,7 @@ internal static class Handshake
 
     private const int MaxSites = 1_000;
 
-    public static Hello Hello(LinkEntry entry, LocalSite site, IEnumerable<Guid> sites, DateTimeOffset now)
+    public static Hello Hello(LinkEntry entry, LocalSite site, IEnumerable<Guid> sites, IEnumerable<Position> positions, DateTimeOffset now)
     {
         var hello = new Hello
         {
@@ -31,6 +31,10 @@ internal static class Handshake
         if (entry.Link.Role == FederationRole.Child)
         {
             hello.Sites.AddRange(sites.Select(s => s.ToString("D")));
+        }
+        else
+        {
+            hello.Positions.AddRange(positions);
         }
 
         return hello;

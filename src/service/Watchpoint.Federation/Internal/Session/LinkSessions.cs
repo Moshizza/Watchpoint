@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Federation.Contracts;
+using Watchpoint.Federation.Internal.Central;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Protocol;
 using Watchpoint.Kernel.Ids;
@@ -113,7 +114,7 @@ internal interface ILinkWorks
 /// The sessions of this node (spec FED §5), the same for the site that dials and the one that listens. One message at a time is read, so what a site sends
 /// too fast waits in its own network buffers; nothing of this site waits for a link.
 /// </summary>
-internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite site, TimeProvider time, ILogger<LinkSessions> logger, ILinkWorks? works = null)
+internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite site, TimeProvider time, ILogger<LinkSessions> logger, ILinkWorks? works = null, ReceivedStore? received = null)
 {
     /// <summary>How often each side says that it is there.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(10);
@@ -229,7 +230,9 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
         try
         {
             async Task GreetAsync() =>
-                await write(new Envelope { Hello = Handshake.Hello(entry, site, await SitesBelowAsync(both.Token).ConfigureAwait(false), time.GetUtcNow()) }, both.Token).ConfigureAwait(false);
+                await write(new Envelope { Hello = Handshake.Hello(entry, site, await SitesBelowAsync(both.Token).ConfigureAwait(false), await PositionsAsync().ConfigureAwait(false), time.GetUtcNow()) }, both.Token).ConfigureAwait(false);
+            async Task<IReadOnlyList<Position>> PositionsAsync() =>
+                entry.Link.Role == FederationRole.Central && received is not null ? await received.PositionsAsync(entry.Link.Id, both.Token).ConfigureAwait(false) : [];
             if (dials)
             {
                 await GreetAsync().ConfigureAwait(false);

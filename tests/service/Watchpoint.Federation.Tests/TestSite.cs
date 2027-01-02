@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal;
+using Watchpoint.Federation.Internal.Central;
 using Watchpoint.Federation.Internal.Child;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Pairing;
@@ -115,7 +116,8 @@ internal sealed class TestSite : IAsyncDisposable
         var links = new LinkStore(databases, NullLogger<LinkStore>.Instance);
         var local = new LocalSite(() => (Id, Name), () => HasOtherNodes, $"{Name}-{_nodes.Count + 1}", "1.2.3");
         var states = new LinkStates(databases, links, local, Time);
-        var sessions = new LinkSessions(links, states, local, Time, NullLogger<LinkSessions>.Instance, Receiver);
+        var received = new ReceivedStore(databases, Time, NullLogger<ReceivedStore>.Instance);
+        var sessions = new LinkSessions(links, states, local, Time, NullLogger<LinkSessions>.Instance, Receiver, received);
         var erasures = new ErasureStore(databases, links, Time);
         LinkService? service = null;
         var listener = new FederationListener(links, sessions, states, Options, Certificates, () => service!, Time, NullLoggerFactory.Instance);
@@ -123,7 +125,7 @@ internal sealed class TestSite : IAsyncDisposable
         // The port stays closed unless a test opens it: in most of them the other site is called directly.
         service = new LinkService(links, local, Certificates, Client, Options.Urls is ["https://127.0.0.1:0"] ? listener : new NoListener(), Licence, Options,
             Users, _audit, erasures, Time, NullLogger<LinkService>.Instance);
-        var node = new TestNode(links, listener, service, states, sessions, dialer, local, erasures);
+        var node = new TestNode(links, listener, service, states, sessions, dialer, local, erasures, received);
         _nodes.Add(node);
         return node;
     }
@@ -176,7 +178,7 @@ internal sealed class TestSite : IAsyncDisposable
 }
 
 /// <summary>A node of a site.</summary>
-internal sealed record TestNode(LinkStore Links, FederationListener Listener, LinkService Service, LinkStates States, LinkSessions Sessions, LinkDialer Dialer, LocalSite Site, ErasureStore Erasures);
+internal sealed record TestNode(LinkStore Links, FederationListener Listener, LinkService Service, LinkStates States, LinkSessions Sessions, LinkDialer Dialer, LocalSite Site, ErasureStore Erasures, ReceivedStore Received);
 
 /// <summary>An audit that can be away.</summary>
 internal sealed class FailingAudit(IAuditSink inner) : IAuditSink

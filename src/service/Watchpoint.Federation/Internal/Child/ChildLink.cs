@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Watchpoint.Federation.Contracts;
+using Watchpoint.Federation.Internal.Central;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Federation.Protocol;
@@ -98,7 +99,7 @@ internal sealed class ChildLink : ILinkWork
 }
 
 /// <summary>The work of this site for each of its links.</summary>
-internal sealed class LinkWorks(Func<ChildServices> services, ILogger<LinkWorks> logger) : ILinkWorks
+internal sealed class LinkWorks(Func<ChildServices> services, ReceivedStore store, TimeProvider time, ILogger<LinkWorks> logger) : ILinkWorks
 {
-    public ILinkWork? For(LinkSession session) => session.Entry.Link.Role == FederationRole.Child ? new ChildLink(session, services(), logger) : null;
+    public ILinkWork For(LinkSession session) => session.Entry.Link.Role == FederationRole.Child ? new ChildLink(session, services(), logger) : new CentralLink(session, store, time, logger);
 }

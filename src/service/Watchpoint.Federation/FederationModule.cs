@@ -5,6 +5,7 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal;
+using Watchpoint.Federation.Internal.Central;
 using Watchpoint.Federation.Internal.Child;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Pairing;
@@ -53,7 +54,8 @@ public static class FederationModule
         services.AddSingleton(sp => new ChildServices(sp.GetRequiredService<SiteData>(), sp.GetRequiredService<LinkStore>(), sp.GetRequiredService<ILogConsumerFactory>(), sp.GetRequiredService<IEventLogReader>(),
             sp.GetRequiredService<IRegistryReader>(), sp.GetRequiredService<IStateReader>(), sp.GetRequiredService<IStateChangeFeed>(), sp.GetService<IHealthReader>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ErasureStore>(), sp.GetRequiredService<LinkAudit>(), sp.GetService<IPersonalDataLimit>()));
-        services.AddSingleton<ILinkWorks>(sp => new LinkWorks(sp.GetRequiredService<ChildServices>, sp.GetRequiredService<ILogger<LinkWorks>>()));
+        services.AddSingleton<ILinkWorks>(sp => new LinkWorks(sp.GetRequiredService<ChildServices>, sp.GetRequiredService<ReceivedStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<LinkWorks>>()));
+        services.AddSingleton<ReceivedStore>();
         services.AddSingleton<LinkSessions>();
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
         services.AddSingleton<LinkDialer>();

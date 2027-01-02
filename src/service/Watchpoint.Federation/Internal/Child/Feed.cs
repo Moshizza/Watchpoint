@@ -118,7 +118,7 @@ internal abstract class Feed(LinkSession session, string name, Func<Outgoing?> c
                 return null;
             }
 
-            var (batch, size, after) = (new Batch(), 0, 0L);
+            var (batch, size, after) = (new Batch { End = (ulong)End }, 0, 0L);
             while (more && size < MaxBytes)
             {
                 made.Clear();
@@ -142,6 +142,9 @@ internal abstract class Feed(LinkSession session, string name, Func<Outgoing?> c
             return batch.Items.Count > 0 || always ? (batch, more ? after : upto()) : null;
         }
     }
+
+    /// <summary>Gets the last place of the log, as far as this way knows it; 0 for what is no log.</summary>
+    protected virtual long End => 0;
 
     /// <summary>The window of an incarnation: what is on its way still counts when this begins anew.</summary>
     protected FeedWindow Window(string incarnation) => _window is { } window && window.Incarnation == incarnation ? window : _window = new FeedWindow(session, name, incarnation, _sending);
