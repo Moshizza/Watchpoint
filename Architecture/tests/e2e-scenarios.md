@@ -308,7 +308,7 @@ Toxiproxy between them and the node.
 ### E-034 — Remote host pairing, WAN cut and buffering
 
 Through the API: there is no page of hosts yet. The remote site is a network of containers that the node cannot reach. The cut lasts only
-a little longer than `Hosts:ReplayAlarmCutoff`, which is 5 s here; IHO-I-011 cuts the same link for 90 s.
+a little longer than `Hosts:ReplayAlarmCutoff`, which is 5 s here; IHO-I-011 cuts the same link for 70 s, and for 10 minutes with `WATCHPOINT_STRICT_TIMING=1`.
 
 | Step | Action | Expected |
 |---|---|---|
