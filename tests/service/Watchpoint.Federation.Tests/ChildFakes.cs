@@ -55,7 +55,14 @@ internal sealed class ChildData : IEventProjector, IAlarmQuery, IAlarmHistoryRea
 
     public SiteData Of(LocalSite site) => new(this, this, this, this, this, this, new PersonalData(this), this, Users, Rights, site);
 
-    public JournalEvent? Project(LogRecord record) => Journal.GetValueOrDefault(record.Envelope.Id);
+    /// <summary>Called while a batch is being made.</summary>
+    public Action<LogRecord> OnProject { get; set; } = _ => { };
+
+    public JournalEvent? Project(LogRecord record)
+    {
+        OnProject(record);
+        return Journal.GetValueOrDefault(record.Envelope.Id);
+    }
 
     public IReadOnlyList<Alarm> GetActive(AlarmFilter filter, Api.Contracts.IVisibleScope scope) => Alarms;
 
