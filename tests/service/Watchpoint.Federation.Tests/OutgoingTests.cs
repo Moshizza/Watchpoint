@@ -221,7 +221,7 @@ public sealed class OutgoingTests
     {
         _data.Rights.Everything(Alarms);
         var site = Guid.NewGuid();
-        var outgoing = new Outgoing(_data.Of(new LocalSite(() => (SiteId.From(site), "plant"), () => false, "plant-1", "1")), _all, new Sight(_data.Rights, _data, UserId.New(), _now));
+        var outgoing = new Outgoing(_data.Of(new LocalSite(() => (SiteId.From(site), "plant"), () => false, "plant-1", "1")), _all, new Sight(_data.Rights, _data, UserId.New(), _now), ErasedBefore.Nothing);
         var record = Raised(_door, 500);
         var item = outgoing.Of(record).ShouldNotBeNull();
         (item.Kind, item.Id, item.At).ShouldBe(("alarm", record.Envelope.Id.ToString("D"), record.Envelope.Ts.ToUnixTimeMilliseconds()));
@@ -265,7 +265,7 @@ public sealed class OutgoingTests
         FilterRules.Widens(new FederationFilter(), narrow).ShouldBeTrue();
     }
 
-    private Outgoing Of(FederationFilter filter) => new(_data.Of(_site), filter, new Sight(_data.Rights, _data, UserId.New(), _now));
+    private Outgoing Of(FederationFilter filter) => new(_data.Of(_site), filter, new Sight(_data.Rights, _data, UserId.New(), _now), ErasedBefore.Nothing);
 
     private Item? Of(FederationFilter filter, LogRecord record) => Of(filter).Of(record);
 

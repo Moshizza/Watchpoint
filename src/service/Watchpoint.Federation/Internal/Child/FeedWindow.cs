@@ -5,46 +5,66 @@ using Watchpoint.Federation.Protocol;
 namespace Watchpoint.Federation.Internal.Child;
 
 /// <summary>
-/// The batches of one log on their way (spec FED §5): a few are sent before the central has stored the first, and no more. So a central that stores slowly holds back this log of this
+/// The batches of one way that are on their way (spec FED §5): a few are sent before the central has stored the first, and no more. So a central that stores slowly holds back this way of this
 /// link and nothing else.
 /// </summary>
 [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The semaphore makes no wait handle; a late answer must not fail.")]
-internal sealed class FeedWindow(LinkSession session, string log, string incarnation)
+internal sealed class FeedWindow(LinkSession session, string log, string incarnation, SemaphoreSlim sending)
 {
     /// <summary>So many batches may wait for the central.</summary>
     public const int MaxOpen = 8;
 
-    /// <summary>From this size on a batch is sent without waiting for more; one item is never cut.</summary>
-    public const int MaxBytes = 1_000_000;
+    private readonly Lock _gate = new();
+    private readonly LinkedList<ulong> _open = new();
+    private readonly SemaphoreSlim _room = new(MaxOpen);
 
     public string Incarnation => incarnation;
 
-    private readonly Lock _gate = new();
-    private readonly Queue<ulong> _open = new();
-    private readonly SemaphoreSlim _room = new(MaxOpen);
-
-    /// <summary>Sends items in their order.</summary>
-    /// <param name="items">Each with the place after it.</param>
-    /// <param name="upto">The place after all of them.</param>
+    /// <summary>Waits for room, and only then makes what is sent: nothing that was made waits here while the rights to it are taken away.</summary>
+    /// <param name="make">Makes the batch and the place after it, or nothing.</param>
     /// <param name="ct">Cancellation.</param>
-    public async Task SendAsync(IEnumerable<(Item Item, long After)> items, long upto, CancellationToken ct)
+    /// <returns>Whether something was sent.</returns>
+    public async Task<bool> SendAsync(Func<(Batch Batch, long Upto)?> make, CancellationToken ct)
     {
-        var (batch, size) = (new Batch(), 0);
-        var last = 0L;
-        foreach (var (item, after) in items)
+        await _room.WaitAsync(ct).ConfigureAwait(false);
+        LinkedListNode<ulong>? open = null;
+        var held = false;
+        try
         {
-            var bytes = item.CalculateSize();
-            if (size > 0 && size + bytes > MaxBytes)
+            await sending.WaitAsync(ct).ConfigureAwait(false);
+            held = true;
+            if (make() is not var (batch, upto))
             {
-                await SendAsync(batch, last, ct).ConfigureAwait(false);
-                (batch, size) = (new Batch(), 0);
+                return false;
             }
 
-            batch.Items.Add(item);
-            (size, last) = (size + bytes, after);
-        }
+            batch.Upto = new Position { Log = log, Incarnation = incarnation, Position_ = (ulong)upto };
+            lock (_gate)
+            {
+                // Before it is sent: the answer can be faster than what comes after.
+                open = _open.AddLast((ulong)upto);
+            }
 
-        await SendAsync(batch, upto, ct).ConfigureAwait(false);
+            await session.SendAsync(new Envelope { Batch = batch }, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch
+        {
+            TakeBack(open);
+            throw;
+        }
+        finally
+        {
+            if (held)
+            {
+                sending.Release();
+            }
+
+            if (open is null)
+            {
+                _room.Release();
+            }
+        }
     }
 
     /// <summary>The central has stored everything up to a place.</summary>
@@ -57,23 +77,24 @@ internal sealed class FeedWindow(LinkSession session, string log, string incarna
 
         lock (_gate)
         {
-            while (_open.TryPeek(out var first) && first <= position.Position_)
+            while (_open.First is { } first && first.Value <= position.Position_)
             {
-                _open.Dequeue();
+                _open.RemoveFirst();
                 _room.Release();
             }
         }
     }
 
-    private async Task SendAsync(Batch batch, long upto, CancellationToken ct)
+    /// <summary>What was not handed over waits for no answer.</summary>
+    private void TakeBack(LinkedListNode<ulong>? open)
     {
-        await _room.WaitAsync(ct).ConfigureAwait(false);
-        batch.Upto = new Position { Log = log, Incarnation = incarnation, Position_ = (ulong)upto };
         lock (_gate)
         {
-            _open.Enqueue((ulong)upto);
+            if (open?.List is not null)
+            {
+                _open.Remove(open);
+                _room.Release();
+            }
         }
-
-        await session.SendAsync(new Envelope { Batch = batch }, ct).ConfigureAwait(false);
     }
 }

@@ -30,7 +30,7 @@ internal sealed class ChildLink : ILinkWork
     {
         (_session, _services, _logger) = (session, services, logger);
         _ways = [new PictureFeed(session, services, Current, logger), new LogFeed(session, LogStream.Log, services, Current, logger), new LogFeed(session, LogStream.Sys, services, Current, logger)];
-        _erasures = new ErasureFeed(session, services.Erasures, services.Audit, (kind, id, at, document) => Outgoing.Make(services.Data.Site, kind, id, at, document), _ways, services.Time, logger);
+        _erasures = new ErasureFeed(session, services.Erasures, services.Audit, (kind, id, at, document) => Outgoing.Make(services.Data.Site, kind, id, at, document), _ways, Current, services.Time, logger);
     }
 
     public Task RunAsync(CancellationToken ct)
@@ -55,7 +55,10 @@ internal sealed class ChildLink : ILinkWork
         return Task.CompletedTask;
     }
 
-    /// <summary>A right taken away counts at once, also for what waits for a slow central: it is given up, and the sets that follow are without it (spec FED §7).</summary>
+    /// <summary>
+    /// A right taken away counts at once: what is sent is made when it leaves, and the central is told what it must not have any more (spec FED §7). Another filter, which somebody chose, is a new
+    /// begin. Another sight is none: while devices are added at a site it changes every second.
+    /// </summary>
     private async Task WatchAsync(CancellationToken ct)
     {
         var begun = false;
@@ -67,9 +70,13 @@ internal sealed class ChildLink : ILinkWork
             {
                 var now = Current();
                 var filter = now is null ? null : FilterRules.Write(now.Filter);
-                if (begun && (filter != last.Filter || !Equals(now?.Sight, last.Sight)))
+                if (begun && filter != last.Filter)
                 {
                     Array.ForEach(_ways, w => w.Restart());
+                }
+                else if (begun && !Equals(now?.Sight, last.Sight))
+                {
+                    Array.ForEach(_ways, w => w.SightChanged());
                 }
 
                 (begun, last) = (true, (filter, now?.Sight));

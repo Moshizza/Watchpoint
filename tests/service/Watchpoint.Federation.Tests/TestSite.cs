@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal;
+using Watchpoint.Federation.Internal.Child;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Pairing;
 using Watchpoint.Federation.Internal.Session;
@@ -101,6 +102,10 @@ internal sealed class TestSite : IAsyncDisposable
 
     public LinkSessions Sessions => First.Sessions;
 
+    public ErasureStore Erasures => First.Erasures;
+
+    public LinkAudit LinkAudit => _audit;
+
     public string Fingerprint => Certificates.GetCaFingerprintSha256();
 
     /// <summary>A node of this site: the same database, its own memory.</summary>
@@ -111,13 +116,14 @@ internal sealed class TestSite : IAsyncDisposable
         var local = new LocalSite(() => (Id, Name), () => HasOtherNodes, $"{Name}-{_nodes.Count + 1}", "1.2.3");
         var states = new LinkStates(databases, links, local, Time);
         var sessions = new LinkSessions(links, states, local, Time, NullLogger<LinkSessions>.Instance, Receiver);
+        var erasures = new ErasureStore(databases, links, Time);
         LinkService? service = null;
         var listener = new FederationListener(links, sessions, states, Options, Certificates, () => service!, Time, NullLoggerFactory.Instance);
         var dialer = new LinkDialer(links, sessions, states, Certificates, new AlwaysHeldLeaseGate(), Time, NullLogger<LinkDialer>.Instance);
         // The port stays closed unless a test opens it: in most of them the other site is called directly.
         service = new LinkService(links, local, Certificates, Client, Options.Urls is ["https://127.0.0.1:0"] ? listener : new NoListener(), Licence, Options,
-            Users, _audit, Time, NullLogger<LinkService>.Instance);
-        var node = new TestNode(links, listener, service, states, sessions, dialer, local);
+            Users, _audit, erasures, Time, NullLogger<LinkService>.Instance);
+        var node = new TestNode(links, listener, service, states, sessions, dialer, local, erasures);
         _nodes.Add(node);
         return node;
     }
@@ -145,6 +151,7 @@ internal sealed class TestSite : IAsyncDisposable
             await node.Dialer.DisposeAsync();
             await node.Listener.DisposeAsync();
             node.Links.Dispose();
+            node.Erasures.Dispose();
         }
 
         await _audit.DisposeAsync();
@@ -169,7 +176,7 @@ internal sealed class TestSite : IAsyncDisposable
 }
 
 /// <summary>A node of a site.</summary>
-internal sealed record TestNode(LinkStore Links, FederationListener Listener, LinkService Service, LinkStates States, LinkSessions Sessions, LinkDialer Dialer, LocalSite Site);
+internal sealed record TestNode(LinkStore Links, FederationListener Listener, LinkService Service, LinkStates States, LinkSessions Sessions, LinkDialer Dialer, LocalSite Site, ErasureStore Erasures);
 
 /// <summary>An audit that can be away.</summary>
 internal sealed class FailingAudit(IAuditSink inner) : IAuditSink

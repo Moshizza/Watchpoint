@@ -8,11 +8,11 @@ using Watchpoint.Federation.Protocol;
 namespace Watchpoint.Federation.Internal.Child;
 
 /// <summary>
-/// Tells the central what it must delete (spec FED §9): at the begin of each session all that is kept, whether it has confirmed it once or not, and then what comes. An erase is sent after everything
+/// Tells the central what it must delete (spec FED §7): at the begin of each session all that is kept, whether it has confirmed it once or not, and then what comes. An erase is sent after everything
 /// that was made without knowing of it, so nothing of the person arrives behind it.
 /// </summary>
-internal sealed class ErasureFeed(LinkSession session, ErasureStore erasures, LinkAudit audit, Func<string, Guid, DateTimeOffset, ErasureDocument, Item> make, IReadOnlyList<Feed> others, TimeProvider time, ILogger logger)
-    : Feed(session, Way, time, logger)
+internal sealed class ErasureFeed(LinkSession session, ErasureStore erasures, LinkAudit audit, Func<string, Guid, DateTimeOffset, ErasureDocument, Item> make, IReadOnlyList<Feed> others, Func<Outgoing?> current, TimeProvider time, ILogger logger)
+    : Feed(session, Way, current, time, logger)
 {
     public const string Way = "erasures";
 
@@ -28,6 +28,11 @@ internal sealed class ErasureFeed(LinkSession session, ErasureStore erasures, Li
     /// <summary>Gets a task that ends when this node knows what was erased: nothing may be sent before.</summary>
     public Task Known => _known.Task;
 
+    public override void SightChanged()
+    {
+        // What must be deleted does not depend on what is seen.
+    }
+
     public override void Stored(Position position)
     {
         base.Stored(position);
@@ -40,15 +45,15 @@ internal sealed class ErasureFeed(LinkSession session, ErasureStore erasures, Li
     protected override async Task SendAsync(CancellationToken ct)
     {
         var told = new HashSet<Guid>();
-        var swept = time.GetTimestamp();
-        using var timer = new PeriodicTimer(_look, time);
+        var swept = Time.GetTimestamp();
+        using var timer = new PeriodicTimer(_look, Time);
         do
         {
             await ConfirmAsync(ct).ConfigureAwait(false);
-            if (time.GetElapsedTime(swept) >= _sweep)
+            if (Time.GetElapsedTime(swept) >= _sweep)
             {
                 await erasures.SweepAsync(ct).ConfigureAwait(false);
-                swept = time.GetTimestamp();
+                swept = Time.GetTimestamp();
             }
             else
             {
@@ -60,14 +65,20 @@ internal sealed class ErasureFeed(LinkSession session, ErasureStore erasures, Li
             {
                 if (_known.Task.IsCompleted)
                 {
-                    await Task.WhenAll(others.Select(o => o.RestartAsync(ct))).ConfigureAwait(false);
+                    foreach (var other in others)
+                    {
+                        other.SightChanged();
+                        await other.PassedAsync(ct).ConfigureAwait(false);
+                    }
                 }
 
-                _place++;
-                _sent.Enqueue(((ulong)_place, [.. fresh.Select(e => e.Id)]));
-                await Window(_incarnation).SendAsync(fresh.Select(e => (make(ItemKinds.Erase, e.Id, e.Before, new ErasureDocument(e.Person is null ? "personalData" : "person", e.Person, e.Before)), _place)), _place, ct)
-                    .ConfigureAwait(false);
-                told.UnionWith(fresh.Select(e => e.Id));
+                foreach (var some in fresh.Chunk(MaxIds))
+                {
+                    var batch = new Batch { Items = { some.Select(e => make(ItemKinds.Erase, e.Id, e.Before, new ErasureDocument(e.Person is null ? "personalData" : "person", e.Person, e.Before))) } };
+                    _sent.Enqueue(((ulong)++_place, [.. some.Select(e => e.Id)]));
+                    await Window(_incarnation).SendAsync(() => (batch, _place), ct).ConfigureAwait(false);
+                    told.UnionWith(some.Select(e => e.Id));
+                }
             }
 
             _known.TrySetResult();

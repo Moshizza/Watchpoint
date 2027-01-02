@@ -88,8 +88,9 @@ public interface IFederationLinks
 /// <param name="Node">The node that has the connection, or tried last.</param>
 /// <param name="PeerVersion">The product version of the other site, as last seen.</param>
 /// <param name="ClockDifference">How far the clock of the other site is ahead of this one, as last measured.</param>
+/// <param name="OpenErasures">On the child: how many erases the central has not confirmed yet (spec FED §7).</param>
 public sealed record FederationConnection(
-    FederationLinkId Link, bool Connected, DateTimeOffset Since, string? Reason, string Node, string? PeerVersion, TimeSpan? ClockDifference);
+    FederationLinkId Link, bool Connected, DateTimeOffset Since, string? Reason, string Node, string? PeerVersion, TimeSpan? ClockDifference, int OpenErasures = 0);
 
 /// <summary>The connections of the links, whichever node has them.</summary>
 public interface IFederationConnections

@@ -17,7 +17,7 @@ using Watchpoint.Testing.Async;
 namespace Watchpoint.Federation.Tests;
 
 /// <summary>How what a child sends reaches the central: in order, without a loss that nobody is told of, and never more than it takes (spec FED §5).</summary>
-public sealed class FeedTests : IAsyncLifetime
+public sealed partial class FeedTests : IAsyncLifetime
 {
     private static readonly FederationFilter _all = new() { Alarms = new(), Events = new(), States = new() };
 
@@ -32,6 +32,7 @@ public sealed class FeedTests : IAsyncLifetime
     private readonly ChildLog _log;
     private readonly TestSite _central;
     private readonly TestSite _child;
+    private readonly KeptLimit _limit = new();
     private FederationLinkId _link;
 
     public FeedTests()
@@ -254,9 +255,10 @@ public sealed class FeedTests : IAsyncLifetime
         central.Batches.Where(b => b.Upto.Log == "now").Max(b => b.Items.Count(i => i.Kind == ItemKinds.State)).ShouldBe(2);
         central.Of("now").Where(i => i.Kind == ItemKinds.SetEnd).Select(i => i.Read<SetDocument>().Of).ShouldContain(ItemKinds.State);
 
-        // More changes than can be kept: all of it once more.
-        _states.Overflow();
+        // More changes than can be kept: each device once more, and no new set.
+        _states.Overflow(_samples.State(1));
         await SoonAsync(() => central.Of("now").Count(i => i.Kind == ItemKinds.State).ShouldBe(14));
+        central.Of("now").Count(i => i.Kind == ItemKinds.SetBegin).ShouldBe(4);
     }
 
     [Fact]
@@ -276,16 +278,24 @@ public sealed class FeedTests : IAsyncLifetime
         _samples.Data.Rights.Only(ChildSamples.Device(2).Id, "alarms.view", "operate.devices.view", "operate.events.view");
         var hidden = _log.Add(_samples.Event("a.hidden"));
         List<Item> After(string log) => [.. central.Batches.Skip(before).Where(b => b.Upto.Log == log).SelectMany(b => b.Items)];
+        var changed = _clock.GetUtcNow();
+        await SoonAsync(() => After("log").Count.ShouldBe(1));
+        After("log")[0].Read<RemovedDocument>().ShouldSatisfyAllConditions(d => d.Of.ShouldBe(ItemKinds.Alarm), d => d.Ids.ShouldBe([open.Id.Value]));
+        await SoonAsync(() => After("now").Count.ShouldBe(2));
+        (_clock.GetUtcNow() - changed).ShouldBeLessThan(TimeSpan.FromSeconds(20));
+        After("now").Select(i => (i.Kind, i.Read<RemovedDocument>().Of)).ShouldBe([(ItemKinds.Removed, ItemKinds.Location), (ItemKinds.Removed, ItemKinds.Device)]);
+        After("now")[1].Read<RemovedDocument>().Ids.ShouldBe([ChildSamples.Device(1).Id.Value]);
+        await central.ReceivesAsync("log", hidden);
+        After("log").ShouldNotContain(i => i.Kind == ItemKinds.Event);
+
+        // Another filter is a new begin.
+        await ChooseAsync(_all with { Events = null });
         await SoonAsync(() => After("now").Count(i => i.Kind == ItemKinds.SetEnd).ShouldBe(4));
         await SoonAsync(() => After("log").Count(i => i.Kind == ItemKinds.SetEnd).ShouldBe(1));
-        await central.ReceivesAsync("log", hidden);
-        After("now").Where(i => i.Kind is ItemKinds.Device or ItemKinds.Location).Select(i => i.Id).ShouldBe([ChildSamples.Device(2).Id.Value.ToString("D")]);
-        After("log").ShouldNotContain(i => i.Kind == ItemKinds.Event || i.Kind == ItemKinds.Alarm, "the new set is without the alarm: the central closes it");
-        central.Of("log").Count(i => i.Kind == ItemKinds.Alarm && i.Read<AlarmDocument>().Id == open.Id.Value).ShouldBe(1);
     }
 
     [Fact]
-    public async Task FED_U_096_What_waits_for_a_slow_central_is_given_up_when_the_right_to_it_is_taken_away()
+    public async Task FED_U_096_What_waits_for_a_slow_central_is_not_sent_when_the_right_to_it_is_taken_away()
     {
         await ChooseAsync(_all);
         await using var central = Connect();
@@ -300,7 +310,6 @@ public sealed class FeedTests : IAsyncLifetime
 
         await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.Event).ShouldBe(500 * FeedWindow.MaxOpen));
         _samples.Data.Rights.Scopes.Clear();
-        await SoonAsync(() => central.Of("sys").Count(i => i.Kind == ItemKinds.SetEnd).ShouldBe(2));
         central.StoreAll();
         await central.ReceivesAsync("log", 500 * (FeedWindow.MaxOpen + 4));
         central.Of("log").Count(i => i.Kind == ItemKinds.Event).ShouldBe(500 * FeedWindow.MaxOpen);
@@ -350,12 +359,129 @@ public sealed class FeedTests : IAsyncLifetime
         central.Of("log").Count(i => i.Kind == ItemKinds.SetBegin).ShouldBe(1, "no whole set was needed");
     }
 
+    [Fact]
+    public async Task FED_U_098_A_site_to_which_devices_are_added_all_the_time_sends_its_alarms_and_its_states()
+    {
+        await ChooseAsync(_all with { StatesPerSecond = 2 });
+        HashSet<DeviceId> seen = [];
+        void Add(int number)
+        {
+            _registry.CreateDevice(ChildSamples.Device(number));
+            _states.Set(_samples.State(number));
+            seen = [.. seen, ChildSamples.Device(number).Id];
+            foreach (var right in new[] { "alarms.view", "operate.devices.view", "operate.events.view" })
+            {
+                _samples.Data.Rights.Scopes[right] = seen;
+            }
+        }
+
+        for (var i = 1; i <= 20; i++)
+        {
+            Add(i);
+        }
+
+        await using var central = Connect();
+        var (next, raised, alarm) = (21, default(DateTimeOffset), 0L);
+        await SoonAsync(() =>
+        {
+            Add(next++);
+            if (next == 50)
+            {
+                (raised, alarm) = (_clock.GetUtcNow(), _log.Add(_samples.Raised(500)));
+            }
+
+            central.Of("log").Count(i => i.Kind == ItemKinds.Alarm).ShouldBe(1);
+        }, TimeSpan.FromSeconds(1));
+        (_clock.GetUtcNow() - raised).ShouldBeLessThan(TimeSpan.FromSeconds(20));
+        await SoonAsync(() =>
+        {
+            Add(next++);
+            central.Of("now").ShouldContain(i => i.Kind == ItemKinds.SetEnd && i.Read<SetDocument>().Of == ItemKinds.State);
+        }, TimeSpan.FromSeconds(1));
+        central.Of("now").Count(i => i.Kind == ItemKinds.SetBegin).ShouldBe(4);
+
+        // Who comes into sight comes with its state.
+        await SoonAsync(() => central.Of("now").Where(i => i.Kind == ItemKinds.State).Select(i => i.Id).Distinct().Count().ShouldBe(next - 1), TimeSpan.FromSeconds(1));
+    }
+
+    [Fact]
+    public async Task FED_U_099_A_log_that_lost_its_last_records_goes_on_where_it_ends_and_says_so()
+    {
+        await ChooseAsync(_all);
+        for (var i = 0; i < 10; i++)
+        {
+            _log.Add(_samples.Event("a.old"));
+        }
+
+        // The power failed: the last three were sent, and not yet on the disk.
+        await using var central = Connect(new Position { Log = "log", Incarnation = "1", Position_ = 13 });
+        await SoonAsync(() => central.Of("log").Count(i => i.Kind == ItemKinds.SetEnd).ShouldBe(1));
+        central.Of("log")[0].Read<GapDocument>().ShouldBe(new GapDocument("log", true, 3));
+        central.Batches.Single(b => b.Upto.Log == "log").Upto.Position_.ShouldBe(10ul);
+        var place = _log.Add(_samples.Event("a.new"));
+        await central.ReceivesAsync("log", place);
+        central.Of("log").Single(i => i.Kind == ItemKinds.Event).Read<EventDocument>().Kind.ShouldBe("a.new");
+    }
+
+    [Fact]
+    public async Task FED_U_100_Nothing_is_too_large_for_a_message()
+    {
+        await ChooseAsync(_all);
+        const int Count = (2 * Feed.MaxIds) + 1;
+        for (var i = 1; i <= Count; i++)
+        {
+            _registry.CreateDevice(ChildSamples.Device(i));
+        }
+
+        _log.Add(_samples.Event("a.large", new string('x', Feed.MaxItemBytes)));
+        var place = _log.Add(_samples.Event("a.next"));
+        await using var central = Connect();
+        await central.ReceivesAsync("log", place);
+        central.Of("log").Single(i => i.Kind == ItemKinds.Event).Read<EventDocument>().Kind.ShouldBe("a.next");
+        await SoonAsync(() => central.Of("now").Count(i => i.Kind == ItemKinds.SetEnd).ShouldBe(4));
+        for (var i = 1; i <= Count; i++)
+        {
+            _registry.DeleteDevice(ChildSamples.Device(i).Id);
+        }
+
+        await SoonAsync(() => central.Of("now").Where(i => i.Kind == ItemKinds.Removed).Sum(i => i.Read<RemovedDocument>().Ids.Count).ShouldBe(Count), TimeSpan.FromSeconds(1));
+        central.Of("now").Where(i => i.Kind == ItemKinds.Removed).Max(i => i.Read<RemovedDocument>().Ids.Count).ShouldBe(Feed.MaxIds);
+    }
+
+    [Fact]
+    public async Task FED_U_101_A_batch_that_was_given_up_takes_no_room()
+    {
+        using var ends = new CancellationTokenSource();
+        var session = new LinkSession(_child.Links.Find(_link)!, 1, new Hello(), ends);
+        for (var i = 0; i < 64; i++)
+        {
+            await session.SendAsync(new Envelope(), Ct);
+        }
+
+        using var one = new SemaphoreSlim(1, 1);
+        var window = new FeedWindow(session, "log", "1", one);
+        using var given = new CancellationTokenSource();
+        var sending = window.SendAsync(() => (new Batch(), 1), given.Token);
+        await given.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => sending);
+
+        var written = session.WriteAsync((_, _) => Task.CompletedTask, CancellationToken.None);
+        for (var i = 0; i < FeedWindow.MaxOpen; i++)
+        {
+            window.SendAsync(() => (new Batch(), 1), Ct).IsCompletedSuccessfully.ShouldBeTrue($"batch {i}");
+        }
+
+        window.SendAsync(() => (new Batch(), 1), ends.Token).IsCompleted.ShouldBeFalse();
+        await ends.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => written);
+    }
+
     private async Task ChooseAsync(FederationFilter filter) =>
         (await _child.Service.SetFilterAsync(_link, filter, _child.Links.All[0].Version, Result.Success, _child.Admin, Ct)).ShouldBeSuccess();
 
     private Connected Connect(params Position[] positions)
     {
-        var services = new ChildServices(_samples.Data.Of(_child.First.Site), _child.Links, _log, _log, _registry, _states, _states, null, _clock);
+        var services = new ChildServices(_samples.Data.Of(_child.First.Site), _child.Links, _log, _log, _registry, _states, _states, null, _clock, _child.Erasures, _child.LinkAudit, _limit);
         var connection = new Connected(_clock, _child, _link, positions, services);
         _connections.Add(connection);
         return connection;

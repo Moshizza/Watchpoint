@@ -45,11 +45,14 @@ internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sig
             : kind is RecordKinds.Event or HistoryRecordKinds.SysEvent or HistoryRecordKinds.OperatorNote ? Event(record) : null;
     }
 
+    public bool Lets(Alarm alarm) =>
+        FilterRules.Lets(filter.Alarms, alarm.RuleId.Value, alarm.Priority) && sight.Alarm(alarm.Id.Value, alarm.RuleId.Value, alarm.Source.Device?.Value, alarm.Priority);
+
     /// <summary>An alarm as it is open now.</summary>
     public Item? Of(Alarm alarm)
     {
         var device = alarm.Source.Device?.Value;
-        if (!FilterRules.Lets(filter.Alarms, alarm.RuleId.Value, alarm.Priority) || !sight.Alarm(alarm.Id.Value, alarm.RuleId.Value, device, alarm.Priority))
+        if (!Lets(alarm))
         {
             return null;
         }
@@ -163,10 +166,10 @@ internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sig
     }
 
     /// <summary>
-    /// Whether personal data of a device goes along. Nothing of up to the last erase does, whoever it was: a record that came late or a log read again cannot say of every text whether that person is
+    /// Whether personal data of a device, or without a device of the site, goes along. Nothing of up to the last erase does, whoever it was: a record that came late or a log read again cannot say of every text whether that person is
     /// in it. Nor does what is past the limit of this site.
     /// </summary>
-    private bool SeesPersonal(Guid? device, DateTimeOffset at) => filter.PersonalData && !(at <= erased.Before) && !(at <= personalFrom) && sight.Personal(device);
+    public bool SeesPersonal(Guid? device, DateTimeOffset at) => filter.PersonalData && !(at <= erased.Before) && !(at <= personalFrom) && sight.Personal(device);
 
     private OperatorDocument? Operator(Guid? user, Guid? device, DateTimeOffset at) => user is not { } id ? null
         : new OperatorDocument(SeesPersonal(device, at) && data.Users.Get(UserId.From(id)).TryGetValue(out var known, out _) ? known.DisplayName : null);

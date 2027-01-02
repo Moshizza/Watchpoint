@@ -129,12 +129,14 @@ internal sealed class ChildStates : IStateReader, IStateChangeFeed, IDisposable
     }
 
     /// <summary>More changes than a listener can keep.</summary>
-    public void Overflow()
+    public void Overflow(DeviceState last)
     {
         lock (_gate)
         {
             _listener!.Overflowed = true;
         }
+
+        Set(last);
     }
 
     public Result<DeviceState> Get(Guid entityId)
@@ -167,7 +169,11 @@ internal sealed class ChildStates : IStateReader, IStateChangeFeed, IDisposable
 
         public ChannelReader<StateChange> Changes => _changes.Reader;
 
-        public bool Overflowed { get; set; }
+        public bool Overflowed
+        {
+            get => Interlocked.Exchange(ref field, false);
+            set;
+        }
 
         public void Dispose() => _changes.Writer.TryComplete();
     }

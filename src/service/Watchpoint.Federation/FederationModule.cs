@@ -74,7 +74,11 @@ public static class FederationModule
     /// <param name="services">The node service provider.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task.</returns>
-    public static Task LoadAsync(IServiceProvider services, CancellationToken ct) => services.GetRequiredService<LinkStore>().ReloadAsync(ct);
+    public static async Task LoadAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await services.GetRequiredService<LinkStore>().ReloadAsync(ct).ConfigureAwait(false);
+        await services.GetRequiredService<ErasureStore>().SweepAsync(ct).ConfigureAwait(false);
+    }
 
     /// <summary>Opens the port for other sites when a link needs it, and dials; the host calls it once the node works.</summary>
     /// <param name="services">The node service provider.</param>

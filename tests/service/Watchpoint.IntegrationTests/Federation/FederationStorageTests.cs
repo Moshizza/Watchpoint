@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Federation.Contracts;
+using Watchpoint.Federation.Internal.Child;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Federation.Internal.Storage;
@@ -75,5 +76,20 @@ public sealed class FederationStorageTests(PostgresContainerFixture postgres) : 
         await states.FailedAsync(link, newer, new Ending(FedErrors.LinkSuspendedCode, false, true), Ct);
         (await states.ReadAsync(Ct)).ShouldHaveSingleItem().Reason.ShouldBe(FedErrors.LinkSuspendedCode);
         (await node.Services.GetRequiredService<LinkSessions>().SitesBelowAsync(Ct)).ShouldContain(site);
+
+        // What was erased here, until the central has confirmed it.
+        var child = Link(Guid.CreateVersion7());
+        (child.Role, child.PairedAt) = ((short)FederationRole.Child, DateTimeOffset.UtcNow.AddDays(-1));
+        var above = (await links.AddAsync(child, Ct)).ShouldBeSuccess();
+        var erasures = node.Services.GetRequiredService<ErasureStore>();
+        (await erasures.KeepAsync("h-1", Ct)).ShouldBe(1);
+        await erasures.WithdrawAsync(above.Id, Ct);
+        using var elsewhere = new ErasureStore(databases, links, TimeProvider.System);
+        await elsewhere.ReadAsync(Ct);
+        elsewhere.For(above).Select(e => e.Person).ShouldBe(["h-1", null]);
+        (await elsewhere.ConfirmedAsync(above.Id, [.. elsewhere.For(above).Select(e => e.Id)], Ct)).ShouldBe(2);
+        (await elsewhere.ConfirmedAsync(above.Id, [.. elsewhere.For(above).Select(e => e.Id)], Ct)).ShouldBe(0);
+        await erasures.SweepAsync(Ct);
+        erasures.For(above).Count.ShouldBe(2);
     }
 }

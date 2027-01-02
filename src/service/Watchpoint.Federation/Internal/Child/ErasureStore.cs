@@ -21,10 +21,10 @@ internal sealed record ErasedBefore(DateTimeOffset? Before, IReadOnlyList<Erasur
 }
 
 /// <summary>
-/// What was erased at this site, until each central has confirmed it and a while longer (spec FED §9): a central that was restored from a backup has it all again. In the database, and the
+/// What was erased at this site, until each central has confirmed it and a while longer (spec FED §7): a central that was restored from a backup has it all again. In the database, and the
 /// last that this node read or wrote in memory.
 /// </summary>
-internal sealed class ErasureStore(IDbContextFactory<FederationDbContext> databases, LinkStore links, TimeProvider time) : ISubjectErasureRelay
+internal sealed class ErasureStore(IDbContextFactory<FederationDbContext> databases, LinkStore links, TimeProvider time) : ISubjectErasureRelay, IDisposable
 {
     /// <summary>So long a confirmed one is kept: longer than backups are (spec DEP §9).</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromDays(90);
@@ -108,6 +108,8 @@ internal sealed class ErasureStore(IDbContextFactory<FederationDbContext> databa
             _gate.Release();
         }
     }
+
+    public void Dispose() => _gate.Dispose();
 
     private static bool IsTold(FederationLink link) => link is { Role: FederationRole.Child, Peer: not null, Status: not FederationLinkStatus.Revoked };
 

@@ -176,7 +176,7 @@ internal sealed class LinkStateRecord
     public string Sites { get; set; } = "[]";
 }
 
-/// <summary>Something that was erased at this site (spec FED §9).</summary>
+/// <summary>Something that was erased at this site (spec FED §7).</summary>
 internal sealed class ErasureRecord
 {
     public Guid Id { get; set; }
