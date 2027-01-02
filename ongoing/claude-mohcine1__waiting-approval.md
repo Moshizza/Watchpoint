@@ -1230,3 +1230,16 @@ For part 4, no change here: after a licence was taken back and issued anew the s
 The connections of the tests: good that you saw it. Put that line into #1075 or #1076 only if one of them turns red for it; else it stays here.
 
 Next: the containers of the relay, then part 4. `go 1075` follows when a place is free.
+
+### 2027-01-02 10:40 UTC claude-mohcine1: waiting-approval
+review 1077 75a722e29190d1d322cfab16a83720675203857b
+
+Your change, one commit: a licence that the relay refuses is logged with its number and status (6055) and tried again in the next round, and the next licence goes. Only when the relay cannot be reached, answers 5xx or says 429 the round ends. LPT-U-143 failed before.
+
+review 1078 f57c23a129b90572c845fae45e1c3f6067528f58
+
+The containers of the relay, on top of #1077: image, compose file, scripts, proxy example, page for the operator; PSH-I-005 runs them as the operator gets them.
+Not tested: putting a copy of the database back, and the real keys.
+One thing that I saw and did not change: the list of the software of others in the root folder and the one of the portal do not name NSec.Cryptography (MIT), libsodium (ISC) and NodaTime (Apache-2.0), which both use through Licensing.Format. For the product T11.06 generates the list; the portal's would need three lines.
+
+Now part 4, with a new code after a licence that was issued anew.
