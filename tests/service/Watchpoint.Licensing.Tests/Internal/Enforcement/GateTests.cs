@@ -165,6 +165,34 @@ public sealed class GateTests : IDisposable
         (await publish.ProjectAsync([entry], _view, Ct)).ShouldHaveSingleItem().Args["projected"].ShouldBe(3m);
     }
 
+    [Fact]
+    public async Task LIC_U_315_The_limit_of_the_trial_holds_after_its_end()
+    {
+        using var site = new ImportHarness(trial: true);
+        await site.Validator.ValidateAsync(Ct);
+        var registry = new FakeRegistryReader();
+        var stored = new FakeDeviceCounts(registry, new TypeRef(TypeId.FromTrusted("core.door"), new SemVersion(1, 0, 0)));
+        var usage = new UsageCalculator(registry, _classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(),
+            new FakeFeatureUsageSource(), site.Time);
+        var publish = new PublishGuard(new LicenceGuard(site.Validator), usage, _classes, () => null, new SecondCount(stored, _classes));
+        DraftEntry Switch(bool on)
+        {
+            var reference = new ConfigObjectRef("registry.device", Guid.CreateVersion7());
+            JsonElement Door(bool enabled) => Json($$"""{"type":"core.door@1.0.0","enabled":{{(enabled ? "true" : "false")}}}""");
+            _view.Live[reference] = new ConfigDocument(reference, 1, Door(!on));
+            return new DraftEntry(Guid.CreateVersion7(), reference, EntryOperation.Update, 1, Door(on), site.Time.GetUtcNow());
+        }
+
+        site.Time.Advance(TimeSpan.FromDays(31));
+        (await site.Validator.ValidateAsync(Ct)).State.ShouldBe(LicenceState.Unlicensed);
+
+        stored.More = 49;
+        (await publish.ProjectAsync([Switch(on: true)], _view, Ct)).ShouldBeEmpty("switched off for a repair");
+        stored.More = 50;
+        (await publish.ProjectAsync([Switch(on: true)], _view, Ct)).ShouldHaveSingleItem().Args["allowed"].ShouldBe(50m);
+        (await publish.ProjectAsync([Switch(on: false), Switch(on: true)], _view, Ct)).ShouldBeEmpty("one in the place of another");
+    }
+
     private static PackageInfo Package(string licenceClass, string? key) => new(PackageId.FromTrusted("vendor.p"), new SemVersion(1, 0, 0), PackageState.Active,
         "v", "c", "s", null, [], new LicenceRequirement(licenceClass, key), [], "inProcessAllowed", [], false, DateTimeOffset.UnixEpoch);
 

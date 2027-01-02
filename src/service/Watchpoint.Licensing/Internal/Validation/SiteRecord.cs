@@ -213,10 +213,33 @@ internal sealed record SiteRecord
     private static DateTimeOffset? Latest(DateTimeOffset? a, DateTimeOffset? b) => a is null || b > a ? b : a;
 }
 
-/// <summary>A time in which the licence could not be evaluated.</summary>
-/// <param name="Since">Since when.</param>
-/// <param name="For">How long the node has run since.</param>
-internal sealed record UnknownState(DateTimeOffset Since, TimeSpan For);
+/// <summary>The time in which the licence could not be evaluated (spec LIC §7): what was used of the two weeks, less what evaluations gave back.</summary>
+/// <param name="Since">Since when the last time lasts, or lasted.</param>
+/// <param name="For">How long the node has run without an evaluation.</param>
+/// <param name="Before">How much of it is from before <paramref name="Since"/>.</param>
+/// <param name="Over">Whether there is an evaluation again.</param>
+internal sealed record UnknownState(DateTimeOffset Since, TimeSpan For, TimeSpan Before = default, bool Over = false)
+{
+    /// <summary>Without an evaluation, after the node has run for <paramref name="ran"/> since it last looked.</summary>
+    public static UnknownState Failed(UnknownState? last, DateTimeOffset now, TimeSpan ran) => last switch
+    {
+        null => new UnknownState(now, TimeSpan.Zero),
+        { Over: true } => new UnknownState(now, last.For, last.For),
+        _ => last with { For = last.For + ran },
+    };
+
+    /// <summary>With one: each day gives back one, and never are more than two weeks to be given back.</summary>
+    public static UnknownState? Evaluated(UnknownState? last, TimeSpan ran)
+    {
+        var most = Validation.Findings.Grace[LicenceIssueKind.StateUnknown];
+        return last switch
+        {
+            null => null,
+            { Over: false } => last with { For = last.For < most ? last.For : most, Over = true },
+            _ => last.For > ran ? last with { For = last.For - ran } : null,
+        };
+    }
+}
 
 /// <summary>What a node keeps in its file, and in its bootstrap secrets.</summary>
 /// <param name="Node">Whose it is.</param>
