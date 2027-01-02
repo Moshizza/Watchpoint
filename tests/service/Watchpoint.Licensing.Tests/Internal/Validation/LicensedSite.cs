@@ -219,7 +219,7 @@ internal sealed class LicensedSite : IDisposable
     public async Task LoseLicencesAsync(int kept = 0)
     {
         await using var db = Database.CreateDbContext();
-        var rows = (await db.Licences.AsTracking().ToListAsync(Ct)).OrderBy(l => l.Id).ToList();
+        var rows = (await db.Licences.AsTracking().ToListAsync(Ct)).OrderBy(l => l.ImportedAt).ThenBy(l => l.Id).ToList();
         db.Licences.RemoveRange(rows.Skip(kept));
         await db.SaveChangesAsync(Ct);
         foreach (var row in rows.Take(kept))

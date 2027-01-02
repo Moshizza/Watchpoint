@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
@@ -377,11 +378,25 @@ public sealed class HonestSiteTests
         node.Guard.DeviceUnitLimit.ShouldBe(LicensedSite.Units);
     }
 
-    [Fact]
-    public async Task LIC_U_271_A_database_of_an_earlier_day_is_no_interrupted_import()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LIC_U_271_A_database_of_an_earlier_day_is_no_interrupted_import(bool clockWasAhead)
     {
         var (site, node) = await LicensedSite.CreateAsync();
         using var _ = site;
+        if (clockWasAhead)
+        {
+            // The id of a row holds the time of the system clock: this one looks younger than every later one.
+            await using var db = site.Database.CreateDbContext();
+            var row = await db.Licences.SingleAsync(Ct);
+            await db.Licences.ExecuteDeleteAsync(Ct);
+            row.Id = Guid.CreateVersion7(DateTimeOffset.UtcNow.AddYears(1));
+            db.Licences.Add(row);
+            await db.SaveChangesAsync(Ct);
+            await node.EvaluateAsync();
+        }
+
         site.Time.Advance(_day);
         (await node.ImportAsync(LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(licenceId: "LIC-OTHER", quotasJson: """{"deviceUnits":20}""",
             issuedAt: site.Time.GetUtcNow().ToString("O", System.Globalization.CultureInfo.InvariantCulture))))).IsSuccess.ShouldBeTrue();
@@ -417,8 +432,7 @@ public sealed class HonestSiteTests
         if (row)
         {
             await using var db = site.Database.CreateDbContext();
-            var stored = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleAsync(
-                Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AsTracking(db.Records), Ct);
+            var stored = await db.Records.AsTracking().SingleAsync(Ct);
             stored.Document = Changed(stored.Document);
             await db.SaveChangesAsync(Ct);
         }
