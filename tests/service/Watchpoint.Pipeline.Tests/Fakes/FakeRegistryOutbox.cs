@@ -10,6 +10,8 @@ internal sealed class FakeRegistryOutbox : IRegistryOutbox
     private readonly List<RegistryOutboxRecord> _records = [];
     private readonly Dictionary<long, DateTimeOffset> _sent = [];
     private readonly Channel<bool> _signal = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+    private readonly Channel<long> _marked = Channel.CreateUnbounded<long>();
+    private readonly Channel<bool> _idle = Channel.CreateUnbounded<bool>();
     private readonly TimeProvider _time;
 
     public FakeRegistryOutbox(TimeProvider time)
@@ -94,9 +96,9 @@ internal sealed class FakeRegistryOutbox : IRegistryOutbox
         Throw();
         lock (_lock)
         {
-            if (_records.Any(r => r.Revision == revision))
+            if (_records.Any(r => r.Revision == revision) && _sent.TryAdd(revision, _time.GetUtcNow()))
             {
-                _sent.TryAdd(revision, _time.GetUtcNow());
+                _marked.Writer.TryWrite(revision);
             }
         }
 
@@ -121,7 +123,17 @@ internal sealed class FakeRegistryOutbox : IRegistryOutbox
         }
     }
 
-    public async Task WaitForRecordsAsync(CancellationToken ct) => await _signal.Reader.ReadAsync(ct);
+    /// <summary>Completes once for each record that is marked as sent.</summary>
+    public async Task MarkedAsync(CancellationToken ct) => await _marked.Reader.ReadAsync(ct);
+
+    /// <summary>Completes once for each round after which the publisher waits for records. The signal of records added before its start ends the first wait at once.</summary>
+    public async Task IdleAsync(CancellationToken ct) => await _idle.Reader.ReadAsync(ct);
+
+    public async Task WaitForRecordsAsync(CancellationToken ct)
+    {
+        _idle.Writer.TryWrite(true);
+        await _signal.Reader.ReadAsync(ct);
+    }
 
     private void Throw()
     {

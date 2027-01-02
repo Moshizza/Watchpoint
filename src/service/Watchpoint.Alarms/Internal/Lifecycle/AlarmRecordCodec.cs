@@ -31,7 +31,9 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
         var a = t.Alarm;
         var device = a.Source.Device;
         var body = Body(t) with { Notify = notify };
-        var origin = t.Actor.Script is { } script ? new RecordOrigin(RecordOriginType.Script, script.Id.Value) : t.Actor.User is { } user ? new RecordOrigin(RecordOriginType.User, user.Value) : RecordOrigin.System;
+        var origin = t.Actor.Script is { } script ? new RecordOrigin(RecordOriginType.Script, script.Id.Value)
+            : t.Actor.Automation is { } automation ? new RecordOrigin(RecordOriginType.Automation, automation.Value)
+            : t.Actor.User is { } user ? new RecordOrigin(RecordOriginType.User, user.Value) : RecordOrigin.System;
         return new LogEnvelope(
             operation is { } o ? PartitionOperation.RecordId(o, a.Id.Value, sequenceKey) : DeterministicId(a.Id, t.Kind, t.At, sequenceKey), t.Kind, t.At, null, device is { } d ? Partitioning.Of(d) : 0, device, null, origin,
             new RecordCorrelation(Alarm: a.Id, AutomationRun: t.Actor.Run, Script: t.Actor.Script), registry.SerializeBody(t.Kind, body));

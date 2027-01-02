@@ -67,6 +67,7 @@ public static class PipelineModule
         services.AddSingleton<IEventLogWriter, EventLogWriter>();
         services.AddSingleton<IEventLogReader, EventLogReader>();
         services.TryAddSingleton<IEventLogIdentityStore, InMemoryEventLogIdentityStore>();
+        services.AddSingleton<LogWriteProbe>();
         services.AddSingleton<EventLogWatcher>();
         services.AddSingleton<IEventLogIdentity>(sp => sp.GetRequiredService<EventLogWatcher>());
         services.AddSingleton<ILogConsumerFactory, LogConsumerFactory>();

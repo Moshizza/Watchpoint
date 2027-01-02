@@ -48,8 +48,12 @@ internal sealed class DispatchOperationHandler(CommandProcessor processor, Comma
     internal PartitionOperationAnswer Run(ICommandEmitter emitter, PartitionOperation operation)
     {
         var step = JsonSerializer.Deserialize(operation.Request.Span, CommandRecordCodec.Info<DispatchStep>())!;
-        var go = step.Kind == CommandRecordKinds.Dispatched ? Begin(emitter, operation, step) : Finish(emitter, operation, step);
-        return new PartitionOperationAnswer(JsonSerializer.SerializeToUtf8Bytes(new DispatchAnswer(go), CommandRecordCodec.Info<DispatchAnswer>()));
+        var ends = step.Kind != CommandRecordKinds.Dispatched;
+        var go = ends ? Finish(emitter, operation, step) : Begin(emitter, operation, step);
+        var partition = emitter.Partition;
+        return new PartitionOperationAnswer(
+            JsonSerializer.SerializeToUtf8Bytes(new DispatchAnswer(go), CommandRecordCodec.Info<DispatchAnswer>()),
+            Refused: ends ? () => processor.OnEndRefused(partition, step.Id, step.Attempt) : null);
     }
 
     /// <summary>CMD §7 step 4: expires it, ends it, or writes that it is sent.</summary>

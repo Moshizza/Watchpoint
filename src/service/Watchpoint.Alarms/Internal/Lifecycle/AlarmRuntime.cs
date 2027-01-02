@@ -29,6 +29,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
 
     private readonly ConcurrentDictionary<int, AlarmLifecycle> _partitions = new();
     private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly ConcurrentDictionary<int, AnsweredRaises> _answered = new();
     private readonly UnseenAlarms _unseen = new();
     private RaisedAlarms? _raised;
 
@@ -57,6 +58,17 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <param name="partition">The partition.</param>
     /// <returns>The lifecycle.</returns>
     public AlarmLifecycle Partition(int partition) => _partitions.GetOrAdd(partition, p => new AlarmLifecycle(p, procedures));
+
+    /// <summary>Loads what is stored of the alarms automations asked a partition for.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="stored">The stored evaluation state; <see langword="null"/>: nothing is stored, and the whole log is read.</param>
+    public void RestoreAnswered(int partition, EvaluationSnapshot? stored) =>
+        Answered(partition).Load(stored?.Answered ?? [], stored is null ? DateTimeOffset.MinValue : stored.AnsweredSince, _time.GetUtcNow());
+
+    /// <summary>Gets what automations asked a partition for before. It stays when the alarms are replaced by stored ones: all of it is in the log.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>What is remembered.</returns>
+    public AnsweredRaises Answered(int partition) => _answered.GetOrAdd(partition, _ => new AnsweredRaises());
 
     /// <summary>Replaces the alarms of a partition by stored ones (recovery, before the replay).</summary>
     /// <param name="partition">The partition.</param>
@@ -101,10 +113,11 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <param name="key">Added to the index of each transition to make its record id (records of one alarm at one instant differ).</param>
     /// <param name="replayed">The transitions come from replayed records: no actions, even after the replay.</param>
     /// <param name="operation">The operation of a person that caused them: it makes the record ids, the same on every node.</param>
-    public void Publish(IAlarmEmitter context, IReadOnlyList<AlarmTransition> transitions, int key = 0, bool replayed = false, Guid? operation = null)
+    /// <param name="repeated">Whether the operation is asked for again until the record is in the log: then a raised alarm is not stored before that.</param>
+    public void Publish(IAlarmEmitter context, IReadOnlyList<AlarmTransition> transitions, int key = 0, bool replayed = false, Guid? operation = null, bool repeated = false)
     {
         ArgumentNullException.ThrowIfNull(context);
-        var asked = operation is not null && transitions is [{ Kind: not "alarm.raised" }, ..];
+        var asked = operation is not null && (repeated || transitions is [{ Kind: not "alarm.raised" }, ..]);
         for (var i = 0; i < transitions.Count; i++)
         {
             var envelope = codec.Envelope(transitions[i], key + i, operation,
@@ -233,6 +246,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         _unseen.Changing(partition, body.SourceId is null, Partition(partition));
         Partition(partition).Unlogged.TryTake(record.Envelope.Id, out _);
         Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind, record.Envelope.Ts);
+        Remember(partition, record.Envelope, Partition(partition).Find(AlarmId.From(body.Id))!);
         Audit(partition, record.Envelope, AlarmId.From(body.Id)); // the node that had the partition may have stopped before it did
         Shown.Applied(record.Envelope.Id);
     }
@@ -259,6 +273,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
 
         lifecycle.Replay(body, rule, record.Envelope.Kind, record.Envelope.Ts);
         var alarm = lifecycle.Find(id)!;
+        Remember(partition, record.Envelope, alarm);
         Transitioned?.Invoke(new AlarmTransition(record.Envelope.Kind, alarm, AlarmActor.System, record.Envelope.Ts));
         if (record.Envelope.Kind == "alarm.raised")
         {
@@ -283,11 +298,21 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         ArgumentNullException.ThrowIfNull(record);
         if (Partition(partition).Unlogged.TryTake(record.Id, out var alarm))
         {
+            Remember(partition, record, alarm);
             Audit(partition, record, alarm.Id);
             if (record.Kind == "alarm.raised")
             {
                 RaisedOnce.Logged(alarm);
             }
+        }
+    }
+
+    /// <summary>A record of an alarm that no rule of the site raised is in the log.</summary>
+    private void Remember(int partition, LogEnvelope record, Alarm alarm)
+    {
+        if (Rules.AutomationRules.Find(alarm.RuleId) is not null && record.Kind is "alarm.closed" or "alarm.occurred")
+        {
+            Answered(partition).Add(new AnsweredRaise(alarm.Id.Value, record.Ts, record.Kind == "alarm.occurred" ? record.Id : null));
         }
     }
 
@@ -315,6 +340,22 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
 
         if (changed)
         {
+            OnRecovered();
+        }
+    }
+
+    /// <summary>
+    /// The log refused one record of a system alarm for good, and takes the ones after it. What a person asked for is taken back; what the alarm did itself
+    /// stays as it is shown, the raising most of all, as with the alarms of devices.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">The record.</param>
+    public void Refused(int partition, Guid record)
+    {
+        var lifecycle = Partition(partition);
+        if (lifecycle.Unlogged.AlarmOf(record) is { } id && lifecycle.Unlogged.TryRefuse(record, out var before))
+        {
+            lifecycle.Reset(id, before);
             OnRecovered();
         }
     }
