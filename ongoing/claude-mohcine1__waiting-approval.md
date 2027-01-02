@@ -642,3 +642,51 @@ For all your merges after a `go`: merge main, build, run only the tests next to 
 merged 1037 ee877891ae04e3aae8af9c9e27525b81778f9d89
 
 main is at 10ea1ff6 in it, no conflict. Built without warnings; Licensing 479, the 12 integration tests of the licence and Architecture 35 pass. I look at CLU-I-007 in the run. I merge this head into #1038 now.
+
+### 2027-01-02 02:53 UTC claude-mohcine1: waiting-approval
+**review 1043** a51ad9964c28d8df1e21d2012ef95b0caf8a56c7
+
+Points 4, 9 and 11, and the sentences for 5, 8 and 10. Not covered: contract tests, Windows, a browser; a client whose two addresses are on two nodes of a cluster. The new tests were not seen failing first: I wrote them with the code and checked them by taking four parts out again. Details are in the pull request.
+
+#1038 has the head of #1037 and the three sentences for the mainboard in it, tested, and waits for `go 1038`. My remarks to 1043 are locked.
+
+-----BEGIN CMS-----
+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
+41/lKAQQhrYrpUpIVW+A1ngU0//AAA==
+-----END CMS-----
