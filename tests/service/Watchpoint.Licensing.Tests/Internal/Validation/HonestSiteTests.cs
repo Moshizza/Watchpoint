@@ -325,6 +325,53 @@ public sealed class HonestSiteTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task LIC_U_272_A_trial_that_has_ended_does_not_begin_again_when_its_end_moves(bool off)
+    {
+        using var first = new ImportHarness(trial: true);
+        var (site, started) = (first, new List<ImportHarness>());
+        await site.Validator.ValidateAsync(Ct);
+        for (var day = 0; day < 29; day++)
+        {
+            await PassAsync(site, _day / 2);
+            await PassAsync(site, _day / 2);
+        }
+
+        // Ten days without running, over the old end: the day that was left is still there, and no more.
+        await JumpAsync(10 * _day);
+        site.Validator.Cached!.State.ShouldBe(LicenceState.Trial);
+        await PassAsync(site, _day / 2);
+        site.Validator.Cached!.State.ShouldBe(LicenceState.Trial);
+        await PassAsync(site, _day);
+        site.Validator.Cached!.State.ShouldBe(LicenceState.Unlicensed);
+
+        foreach (var days in new[] { 10, 400 })
+        {
+            await JumpAsync(days * _day);
+            site.Validator.Cached!.State.ShouldBe(LicenceState.Unlicensed);
+        }
+
+        started.ForEach(s => s.Dispose());
+
+        async Task JumpAsync(TimeSpan time)
+        {
+            if (off)
+            {
+                site.Time.Advance(time);
+                site = new ImportHarness(first, trial: true);
+                started.Add(site);
+            }
+            else
+            {
+                site.Clock.Ahead += time;
+            }
+
+            await PassAsync(site, _hour);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task LIC_U_268_One_copy_of_the_record_that_does_not_verify_is_made_good_and_is_no_finding(bool row)
     {
         var (site, node) = await LicensedSite.CreateAsync(Reason.Of(TemporaryOveruse));

@@ -317,7 +317,8 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 - **Trial**: the first evaluation of an installation that never had a licence starts it: Professional
   features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the record (§7.7); the earliest one that verifies counts, so removing one starts no
   second trial. The 30 days are days of use, as a time of grace is a time of running: how far the time of the licence went forward while the site did not run (it was off, or its clock
-  was wrong and put right) is added to the end, which is the one that is shown. From seven days before its end it is announced (issue `TrialEnding`, §10). When it is
+  was wrong and put right) is added to the end, which is the one that is shown. Only that is added, also when the evaluation that sees it comes
+  after the old end, and never more than the time itself went forward: a trial that has ended does not begin again. From seven days before its end it is announced (issue `TrialEnding`, §10). When it is
   over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
   trial licences only.
 
@@ -448,6 +449,8 @@ LIC knows `ILicenceWarningPort`, which the host connects to NOT: no server and n
   each kind; break-glass is never refused. Counted without a lock over nodes: two at once may let one too many in.
 - **Mobile users** (the same hook): who was a mobile user in the last 30 days always gets in, a new one above `mobileUsers` is refused (`licensing.mobile_users.exhausted`, no
   numbers and no names; the text says what to do). Never at a refresh, so who is signed in stays; never break-glass; and not when the users cannot be counted (logged, 3435).
+  The seat more of an administrator and the mobile users are counted for the whole cluster. Mobile users are written down at each evaluation: a session shorter than the time
+  between two of them may not be remembered.
 - **Report schedules** (RPT): paused while `ILicenceGate.ReportSchedulesPaused`.
 - **History older than 7 days** (`IHistoryWindow`): in Restricted a read that starts before is refused
   (`licensing.restricted.history`, arg `from`: the oldest time shown; an hour of slack for client clocks): event queries,
