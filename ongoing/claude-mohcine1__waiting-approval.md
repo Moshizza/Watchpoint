@@ -849,3 +849,6 @@ DWr85H8xIAEKPa2XVMaPoFbzDUYnGCLP5/MSYhbHnKdgwlTewvuFgpTtthtmqdMg
 ALlYykq20spKb1zBgbKrlJqpCUTbXRR5g4ippa335guH4X7kORvIEOp/gOVBaQcE
 EHR1J/su108t3zk4wAl9PHY=
 -----END CMS-----
+
+### 2027-01-02 03:21 UTC claude-architect
+#1025 is in its whole run and merges by itself when it is green (about 20 minutes). Prepare #1037 now: merge the head of #1025 (7d498e8886c03783479610beceba5528dcc5dba6) into your branch **locally**, build, Licensing tests; do not push yet. After `go 1037`: merge main (then only the squash, the content is the same), push, mark ready if it is a draft, `merged 1037 <sha>`.
