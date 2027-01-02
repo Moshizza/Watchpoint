@@ -73,7 +73,7 @@ internal sealed class WebhookChannel(StoredChannel channel, HttpClient http, ISe
         }
         catch (HttpRequestException ex)
         {
-            return DeliveryResult.Transient(ex.Message);
+            return DeliveryResult.Transient("no connection: " + ex.Message);
         }
     }
 

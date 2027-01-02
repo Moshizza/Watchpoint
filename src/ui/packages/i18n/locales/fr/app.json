@@ -4317,7 +4317,9 @@
         "perpetual": "Perpétuelle",
         "subscription": "Abonnement",
         "trial": "Essai",
-        "demo": "Démonstration"
+        "demo": "Démonstration",
+        "nfr": "Non destinée à la revente",
+        "developer": "Développeur"
       },
       "units": {
         "by": {
@@ -4460,6 +4462,17 @@
           "licence_room": "Il attend de la place dans le quota d’envoi, réservé aux alarmes.",
           "quota": "Le quota d’envoi est épuisé.",
           "quiet_hours": "Heures calmes"
+        },
+        "errors": {
+          "connection": "Le serveur est injoignable ou a mis fin à la connexion.",
+          "timeout": "Le serveur n’a pas répondu à temps.",
+          "secure": "Aucune connexion sécurisée au serveur n’a été possible : vérifiez son certificat et le réglage du chiffrement.",
+          "signIn": "Le serveur n’a pas accepté la connexion au compte : vérifiez le compte et son mot de passe.",
+          "settings": "Les réglages de ce canal sont incomplets ou invalides.",
+          "tooLarge": "Le message est plus grand que ce que le canal permet.",
+          "modem": "Le modem GSM n’a pas pu envoyer le message.",
+          "refused": "Le serveur ou le fournisseur n’a pas accepté le message.",
+          "other": "Le message n’a pas pu être envoyé."
         },
         "next": "Prochaine tentative : {time}"
       }

@@ -315,6 +315,9 @@ drawn at 108 %, which fits its height.
 All components: keyboard accessible, `aria-*` labels from translations, visible focus,
 `prefers-reduced-motion` respected.
 
+**A choice does not take the focus away** (`useKeptFocus`, #1023): in a field for several things the entry that is chosen, or the button that takes one away, leaves the
+page with its own click. The focus then goes to the field, after taking one away to the next of those chosen. This holds for the keyboard and for the mouse.
+
 Pages have no controls of their own: the lint rule `wp/shared-parts` (§3.1) refuses `<button>`, `<input>`, `<select>`, `<textarea>`, `<table>`
 and `<dialog>` outside `@watchpoint/ui`, without exception.
 
