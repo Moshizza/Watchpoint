@@ -57,3 +57,25 @@ services:
       interval: 1s
       timeout: 3s
       retries: 60
+  mosquitto:
+    # The MQTT broker of E-032 only (harness/mqtt.ts). What waits for a session that is away is kept on disk, as on a real broker.
+    image: &mosquitto eclipse-mosquitto:2.0.20@sha256:21421af7b32bf9ce508e9090c8eb13bb81f410ca778dc205506180a6f862d0eb
+    profiles: [mqtt]
+    command:
+      [
+        'sh',
+        '-c',
+        'printf "listener 1883\nallow_anonymous true\npersistence true\npersistence_location /mosquitto/data/\n" > /tmp/broker.conf && exec mosquitto -c /tmp/broker.conf',
+      ]
+    ports: ['127.0.0.1:11883:1883']
+    healthcheck:
+      test: ['CMD', 'mosquitto_pub', '-t', 'check/ready', '-m', '1', '-q', '1']
+      interval: 1s
+      timeout: 3s
+      retries: 60
+  sensors:
+    # The sensors that send to it. They go on while the broker is down.
+    image: *mosquitto
+    profiles: [mqtt]
+    init: true
+    command: ['sleep', 'infinity']
