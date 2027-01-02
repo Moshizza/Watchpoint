@@ -148,7 +148,7 @@
         "closedWithoutReport": "Alarm closed without report",
         "shelved": "Alarm shelved",
         "transferred": "Alarm transferred",
-        "muted": "Alarm muted",
+        "muted": "Sound of alarms muted",
         "raised": "Alarm raised by a script",
         "commented": "Alarm commented by a script"
       },
@@ -4290,8 +4290,8 @@
         "unknown": "Not evaluated yet"
       },
       "issues": {
-        "quotaExceeded": "A quota is exceeded",
-        "temporaryOveruse": "Use is above a quota",
+        "quotaExceeded": "More seats or mobile users are in use than the licence has; nothing is restricted",
+        "temporaryOveruse": "Device units or remote hosts are above their quota",
         "supportExpired": "Support has ended",
         "termExpired": "The licence term has ended",
         "onlineValidationOverdue": "No check-in with the portal for some time",

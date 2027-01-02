@@ -148,7 +148,7 @@
         "closedWithoutReport": "Alarme clôturée sans rapport",
         "shelved": "Alarme mise en attente",
         "transferred": "Alarme transférée",
-        "muted": "Alarme coupée",
+        "muted": "Son des alarmes coupé",
         "raised": "Alarme déclenchée par un script",
         "commented": "Alarme commentée par un script"
       },
@@ -4290,8 +4290,8 @@
         "unknown": "Pas encore évalué"
       },
       "issues": {
-        "quotaExceeded": "Un quota est dépassé",
-        "temporaryOveruse": "L’utilisation dépasse un quota",
+        "quotaExceeded": "Plus de postes ou d’utilisateurs mobiles sont utilisés que la licence n’en prévoit ; rien n’est restreint",
+        "temporaryOveruse": "Les unités d’appareils ou les hôtes distants dépassent leur quota",
         "supportExpired": "Le support est terminé",
         "termExpired": "La durée de la licence est terminée",
         "onlineValidationOverdue": "Aucune vérification auprès du portail depuis un moment",

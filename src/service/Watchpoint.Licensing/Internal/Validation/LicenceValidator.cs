@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
@@ -365,10 +366,11 @@ internal sealed class LicenceValidator : IDisposable
             if (parsed.IsSuccess)
             {
                 document = parsed.Value;
-                if (!record.Knows(document.Payload))
+                if (!record.Knows(document.Payload) || (record.WasInterrupted(document.Payload, licenceRow.Id)
+                    && await db.Licences.AnyAsync(l => l.Id == record.CurrentRow, ct).ConfigureAwait(false)))
                 {
                     // A node of an older version imported it, or this one stopped right after it did.
-                    await _records.AcceptAsync(document.Payload, ct).ConfigureAwait(false);
+                    await _records.AcceptAsync(document.Payload, licenceRow.Id, ct).ConfigureAwait(false);
                     record = await _records.CheckAsync(ct).ConfigureAwait(false);
                 }
             }
@@ -435,16 +437,16 @@ internal sealed class LicenceValidator : IDisposable
                 record = await _records.UpdateAsync(static r => r with { TrialStart = r.TrialStart ?? r.Time }, ct).ConfigureAwait(false);
             }
 
-            if (_trial && !outdated && record.TrialStart is { } started && now < started + TrialService.Length)
+            if (_trial && !outdated && record.TrialEnd is { } end && now < end)
             {
                 inTrial = true;
                 // The trial limits device units (and, at a new connection, integrations): no seat limit (spec LIC §9).
                 Limits = new LicenceLimits(new UsageQuotas(TrialService.DeviceUnits, DesktopSeats: null, WebSeats: null, MobileUsers: null, Nodes: null, RemoteHosts: null),
                     new HashSet<string>(Editions.ResolveFeatures(TrialEdition, []), StringComparer.Ordinal));
-                summary = new LicenceSummary("trial", 0, TrialEdition, LicenceModelKind.Trial, started + TrialService.Length, []);
-                if (started + TrialService.Length - now <= TermNotice.LastWeek)
+                summary = new LicenceSummary("trial", 0, TrialEdition, LicenceModelKind.Trial, end, []);
+                if (end - now <= TermNotice.LastWeek)
                 {
-                    Add(issues, previous, now, LicenceIssueKind.TrialEnding, ("validUntil", started + TrialService.Length));
+                    Add(issues, previous, now, LicenceIssueKind.TrialEnding, ("validUntil", end));
                 }
             }
             else if (!outdated)
@@ -476,7 +478,9 @@ internal sealed class LicenceValidator : IDisposable
             Add(issues, previous, now, kind, ("since", finding.Since));
         }
 
-        record = await _records.UpdateAsync(r => Findings.Reconcile(r, _node, issues), ct).ConfigureAwait(false);
+        record = await _records.UpdateAsync(
+            r => Findings.Reconcile(licenceRow is not null && r.Current == new LicenceVersion(licenceRow.LicenceId, licenceRow.Version) ? r with { CurrentRow = licenceRow.Id } : r, _node, issues),
+            ct).ConfigureAwait(false);
         var found = Findings.Open(record, _node);
         for (var i = 0; i < issues.Count; i++)
         {
@@ -678,14 +682,23 @@ internal sealed class LicenceValidator : IDisposable
         Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("reason", "installation_mismatch"));
     }
 
-    private static void ValidateQuotas(LicenceDocument document, Usage usage, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    // What is refused where somebody signs in restricts nothing afterwards: seats and mobile users above their limit are shown. Nothing refuses what a failover or an import
+    // brings in device units and remote hosts: these have their time.
+    private void ValidateQuotas(LicenceDocument document, Usage usage, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
     {
         var quotas = Editions.ResolveQuotas(document.Payload.Edition, document.Payload.Quotas);
         CheckQuota(quotas.DeviceUnits, usage.DeviceUnits, "deviceUnits", issues, previous, now);
-        CheckQuota(quotas.DesktopSeats, usage.DesktopSeats, "desktopSeats", issues, previous, now);
-        CheckQuota(quotas.WebSeats, usage.WebSeats, "webSeats", issues, previous, now);
-        CheckQuota(quotas.MobileUsers, usage.MobileUsers, "mobileUsers", issues, previous, now);
         CheckQuota(quotas.RemoteHosts, usage.RemoteHosts, "remoteHosts", issues, previous, now);
+        (string Name, int Used, int? Limit)[] signedIn =
+        [
+            ("desktopSeats", _usageCalculator.SeatsHeldAgainst(ClientKind.Desktop, quotas.DesktopSeats), quotas.DesktopSeats),
+            ("webSeats", _usageCalculator.SeatsHeldAgainst(ClientKind.Web, quotas.WebSeats), quotas.WebSeats),
+            ("mobileUsers", usage.MobileUsers, quotas.MobileUsers),
+        ];
+        if (signedIn.FirstOrDefault(q => q.Used > q.Limit) is { Name: not null } over)
+        {
+            Add(issues, previous, now, LicenceIssueKind.QuotaExceeded, ("quota", over.Name), ("used", over.Used), ("limit", over.Limit));
+        }
     }
 
     private static void CheckQuota(decimal? limit, decimal used, string name, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)

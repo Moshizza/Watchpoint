@@ -594,6 +594,8 @@ public interface IPlacementSource                                               
   - One copy (R1), at most `Cluster:FileTransportBytes` and at most an hour old: nothing in it is needed. When the servers cannot reserve that much, half
     of it, down to 256 MB; below that nothing is sent and health says so. The event log has its room first. A bucket that does not answer for a minute
     while the node has a majority (its only server stopped) is deleted and made again elsewhere.
+  - **Nothing of an object for 10 s** ends the reading: it is taken off the way and sent again if somebody still asks for it. The client itself waits for ever for parts that
+    are gone, for example when the other node takes the object away at that moment because both stored the same content; all copies of the node stood still then (#1029).
   - A witness has no file directory and keeps no copies. Content that is on its way can pass through its event log server.
   - The nodes tell each other that there is something to do on `wp_files.news`; a message that gets lost costs at most half a minute.
 

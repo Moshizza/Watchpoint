@@ -8,6 +8,7 @@ using NATS.Net;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
@@ -482,6 +483,43 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
         }
 
         return list;
+    }
+
+    [Fact]
+    public async Task PIP_I_039_A_search_goes_over_a_day_of_marks_with_few_requests()
+    {
+        await nats.StartAsync(Ct);
+        await using var relay = new StallingRelay(nats.Url);
+        var options = PipelineNode.OptionsFor(nats.CreateScope(nameof(PIP_I_039_A_search_goes_over_a_day_of_marks_with_few_requests)));
+        await using var node = await PipelineNode.StartAsync(relay.Url, options, Ct);
+        var naming = new LogNaming(options);
+        var device = PipelineNode.DeviceIn(5);
+        await node.Writer.AppendAsync([node.Envelope(device, 1)], Ct);
+        var quiet = (await node.Services.GetRequiredService<ILogBroker>().GetMessageAsync(naming.StreamName(LogStream.Log), 1, Ct))!.Time.AddTicks(1);
+
+        // What a site that is quiet for a day writes: one every 5 s.
+        const int Marks = 24 * 60 * 60 / 5;
+        await using var client = new NatsClient(nats.Url);
+        var js = client.CreateJetStreamContext();
+        foreach (var some in Enumerable.Range(0, Marks).Chunk(500))
+        {
+            await Task.WhenAll(some.Select(async _ => (await js.PublishAsync<byte[]>(naming.MarkSubject(LogStream.Log), [], cancellationToken: Ct)).EnsureSuccess()));
+        }
+
+        var onlyMarks = await SearchAsync(Marks + 1);
+        var record = (await node.Writer.AppendAsync([node.Envelope(device, 2)], Ct))[0];
+        var behind = await SearchAsync(record);
+        (onlyMarks.Found, behind.Found).ShouldBe(((long?)null, (long?)record));
+        Math.Max(onlyMarks.Asked, behind.Asked).ShouldBeLessThan(100);
+
+        async Task<(long? Found, int Asked)> SearchAsync(long end)
+        {
+            var before = relay.Asked;
+            var started = TimeProvider.System.GetTimestamp();
+            var found = await node.Reader.FindSequenceAsync(LogStream.Log, null, quiet, end, Ct);
+            TestContext.Current.TestOutputHelper!.WriteLine($"{relay.Asked - before} requests in {TimeProvider.System.GetElapsedTime(started).TotalSeconds:F1} s");
+            return (found, relay.Asked - before);
+        }
     }
 
     [Theory]

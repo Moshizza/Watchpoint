@@ -18,7 +18,8 @@ internal sealed class EventLogWatcher(
     TimeProvider time,
     ILogger<EventLogWatcher> logger,
     ILogReplacedReport? report = null,
-    IEventLogMoves? moves = null) : IEventLogIdentity, IAsyncDisposable
+    IEventLogMoves? moves = null,
+    LogWriteProbe? probe = null) : IEventLogIdentity, IAsyncDisposable
 {
     /// <summary>How often the streams are looked at.</summary>
     internal static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
@@ -95,7 +96,7 @@ internal sealed class EventLogWatcher(
     public async Task StartWatchingAsync(CancellationToken ct)
     {
         await CheckAllAsync(ct).ConfigureAwait(false);
-        _loop = Task.Run(RunAsync, CancellationToken.None);
+        _loop = Task.WhenAll(Task.Run(RunAsync, CancellationToken.None), probe is null ? Task.CompletedTask : Task.Run(() => probe.RunAsync(_stop.Token), CancellationToken.None));
     }
 
     public async Task StopWatchingAsync()
@@ -164,6 +165,7 @@ internal sealed class EventLogWatcher(
         }
 
         watched.MissingSince = null;
+        probe?.Saw(name, state.LastSequence);
         if (row is null)
         {
             var first = await NewestAsync(name, state, ct).ConfigureAwait(false);

@@ -441,16 +441,21 @@ An automation (AUT §7.7) or a script (SCR §7) raises alarms without a rule of 
 | `automation.failed` | `alarms.automationFailed` with the name of the automation | Its condition ends at once, so that to acknowledge it closes it. While it is open, more failures of the same automation are counted in it |
 
 - The **id** comes from the step. One that exists, also closed in the last 24 hours, is not raised again.
+- **What a partition remembers of them** (#1012): the alarms of these rules that were closed, and the records that counted one in an open alarm, of the last 24 hours and 1,000 at most, only what is in
+  the log (`AnsweredRaises`). It is stored with the evaluation state (§9), and a node that shows the partition keeps it as well. So the next owner knows without reading the log what was asked
+  for before. The stored state also says from when on nothing is missing. When that is less than 10 min ago, because a version before this one stored it or the list was full, the owner reads
+  the last 11 min of the log first, as for other operations (PIP §8.3).
+- **A system alarm in a cluster waits for `WP_SYS`** (#1012). The worker of a partition begins when its own part of `WP_LOG` is replayed; the system stream is read after that (§9). Until this node has read
+  it, the answer is `pipeline.operation.not_yet` and it is asked again: raised at once, an alarm that the last owner raised and somebody closed would come a second time. So it comes late when a
+  node has just taken the partition and the log is away, and never twice. One of a device does not wait, and on one server neither does.
 - **Source**: the device, or none for a system alarm (its records are in `WP_SYS`, as for other rules without a device), and the automation (`AlarmSource.Automation`,
   `detail.automation` of every record). Records of what a run does have the run in their correlation (`corr.automationRun`).
 - **Too many** (AUT §7.7): the request names an open alarm of the automation, and is counted there (`alarm.occurred`, `detail.text`). When that one is closed, the alarm is raised.
 - **Scripts**: the source is the device and the script (`AlarmSource.Script`, `detail.script` of every record); the actor is the identity with the script and its run (`corr.script`, PIP §5.2).
   Raising needs `alarms.raise.script` besides `alarms.view`.
-- **Audit** (AUD §4.1): what a script raises, comments, acknowledges and closes, with script, run and identity, without the texts. The owner of the partition writes it when the record is
-  in the log, and a new owner again for what it replays; the audit record has the id of the log record, so it is stored once. What is only counted has no entry. A node that is killed can
-  lose what it had not handed to the audit, unless the record is read again by the next owner.
+- **Audit**: §7.6. What is only counted in an open alarm has no entry.
 - **After an update** the partitions of these rules have no position in `WP_SYS` yet, also on a site without rules of its own for the system: the first start reads the stream once from its beginning,
-  in the background. Measured with 1,000,000 records: 18 s (100,000: 2.3 s); the stream has 30 days or 2 GB at most (PIP §5). Until then the node runs, automations raise alarms, and
+  in the background. Measured with 1,000,000 records: 18 s (100,000: 2.3 s); the stream has 30 days or 2 GB at most (PIP §5). Until then the node runs, automations and scripts raise alarms (without a device in a cluster: after the reading), and
   device alarms are as always; rules on system events are evaluated when the reading has caught up, in the order of the log.
 - **Right**: the identity must be able to see the alarm it raises (`alarms.view`, place and priority), else `alarms.forbidden`. That an automation failed is said by the
   service and needs none.
@@ -475,6 +480,26 @@ A comment may have files: photos and PDF documents (`alarm.attachment`, FIL §4)
   comment names them, and only who has the right to their camera opens them.
 - **Nobody deletes a file by hand.** Once a day one node (lease `alarm-attachments`) takes the reference from the files older than 7 days that no comment
   and no answer names, or whose alarm is neither open nor in the history any more; the collector of FIL then deletes them. When the history does not answer, nothing is taken.
+
+### 7.6 The audit (#1020)
+
+What somebody does to an alarm is in the audit (AUD §4.1), once its record is in the log: `alarms.acknowledged`, `closed`, `closedWithoutReport` (the rule asks for a report and there is
+none; severity Sensitive), `shelved` and `transferred` (also to take it). For scripts `raised` and `commented` too.
+
+- **Who.** A person with the client and the workstation, the session in the details; a name that only the client gave its workstation is in the details (`workstationName`), because nobody checked it. An
+  automation or a script with its id, the run and the identity in the details. A record of an earlier version names only the run of an automation. What the service does by itself is not there: an
+  alarm that closes when it is over, a shelving that ends, an escalation.
+- **Which.** Objects: the alarm and its device; details: the key of the rule and the priority. Not the words of a comment, a report or a reason: they are in the alarm, and the audit is kept longer.
+- **Once.** The owner of the partition writes it when the record is in the log, and a new owner again for what it replays: the audit record has the id of the log record, so it is stored once. The
+  first start after the update can therefore write what people did in the last minutes before it. A node that is killed can lose what it had not handed to the audit, unless the record is read again
+  by the next owner.
+- **Actions of an alarm** (§14) do not acknowledge, close, shelve or transfer; an automation that one of them starts can, and is the actor then.
+- **Many at once.** One record for each alarm. The queue has room for 10,000 (`AuditOutbox`); what has none is lost and logged (2657). Measured with PostgreSQL on 4 cores (#1020), all put
+  in the queue at once: 5 people with 1,000 alarms each fill half of it, 10 people almost all of it (9,925); nothing was lost, and it was empty again after 0.3 s and 0.6 s. While the audit does not answer it only fills.
+- **`alarms.muted`** is no record of an alarm: the sound is a matter of the screens of one person (UIO §9). The screen is silent at once and then tells the service
+  (`POST /api/v1/alarms/sound/mute { durationSeconds }`, 1 s to 1 h, `204`), which writes one record for one press (each press has an `Idempotency-Key` of its own): the person, the workstation, the session, for how long and until when. When the service cannot be reached, or
+  refuses writes, the sound is off all the same and the audit does not have it. That the sound is switched on again is not in the audit.
+- **Health.** What waits is in `security.auditBacklog.<node>` (HLT §5).
 
 ## 8. Queries and live topic (T2.10)
 
@@ -505,6 +530,7 @@ API:
 | `GET /api/v1/alarms/{id}` | same | Alarm + timeline (HIS) + procedure definition snapshot (see contract below) |
 | `POST /api/v1/alarms/{id}/acknowledge` / `comment` / `transfer` / `take` / `shelve` / `unshelve` / `close` / `procedure/{stepId}` | per action (§7.3) | |
 | `POST /api/v1/alarms/acknowledge` | `alarms.acknowledge` | `{ ids: [...] }` → per-id results |
+| `POST /api/v1/alarms/sound/mute` | `alarms.mute` | For the audit only (§7.6) |
 | `GET/POST/PATCH/DELETE /api/v1/alarm-rules…` | `config.alarms.view/edit` (M3 drafts) | rule CRUD with compile diagnostics |
 | `POST /api/v1/alarm-rules/validate` | `config.alarms.edit` | Compile without saving → diagnostics |
 | `POST /api/v1/alarm-rules/scope-preview` | `config.alarms.view` | `RuleScope` → `{ count, sample: [{ id, name, type, location }] }`, sample = first 50 matching devices by name (T3.13, used by UIF) |
@@ -533,7 +559,7 @@ subscription's own task (API §8.4), so a slow subscriber never delays an alarm.
 ## 9. Persistence of active state
 
 `ISnapshotParticipant` (STA §8.1): consumer `alarms`, kinds `alarm` (open alarms) and
-`alarm-eval` (evaluation states with pending timers, composite windows, escalation schedule).
+`alarm-eval` (evaluation states with pending timers, composite windows, escalation schedule, what automations asked for before: §7.4).
 Closed alarms are removed from snapshots. Recovery restores the alarms before the replay.
 
 **Replay after a stop without a last snapshot (kill, power loss).** The log is the truth (T2.10d):
@@ -616,10 +642,19 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
 - **What never reached the log.** The lists show a transition at once. When another node runs the partition before its record is written, the
   alarm goes back to what the log says and the open lists get a fresh snapshot (`UnloggedTransitions`; system alarms: when log 2645 drops the record).
   The same holds for an action of a person whose record the log refuses for good (PIP §8.3, #997): an alarm is not shown acknowledged when the log does not know
-  it, and the person reads that the action could not be confirmed. While the log only does not answer, the node that runs the partition keeps showing the transition,
+  it, and the person reads that the action could not be confirmed. A record of a system alarm that is refused for good is given up in the same way, so that those after it are
+  written, and the log of the node says so once (2661, #1013). What can be over a moment later (the list of PIP §8.3: no answer of the log, a stale fence, a partition
+  that moves) is no refusal: the record waits, and is dropped when the partition has gone to another node. So does one that fails for a reason nobody expected (2662). An automation or a script whose system alarm is refused for good gets the
+  same answer as for an alarm on a device: it is raised; in a cluster log 2660 then says who raised it and that it has no record. What the alarm did itself stays as it is shown, for system alarms and for those of devices: one that came up stays visible. So does an action when
+  a later transition of the same alarm already waits for the log: the record of that one holds the whole alarm, so the log then has the state the lists show, only the entry of the
+  refused action is missing in the timeline. The person still reads that it could not be confirmed. While the log only does not answer, the node that runs the partition keeps showing the transition,
   because the record is written as soon as the log is back; other nodes show it from then on.
-  An alarm that an automation raises on a single node is shown at once, before its record, as long as the worker of its partition does not already wait for the log; otherwise as
-  soon as the log is back, and the step of the run stays under way until then. In a cluster it is raised with its record.
+  An alarm that an automation or a script raises on a single node is shown at once, before its record, as long as the worker of its partition does not already wait for the log; otherwise as
+  soon as the log is back, and the step of the run stays under way until then.
+  **In a cluster** (#1012) it is raised just as soon, also right after a takeover, by the node that runs the partition; the other nodes show it when its record is in the log. The run asks again until then
+  (AUT §7.7); a script is told after 30 s that it may still come (SCR §7). When the partition moves before, the node that lost it takes the alarm back, and the next owner raises it with the same id: one alarm. An alarm whose record is not in the log is not in the stored
+  state either, so that no node shows what the log never got. A node that gets the partition back writes what it could not write before. One case is left: when the node that shows
+  the alarm and the one that runs the automation both stop while the log is away, nobody knows of the alarm any more; the run itself goes on at the next engine when its step was still under way, and asks again.
   The stored state (§9) never has an action of a person that is not in the log: a node that stops meanwhile finds the alarm as it was before, never acknowledged or closed
   without a record. What the alarm did itself stays in it, the raising most of all.
 - **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.
@@ -836,6 +871,8 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
 | 2644 | Error | The rules could not be compiled again after a change of the calendars; the next change tries again |
 | 2645 | Information | Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node |
+| 2661 | Error | The event log refused record {RecordId} ({Kind}) of a system alarm for good ({Code}); it is not written, the ones after it are |
+| 2662 | Warning | Record {RecordId} ({Kind}) of a system alarm could not be written for an unexpected reason; it waits with the ones after it and is tried again (at once, then about every minute) |
 | 2646 | Warning | Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems} |
 | 2647 | Error | The rules limited to places could not be compiled again after a device change |
 | 2648 | Warning | Rule {RuleId} goes on as it was before: what it names is not there yet: {Problems} |
@@ -849,6 +886,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2655 | Warning | The files of alarms that are no longer needed could not be let go; it is tried again tomorrow |
 | 2657 | Error | The queue for the audit is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start (the first and every 1,000th) |
 | 2658 | Warning | A record about an alarm could not be written to the audit; it is tried again unless it could not be made (§7.4) |
+| 2660 | Error | The record of alarm {AlarmId}, raised by {Source} {SourceId}, is refused for good: the alarm is not in the log, and no other node shows it |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`

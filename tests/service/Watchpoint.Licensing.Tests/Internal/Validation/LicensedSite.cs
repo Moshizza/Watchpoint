@@ -99,6 +99,15 @@ internal sealed class LicensedSite : IDisposable
 
     public FakeMembership? Members { get; }
 
+    public FakeSessionRegistry Sessions { get; } = new();
+
+    public FakeMobileUserSightings Mobile { get; } = new();
+
+    public FakeUserDirectory Users { get; } = new();
+
+    /// <summary>What the licence says besides its device units and nodes, as members of its quotas.</summary>
+    public string MoreQuotas { get; set; } = "";
+
     public DateTimeOffset TermEnd { get; private set; }
 
     /// <summary>The last check-in, or the import of the licence.</summary>
@@ -191,7 +200,7 @@ internal sealed class LicensedSite : IDisposable
             type: Online ? "onlineValidated" : "hardwareBound",
             installationId: ImportHarness.Site.ToString(),
             modelJson: Subscription ? $$"""{"kind":"subscription","termEnd":"{{Text(TermEnd)}}"}""" : """{"kind":"perpetual"}""",
-            quotasJson: $$"""{"deviceUnits":{{Units}},"nodes":2}""",
+            quotasJson: $$"""{"deviceUnits":{{Units}},"nodes":2{{MoreQuotas}}}""",
             version: ++_version,
             nodesJson: NamesKeys ? JsonSerializer.Serialize(_nodes.Select(n => n.Named), JsonSerializerOptions.Web) : null));
     }
@@ -210,7 +219,7 @@ internal sealed class LicensedSite : IDisposable
     public async Task LoseLicencesAsync(int kept = 0)
     {
         await using var db = Database.CreateDbContext();
-        var rows = (await db.Licences.AsTracking().ToListAsync(Ct)).OrderBy(l => l.Id).ToList();
+        var rows = (await db.Licences.AsTracking().ToListAsync(Ct)).OrderBy(l => l.ImportedAt).ThenBy(l => l.Id).ToList();
         db.Licences.RemoveRange(rows.Skip(kept));
         await db.SaveChangesAsync(Ct);
         foreach (var row in rows.Take(kept))
@@ -310,6 +319,15 @@ internal sealed class SiteNode : IDisposable
 
     public UsageCalculator Usage { get; private set; } = null!;
 
+    public SeatGuard Seats { get; private set; } = null!;
+
+    /// <summary>Makes the next import stop right after its row is stored.</summary>
+    public void StopNextImport() => _importer.AfterStore = () =>
+    {
+        _importer.AfterStore = null;
+        throw new InvalidOperationException("The service stops.");
+    };
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>The node stops and starts: only its files and the database are left.</summary>
@@ -318,12 +336,13 @@ internal sealed class SiteNode : IDisposable
         Stop();
         database ??= Site.Database;
         Records = LicenceDbFixtures.Records(database, _folder, Clock, Site.Vault, Store, _id, ImportHarness.Site, Machine, Audit);
-        Usage = new UsageCalculator(Site.Registry, Site.Classes, new FakeSessionRegistry(), new FakeMobileUserSightings(), new FakeRemoteHostsSource(),
-            new FakeFeatureUsageSource(), Clock, cluster: Site.Members);
+        Usage = new UsageCalculator(Site.Registry, Site.Classes, Site.Sessions, Site.Mobile, new FakeRemoteHostsSource(),
+            new FakeFeatureUsageSource(), Clock, cluster: Site.Members, users: Site.Users, records: Records);
         Validator = new LicenceValidator(database, _hardware, Records, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
             new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members,
             second: new SecondCount(Site.Stored, Site.Classes), chip: _keys);
         Guard = new LicenceGuard(Validator, LicenceDbFixtures.Trusted);
+        Seats = new SeatGuard(Guard, () => Site.Sessions, () => Usage);
         _importer = new LicenceImporter(database, Validator, Records, LicenceDbFixtures.Trusted, new RecordingAudit(), Clock, NullLogger<LicenceImporter>.Instance);
     }
 

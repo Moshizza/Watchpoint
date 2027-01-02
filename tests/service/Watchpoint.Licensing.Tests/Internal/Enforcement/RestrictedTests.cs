@@ -73,7 +73,7 @@ public sealed class RestrictedTests
         (await PublishAsync(node, "notifications.contact", EntryOperation.Update, """{"address":"a"}""", """{"address":"b"}""")).ShouldBeEmpty();
         (await PublishAsync(node, "integrations.connection", EntryOperation.Update, """{"host":"a"}""", """{"host":"b"}""")).ShouldBeEmpty();
         (await PublishAsync(node, "registry.device", EntryOperation.Update, """{"enabled":false}""", """{"enabled":true}""")).ShouldBeEmpty();
-        var seats = new SeatGuard(node.Guard, () => new FakeSessionRegistry());
+        var seats = new SeatGuard(node.Guard, () => new FakeSessionRegistry(), () => node.Usage);
         foreach (var client in new[] { ClientKind.Desktop, ClientKind.Web })
         {
             (await seats.AdmitAsync(Someone(), new ClientContext(client, "one"), AdmissionPhase.SignIn, Ct)).IsSuccess.ShouldBeTrue();

@@ -150,7 +150,7 @@ A physical server with a TPM 2.0 chip has a key in it that never leaves it ([ADR
 |---|---|
 | `deviceUnits` | Σ over devices that are **enabled and not orphaned** of the type's licence class weight (full 1, light 0.1, free 0) — decimal, rounded up to 0.1 for display; servers free |
 | `desktopSeats` / `webSeats` | Concurrent sessions by client kind (IDN registry; a desktop session counts once even with several windows) |
-| `mobileUsers` | Distinct users with a mobile session or registered device in the last 30 days (named-user licensing) |
+| `mobileUsers` | Distinct users with a mobile session or registered device in the last 30 days of the time of the licence (named-user licensing). An account that is switched off or deleted frees its place at once |
 | `nodes` | Cluster members that have not left (1 without a cluster) |
 | `remoteHosts` | Paired remote hosts (IHO) that are enabled |
 | features | Package `licence.class`: `included` → always allowed; `standard`/`advanced` → requires `int.<key>` feature in the licence (`licence.featureKey` from the manifest); options `opt.*` checked by modules through `ILicenceGate.IsAllowed("opt.scripting")` |
@@ -191,7 +191,7 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    without SUP can run versions released before `supportUntil`; newer versions →
    `licensing.support.expired_for_version` → treated like expiry with grace, and DEP refuses
    to install such versions in M11).
-5. Quotas vs usage (overuse states).
+5. Quotas vs usage: device units and remote hosts above their limit have a time of grace, seats and mobile users are only shown (§10).
 6. **The time of the licence** (`LicenceClock`): everything about the licence (its term, the trial, times of grace, the days since the last check-in) goes by
    a time of its own, which never goes back. It is the latest of the time already reached, the running time that the service measures itself (the counter of
    the machine, not its clock), what another node of the site wrote, the issue date of a licence that is imported, the time of a check-in that the
@@ -218,10 +218,14 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    earlier one reads again. What counts of two copies: the newer one, and of the time the later, of the start of the trial the earlier, of the licences all.
    - **A copy that is missing or older** is made good from the others and is no finding: a restored database, a replaced disk, a node that was off, a damaged file,
      a file that was written for another node (a machine made from an image, a node that joined again under a new id), a stop between two writes, a vault that was restored or has a new master key.
-   - **A copy that was changed**, so that its signature no longer fits → `Tampered`. It is not used.
+   - **A copy that does not verify** (its signature no longer fits) is not used. While another copy is right it is made good from that, as an older one is, and is no finding: a
+     disk changes a bit as well. It is logged (3434) and audited once: `licence.recordRepaired { node, copy: site | node }` (the row, or the file of the node). Only when no
+     copy is right → `Tampered`.
    - **No copy is left** although the site had one → `RecordsLost`, with what the rest of the database still shows.
    - **Only the database is left, and it is more than a day old** (a backup on a new server): a finding in it has at least 14 days from now, also one that had
      ended. That helps a limited number of times.
+   - **An import that was interrupted** after its row was stored, of a licence the site accepted before, is completed by the next evaluation: the record knows the row of the current
+     licence, and that row is still there. A database of an earlier day does not have it (step 8). Importing the same file again ends it in any case.
    - **The site comes from a version without the record** (an update, or a backup from before it): what that version kept is taken over once, as far as its own
      signatures fit: `clock_guard`, `trial`, `licence_findings`, the licences, and its files. A finding that only the database shows has at least 14 days. These
      tables and files are then only read; the nodes of the older version go on with them during the update. A node that has no copy of its own looks at the
@@ -312,7 +316,9 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   version; of one that is not newly issued, §10, the day it was issued), then restricted mode (grace banners from day 23); a site that was off all the time has 14 days more (§10).
 - **Trial**: the first evaluation of an installation that never had a licence starts it: Professional
   features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the record (§7.7); the earliest one that verifies counts, so removing one starts no
-  second trial. From seven days before its end it is announced (issue `TrialEnding`, §10). When it is
+  second trial. The 30 days are days of use, as a time of grace is a time of running: how far the time of the licence went forward while the site did not run (it was off, or its clock
+  was wrong and put right) is added to the end, which is the one that is shown. Only that is added, also when the evaluation that sees it comes
+  after the old end, and never more than the time itself went forward: a trial that has ended does not begin again. From seven days before its end it is announced (issue `TrialEnding`, §10). When it is
   over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
   trial licences only.
 
@@ -328,8 +334,8 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |
 |---|---|---|---|
-| QuotaExceeded (projected) | — | Publish refused (`licensing.quota.exceeded` with numbers) | — |
-| TemporaryOveruse (usage > quota without publish, e.g. failover in M9, devices re-enabled by import) | 30 days | Banner | Restricted |
+| QuotaExceeded (more seats or mobile users than the licence has) | — | A line on the licence page: nothing is refused but one more sign-in of that kind (see *Gates*), and no change of the configuration. The one seat more of an administrator and the break-glass account are no overuse. The publish that would raise the device units above the limit is refused by itself (`config.licence.quota_exceeded`) and is no finding | — |
+| TemporaryOveruse (device units or remote hosts > quota without publish, e.g. failover in M9, devices re-enabled by import) | 30 days | Banner | Restricted |
 | SupportExpired | — | Info banner; newer versions refused by DEP | — |
 | TermEnding (#963: the licence ends within 30 days) | — | A line on the licence page, banner with the date (§11), in the last 7 days a health warning: nothing is refused; gone with a renewed licence | — |
 | TrialEnding (the trial, or an imported trial or demo, ends within 7 days) | — | The same as in the last 7 days | — |
@@ -357,8 +363,10 @@ members than `quotas.nodes`: those the licence names come first, then the older 
 whichever node evaluates and however often it restarts. `FootprintMismatch`, `ClockRollback`, `ClockAhead`, `CountsDiffer`, `LicenceCopied` and `NodeNotLicensed`
 belong to the node they are about. The end of its time is fixed when it is opened (`graceUntil`). **A finding whose time has ended is marked**
 (`endedAt`) and restricts the site until its cause is repaired or a newly issued licence is imported, whatever the clock of the server says then. Newly
-issued is a licence that was never in this site and was issued after every one accepted so far; it closes what had ended and began before it was
-issued, and what was found at a time that is still to come (the clock was ahead). What is still wrong is then found again, with its whole time;
+issued is a licence that was never in this site and was issued after every one accepted so far; it closes what had ended, `Tampered` and
+`RecordsLost`, and what was found at a time that is still to come (the clock was ahead). When a finding began does not count: that is a time of the site, and either clock can be
+wrong. It also starts a time of the licence that is ahead again, from the system clock; when that clock is behind the issue date by a day at most, from the issue date; when it is
+further behind, it is not believed and the time goes on. What is still wrong is then found again, with its whole time;
 a finding with time left keeps it. An end that has passed (a term, the trial, the days since the last check-in) is compared with the time of the licence
 (§7.6), so that it stays passed while the clock is behind. **A time of grace is a time of running**: how long the site was off (for a finding of one node: how
 long that node was off) is added to `graceUntil`, so nobody comes back from a pause and finds the time over. What ended during the pause (a term, the
@@ -367,11 +375,13 @@ closes (what was found has been written over by then). While the stored licence 
 found before about it, its use, its check-in and its nodes stays open with its own time: nothing says that it was repaired. The first
 evaluation that can read it closes what no longer holds. Of several issues each has its own time, and the first that ends restricts the site;
 so it is with two findings of one kind, one of the site and one of the node, which become one. **A finding that was closed and comes back within seven days**
-goes on with the days it had left; the days in between do not count. The first time it has at least one day; after that what is left, also nothing. After seven days, and after a newly issued licence, it is a new one.
+goes on with the days it had left; the days in between do not count. An overuse keeps the quota it is about. One without it comes from a version in which seats and mobile users had a
+time of grace as well: the first evaluation that finds the device units within the limit closes it, also when it had ended, and a later overuse does not go on with its days. While nodes of
+both versions run, the older one opens it again and the newer one closes it again; the older one goes on with the same finding, so it tells it once and not each time. The first time it has at least one day; after that what is left, also nothing. After seven days, and after a newly issued licence, it is a new one.
 
 `Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, has a wrong
 signature under a known key or cannot be read as a licence at all;
-a copy of the record (row or file), or a record of an older version when it is taken over, does not verify its signature. A key this build does not know or
+no copy of the record (row, file, bootstrap secrets) verifies its signature and one is there that does not, or a record of an older version does not when it is taken over. A key this build does not know or
 has retired, and a newer format, are `Unverifiable` instead (14 days with the limits last known, then restricted;
 closed by itself): update the product or import a current licence. A database that does not answer, a
 row or file that cannot be read for a moment, two copies that differ, and a restored backup of the database raise
@@ -437,6 +447,10 @@ LIC knows `ILicenceWarningPort`, which the host connects to NOT: no server and n
 - **Seats** (`ISessionAdmission`, sign-in only, never a refresh; no seat limit in the trial, seats in use are shown without one): a new client instance over the desktop or web limit is
   refused (`licensing.seats.exhausted`, args kind and since when full, no names). Administrators have one seat more of
   each kind; break-glass is never refused. Counted without a lock over nodes: two at once may let one too many in.
+- **Mobile users** (the same hook): who was a mobile user in the last 30 days always gets in, a new one above `mobileUsers` is refused (`licensing.mobile_users.exhausted`, no
+  numbers and no names; the text says what to do). Never at a refresh, so who is signed in stays; never break-glass; and not when the users cannot be counted (logged, 3435).
+  The seat more of an administrator and the mobile users are counted for the whole cluster. Mobile users are written down at each evaluation: a session shorter than the time
+  between two of them may not be remembered.
 - **Report schedules** (RPT): paused while `ILicenceGate.ReportSchedulesPaused`.
 - **History older than 7 days** (`IHistoryWindow`): in Restricted a read that starts before is refused
   (`licensing.restricted.history`, arg `from`: the oldest time shown; an hour of slack for client clocks): event queries,
@@ -510,7 +524,7 @@ Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
 `licensing.licence.format_unsupported`, `licensing.licence.no_release_key`, `licensing.licence.footprint_mismatch` (args node,
 matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
 `licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.import_conflict`,
-`licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`,
+`licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`, `licensing.mobile_users.exhausted`,
 `licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
 `licensing.portal.unreachable`, `licensing.request.rejected`, `licensing.request.invalid` (args field),
@@ -538,6 +552,8 @@ matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.
 | 3431 | Warning | Another machine writes the licence records as node {Node} |
 | 3432 | Warning | The security chip of this server cannot be used; it is asked again at every evaluation of the licence |
 | 3433 | Warning | A warning about the licence could not be handed over; it is tried again (logged once per warning) |
+| 3434 | Warning | A copy of the licence record does not verify on node {Node} and was made good from another one: {Copy} |
+| 3435 | Warning | The mobile users could not be counted; the sign-in is allowed |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).
