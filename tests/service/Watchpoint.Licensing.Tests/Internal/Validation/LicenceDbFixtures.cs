@@ -26,6 +26,9 @@ internal static class LicenceDbFixtures
         return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
     }
 
+    /// <summary>The installation of the tests, which a licence names unless a test says otherwise.</summary>
+    public static readonly Guid Site = Guid.CreateVersion7();
+
     private const string NodeOne = """[{"nodeId":"node-1","footprint":{"v":1,"components":{"board":"aaaa","cpu":"bbbb","os":"cccc","disk":"dddd","nic":"eeee"}}}]""";
 
     public static string PayloadJson(
@@ -42,7 +45,7 @@ internal static class LicenceDbFixtures
         {
           "licenceId": "{{licenceId}}", "version": {{version}}, "issuedAt": "{{issuedAt}}",
           "customer": { "id": "C-1", "name": "Customer" },
-          "site": { "name": "Site", "installationId": "{{installationId ?? Activation.ImportHarness.Site.ToString()}}" },
+          "site": { "name": "Site", "installationId": "{{installationId ?? Site.ToString()}}" },
           "type": "{{type}}",
           "nodes": {{nodesJson ?? NodeOne}},
           "model": {{modelJson}},

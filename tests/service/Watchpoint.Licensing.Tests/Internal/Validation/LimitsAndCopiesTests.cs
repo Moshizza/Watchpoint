@@ -245,6 +245,11 @@ public class LimitsAndCopiesTests
         status.Issues.ShouldHaveSingleItem().ShouldSatisfyAllConditions(i => i.Kind.ShouldBe(OtherInstallation), i => i.GraceUntil.ShouldBeNull());
         LicenceDue.Of(status, site.Time.GetUtcNow()).ShouldBeEmpty();
 
+        // On other hardware that is what is said, once.
+        await node.MoveAsync(FakeFootprintCollector.NonMatchingFootprint);
+        (await node.EvaluateAsync()).Issues.Select(i => i.Kind).ShouldBe([FootprintMismatch]);
+        await node.MoveAsync(FakeFootprintCollector.MatchingFootprint);
+
         site.LicensedInstallation = Activation.ImportHarness.Site;
         await node.RenewAsync();
         (await node.EvaluateAsync()).Issues.ShouldBeEmpty();

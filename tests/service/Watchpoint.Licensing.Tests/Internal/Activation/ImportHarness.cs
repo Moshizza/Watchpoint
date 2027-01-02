@@ -27,7 +27,7 @@ internal sealed class RecordingAudit : IAuditSink
 /// <summary>One node: an importer over a database that further nodes can share.</summary>
 internal sealed class ImportHarness : IDisposable
 {
-    public static readonly Guid Site = Guid.CreateVersion7();
+    public static readonly Guid Site = LicenceDbFixtures.Site;
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "wp-lic-imp-" + Guid.NewGuid().ToString("N"));
     private readonly bool _ownsDatabase;
