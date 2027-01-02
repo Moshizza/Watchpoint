@@ -4,6 +4,7 @@ using Watchpoint.History.Internal.Policies;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.History.Tests;
@@ -124,13 +125,7 @@ public sealed class HistoryPolicyTests
         h.Store.OnAttempt = () => sampled.TrySetResult();
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var loop = sampler.RunAsync(cts.Token);
-        for (var i = 0; i < 100_000 && !sampled.Task.IsCompleted; i++)
-        {
-            h.Time.Advance(TimeSpan.FromSeconds(1));
-            await Task.Yield();
-        }
-
-        sampled.Task.IsCompleted.ShouldBeTrue();
+        await PassingTime.ToEachTimerUntilAsync(h.Time, () => sampled.Task.IsCompleted, "a sample is stored", Ct);
         await cts.CancelAsync();
         await loop;
         h.Store.PropertyWrites.First().Single().Time.Ticks.ShouldBe(PeriodicSampler.BoundaryAtOrBefore(h.Store.PropertyWrites.First().Single().Time, TimeSpan.FromMinutes(1)).Ticks);

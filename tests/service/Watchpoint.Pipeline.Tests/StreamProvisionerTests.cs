@@ -189,7 +189,7 @@ public sealed class StreamProvisionerTests : IDisposable
         var started = _harness.Time.GetTimestamp();
 
         var run = provisioner.EnsureStreamsAsync(Ct);
-        await _harness.PumpUntilAsync(() => run.IsCompleted, TimeSpan.FromSeconds(1));
+        await _harness.PumpUntilAsync(() => run.IsCompleted);
         var ex = await Should.ThrowAsync<PipelineException>(() => run);
 
         _harness.Time.GetElapsedTime(started).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(5));
@@ -264,7 +264,7 @@ public sealed class StreamProvisionerTests : IDisposable
 
         async Task RunAsync(Task run)
         {
-            await _harness.PumpUntilAsync(() => run.IsCompleted, TimeSpan.FromMilliseconds(100));
+            await _harness.PumpUntilAsync(() => run.IsCompleted);
             await run;
         }
     }
@@ -457,7 +457,7 @@ public sealed class StreamProvisionerTests : IDisposable
         var options = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", Replicas = 3 };
         _harness.Broker.AddStream(Provisioner(options).DesiredStreams()[0] with { Name = "T1_WP_SETUP", Subjects = ["t1.wp.setup.gone"], MaxBytes = -1 });
 
-        await _harness.PumpAsync(Task.WhenAll(Provisioner(options).EnsureStreamsAsync(Ct), Provisioner(options).EnsureStreamsAsync(Ct)).ContinueWith(t => t.IsCompletedSuccessfully, Ct), TimeSpan.FromMilliseconds(50));
+        await _harness.PumpAsync(Task.WhenAll(Provisioner(options).EnsureStreamsAsync(Ct), Provisioner(options).EnsureStreamsAsync(Ct)).ContinueWith(t => t.IsCompletedSuccessfully, Ct));
 
         _harness.Broker.ManagementCalls.Count(c => c == "create T1_WP_LOG").ShouldBe(1);
         _harness.Broker.Streams.Keys.Order().ShouldBe(["T1_WP_AUT", "T1_WP_CFG", "T1_WP_LOG", "T1_WP_SYS"]);
@@ -498,7 +498,7 @@ public sealed class StreamProvisionerTests : IDisposable
         var started = _harness.Time.GetTimestamp();
         _harness.Broker.NotShownYet = name => name == "T1_WP_SETUP" && _harness.Time.GetElapsedTime(started) < TimeSpan.FromSeconds(1.5);
         var start = Provisioner(options).EnsureStreamsAsync(Ct).ContinueWith(t => t.Exception?.InnerException, Ct);
-        await _harness.PumpUntilAsync(() => _harness.Time.GetElapsedTime(started) > TimeSpan.FromSeconds(5) || start.IsCompleted, TimeSpan.FromMilliseconds(100));
+        await _harness.PumpUntilAsync(() => _harness.Time.GetElapsedTime(started) > TimeSpan.FromSeconds(5) || start.IsCompleted);
 
         start.IsCompleted.ShouldBeFalse(start.IsCompleted ? (await start)?.Message : null);
         _harness.Broker.Streams.ContainsKey("T1_WP_ROOM").ShouldBe(full, "it belongs to the node that plans");
@@ -544,7 +544,7 @@ public sealed class StreamProvisionerTests : IDisposable
         _harness.Broker.NotShownYet = name => name == "T1_WP_SETUP";
         using var stop = new CancellationTokenSource();
         var start = Provisioner(_harness.Options).EnsureStreamsAsync(stop.Token);
-        await _harness.PumpUntilAsync(() => _harness.Logs.WithEventId(1602).Any(), TimeSpan.FromMilliseconds(100));
+        await _harness.PumpUntilAsync(() => _harness.Logs.WithEventId(1602).Any());
         start.IsCompleted.ShouldBeFalse();
 
         // The clock stands still from here on.

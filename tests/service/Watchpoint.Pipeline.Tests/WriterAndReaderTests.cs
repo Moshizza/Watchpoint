@@ -96,7 +96,7 @@ public sealed class WriterAndReaderTests : IDisposable
         // Log unreachable for longer than Log:AppendTimeout: the call fails, nothing is stored, nothing is buffered.
         _harness.Broker.PublishFault = (_, _) => PublishFault.Lost;
         var failing = _harness.Writer.AppendAsync([_harness.Envelope(3, device)], Ct).AsTask();
-        await _harness.PumpUntilAsync(() => failing.IsCompleted, TimeSpan.FromSeconds(1));
+        await _harness.PumpUntilAsync(() => failing.IsCompleted);
         var ex = await Should.ThrowAsync<PipelineException>(() => failing);
         ex.Error.Code.Value.ShouldBe(PipelineErrors.LogUnavailableCode);
         ex.Error.Kind.ShouldBe(Kernel.Results.ErrorKind.Unavailable);

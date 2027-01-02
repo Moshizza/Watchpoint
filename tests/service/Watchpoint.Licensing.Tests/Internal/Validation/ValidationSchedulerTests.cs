@@ -6,6 +6,8 @@ using Watchpoint.Kernel.Testing;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
 using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.Licensing.Tests.Internal.Validation;
@@ -13,7 +15,7 @@ namespace Watchpoint.Licensing.Tests.Internal.Validation;
 public class ValidationSchedulerTests : IDisposable
 {
     private readonly TestLicensingDbContextFactory _dbFactory;
-    private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider _time = TestTime.CreateProvider();
+    private readonly TestClock _time = new(TestTime.Start);
     private readonly string _tempDir;
     private readonly LicensingOptions _options;
 
@@ -95,9 +97,8 @@ public class ValidationSchedulerTests : IDisposable
         await ((IHostedService)scheduler).StartAsync(CancellationToken.None);
         try
         {
-            // Lets the loop's own task actually reach its first wait (registering the interval timer on _time)
-            // before advancing; StartAsync returning is not itself a guarantee of that.
-            await Task.Delay(TimeSpan.FromMilliseconds(50), TimeProvider.System, TestContext.Current.CancellationToken);
+            // The loop's own task reaches its first wait; StartAsync returning is no guarantee of that.
+            await Eventually.UntilAsync(() => _time.NextTimer is not null, ct: TestContext.Current.CancellationToken);
             _time.Advance(_options.ValidationInterval + TimeSpan.FromSeconds(1));
 
             (await signal.WaitForNextAsync(TimeSpan.FromSeconds(2))).ShouldBeTrue();

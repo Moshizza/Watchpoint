@@ -321,12 +321,7 @@ public sealed class ReplacedLogTests : IAsyncDisposable
         while (read.Count < count)
         {
             var next = batches.MoveNextAsync().AsTask();
-            for (var i = 0; i < 1000 && !next.IsCompleted; i++)
-            {
-                _harness.Time.Advance(TimeSpan.FromSeconds(1));
-                await Task.Yield();
-            }
-
+            await _harness.PumpUntilAsync(() => next.IsCompleted);
             (await next).ShouldBeTrue();
             read.AddRange(batches.Current.Records);
         }

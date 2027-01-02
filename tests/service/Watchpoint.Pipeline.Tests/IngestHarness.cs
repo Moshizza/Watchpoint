@@ -2,7 +2,6 @@ using System.Diagnostics.Metrics;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -22,6 +21,7 @@ using Watchpoint.Pipeline.Tests.Fakes;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Ids;
 using Watchpoint.Testing.Logging;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.Pipeline.Tests;
@@ -135,7 +135,7 @@ internal sealed class IngestHarness : IAsyncDisposable
 
     private InMemoryEventLogIdentityStore IdentityStore { get; }
 
-    public FakeTimeProvider Time => Log.Time;
+    public TestClock Time => Log.Time;
 
     public LogCollector Logs => Log.Logs;
 
@@ -244,19 +244,11 @@ internal sealed class IngestHarness : IAsyncDisposable
     public static Task UntilAsync(Func<bool> condition, string because) =>
         Eventually.UntilAsync(condition, TestTimeouts.Default + TestTimeouts.Default, because, ct: TestContext.Current.CancellationToken);
 
-    /// <summary>
-    /// Advances the fake clock in steps until the task completes; after each step the other threads get a moment (real
-    /// time, bounded) to act on it.
-    /// </summary>
+    /// <summary>Advances the fake clock in steps until the task completes.</summary>
     public async Task<T> PumpAsync<T>(Task<T> task, TimeSpan step)
     {
-        for (var i = 0; i < 20_000 && !task.IsCompleted; i++)
-        {
-            Time.Advance(step);
-            await Task.WhenAny(task, Task.Delay(TimeSpan.FromMilliseconds(5), TimeProvider.System, TestContext.Current.CancellationToken));
-        }
-
-        return await task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await PassingTime.StepUntilAsync(Time, step, () => task.IsCompleted, ct: TestContext.Current.CancellationToken);
+        return await task;
     }
 
     public async ValueTask DisposeAsync()

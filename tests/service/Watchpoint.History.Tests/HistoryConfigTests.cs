@@ -12,6 +12,8 @@ using Watchpoint.History.Internal.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.History.Tests;
@@ -182,18 +184,12 @@ public sealed class HistoryConfigTests : IDisposable
         var loop = new RetentionManager(h.Store, h.Settings, h.Time, h.Metrics, NullLogger<RetentionManager>.Instance, _signal).RunAsync(stop.Token);
 
         var start = h.Time.GetUtcNow();
-        while (h.Store.RetentionCalls.Count < 4 && h.Time.GetUtcNow() - start < TimeSpan.FromHours(1))
-        {
-            h.Time.Advance(h.Settings.RetryDelayMin);
-            await Task.Delay(TimeSpan.FromMilliseconds(5), TimeProvider.System, Ct);
-        }
-
-        h.Store.RetentionCalls.Count.ShouldBe(4);
+        await PassingTime.ToEachTimerUntilAsync(h.Time, () => h.Store.RetentionCalls.Count == 4, "the failed passes are tried again", Ct);
+        (h.Time.GetUtcNow() - start).ShouldBeLessThan(TimeSpan.FromHours(1));
 
         // Once a pass succeeded, the next one is a full interval away.
-        h.Time.Advance(TimeSpan.FromHours(1));
-        await Task.Delay(TimeSpan.FromMilliseconds(50), TimeProvider.System, Ct);
-        h.Store.RetentionCalls.Count.ShouldBe(4);
+        await PassingTime.ToEachTimerUntilAsync(h.Time, () => h.Store.RetentionCalls.Count == 5, "the next pass", Ct);
+        h.Time.GetUtcNow().ShouldBe(start + h.Settings.RetentionInterval);
         await stop.CancelAsync();
         await loop;
     }
@@ -206,14 +202,7 @@ public sealed class HistoryConfigTests : IDisposable
 
     private static async Task PassesAsync(HistoryHarness h, int count)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(20));
-        while (h.Store.RetentionCalls.Count < count)
-        {
-            timeout.Token.ThrowIfCancellationRequested();
-            await Task.Yield();
-        }
-
+        await Eventually.UntilAsync(() => h.Store.RetentionCalls.Count >= count, because: $"pass {count}", ct: Ct);
         h.Store.RetentionCalls.Count.ShouldBe(count);
     }
 

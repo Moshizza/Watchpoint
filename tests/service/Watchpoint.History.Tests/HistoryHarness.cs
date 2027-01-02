@@ -2,7 +2,6 @@ using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Time.Testing;
 using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal;
 using Watchpoint.History.Internal.Gaps;
@@ -18,6 +17,7 @@ using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Logging;
+using Watchpoint.Testing.Time;
 
 namespace Watchpoint.History.Tests;
 
@@ -42,7 +42,7 @@ internal sealed class HistoryHarness : IDisposable
         _services = services.BuildServiceProvider();
         Registry = _services.GetRequiredService<ILogRecordTypeRegistry>();
         HistoryJson.RegisterKinds(Registry);
-        Time = TestTime.CreateProvider();
+        Time = new TestClock(TestTime.Start);
         Settings = settings ?? new HistorySettings();
         _loggers = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
         Enrichment.Devices[Door] = Source(Door, "Main door");
@@ -61,7 +61,7 @@ internal sealed class HistoryHarness : IDisposable
 
     public ILogRecordTypeRegistry Registry { get; }
 
-    public FakeTimeProvider Time { get; }
+    public TestClock Time { get; }
 
     public HistorySettings Settings { get; }
 

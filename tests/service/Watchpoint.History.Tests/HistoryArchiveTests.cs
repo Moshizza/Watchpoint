@@ -9,6 +9,7 @@ using Watchpoint.History.Internal.Privacy;
 using Watchpoint.History.Internal.Retention;
 using Watchpoint.History.Tests.Fakes;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.History.Tests;
@@ -301,12 +302,8 @@ public sealed class HistoryArchiveTests : IDisposable
 
         async Task PassesAsync(int count)
         {
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            while ((_h.Store.ArchiveUses.Count < count || !_passes.Snapshot().Any(p => p.Kind == HistoryJobKind.Retention)) && clock.Elapsed < TimeSpan.FromSeconds(20))
-            {
-                await Task.Yield();
-            }
-
+            await Eventually.UntilAsync(
+                () => _h.Store.ArchiveUses.Count >= count && _passes.Snapshot().Any(p => p.Kind == HistoryJobKind.Retention), because: $"pass {count} ends", ct: Ct);
             _h.Store.ArchiveUses.Count.ShouldBe(count);
         }
     }
