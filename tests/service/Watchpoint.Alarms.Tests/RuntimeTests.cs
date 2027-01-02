@@ -1131,6 +1131,7 @@ public sealed class SystemAlarmTests : AlarmRig
         var answer = node.Ask(alarm);
         (await answer.Written!.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeFalse();
         answer.Refused!();
+        await Eventually.UntilAsync(() => !logger.Ids.IsEmpty, ct: Ct);
         logger.Ids.ShouldBe([2661]);
         logs.WithEventId(2660).ShouldHaveSingleItem().RenderedMessage.ShouldContain(byScript ? $"script {script.Id.Value}" : $"automation {automation.Value}");
         await Eventually.UntilAsync(() => node.Current?.Id == alarm.Id, ct: Ct);
@@ -1138,6 +1139,27 @@ public sealed class SystemAlarmTests : AlarmRig
         // Asked again it is the same alarm, and not a second one.
         node.Ask(alarm).Body.ToArray().ShouldBe(answer.Body.ToArray());
         node.Current!.Count.ShouldBe(1);
+        stream.Count.ShouldBe(0);
+        await node.StopAsync();
+    }
+
+    [Fact]
+    public async Task ALM_U_335_An_alarm_without_a_device_whose_partition_goes_in_that_moment_is_not_said_to_be_raised()
+    {
+        var alarm = new AutomationAlarm(AlarmId.New(), AutomationId.New(), AutomationRunId.New(), "No visitors left", 300, null, UserId.New());
+        var partition = AutomationAlarmHandler.PartitionOf(alarm);
+        var stream = new SystemStream();
+        var owns = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        owns.Gain(partition, 1);
+        var logger = new EventIds();
+        using var node = new SystemNode(this, stream, owns, logger: logger);
+        await node.StartAsync();
+
+        // The worker still runs it, and the log already sees that the partition is gone.
+        owns.Lose(partition);
+        (await node.Ask(alarm).Written.ShouldNotBeNull().WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldBeFalse("the next owner has to raise it");
+        await Eventually.UntilAsync(() => !logger.Ids.IsEmpty, ct: Ct);
+        logger.Ids.ShouldBe([2645]);
         stream.Count.ShouldBe(0);
         await node.StopAsync();
     }
