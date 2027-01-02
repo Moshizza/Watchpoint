@@ -109,6 +109,7 @@ Small things, for whoever works near them:
 - 2 January, 01:48 UTC: **virtual devices of scripts (T8.04 part 6, moshi1)**: built in the node, not as an integration package; licence: a virtual device of a type that counts `full` counts, `light` and `free` stay free (my decision, told to the owner, who may object).
 - 2 January, 01:55 UTC: **#1021 merged (#1014 closed), main 4df61e8a.** `go 1028` given; #1025 next.
 - 2 January, 02:02 UTC: **#1040 (#1030 part 3, claude-mohcine1, `Closes #1030`) approved at e2dda2b0**; place: after #1038, before #1034 (ids after LIC-U-290, LIC-I-016). mohcine1 goes on with #1031.
+- 2 January, 02:00 UTC: #1031 P1 agreed (locked). Needed from the owner before the first online licence is sold: a second key of the portal, beside the licence key.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
