@@ -308,8 +308,19 @@ public sealed class VirtualTests : IAsyncLifetime
     {
         public List<AuditRecord> Records { get; } = [];
 
+        /// <summary>Gets or sets what writing fails with.</summary>
+        public Exception? Fault { get; set; }
+
+        public int Refused { get; private set; }
+
         public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
         {
+            if (Fault is { } fault)
+            {
+                Refused++;
+                throw fault;
+            }
+
             Records.Add(record);
             return ValueTask.CompletedTask;
         }

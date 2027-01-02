@@ -266,7 +266,7 @@ declare module "watchpoint" {
   export interface WebhookOptions {
     /**
      * A JSON Schema the body has to fit; another body is answered 400 and does not start the handler. It may have `type`, `properties`, `required`, `additionalProperties` (true or
-     * false), `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `title` and `description`, and 16 KB at most. With anything else the webhook never starts.
+     * false), `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `title` and `description`, and 16 KB, 64 levels and 200 values of an `enum` (no objects or lists) at most. With anything else the webhook never starts.
      */
     schema?: { [keyword: string]: Json };
   }

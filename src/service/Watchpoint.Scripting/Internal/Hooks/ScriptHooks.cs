@@ -32,7 +32,7 @@ internal sealed record HookQuestion(Guid Script, string Hook, string? Header, by
 /// rest. Whoever cannot sign learns nothing: no script, no such webhook, no secret and a wrong signature have the same answer; the reason is in the log.
 /// </summary>
 internal sealed partial class ScriptHooks(IScriptStore store, HookSecrets secrets, HookRuns runs, INodeCalls nodes, IRightsDelegation delegation, IStepUpProofs proofs, IUserNames names,
-    TimeProvider time, ILogger<ScriptHooks> logger, IAuditSink? audit = null)
+    TimeProvider time, ILogger<ScriptHooks> logger, IAuditSink? audit = null) : IAsyncDisposable
 {
     /// <summary>The largest body.</summary>
     public const int MaxBody = 64 * 1024;
@@ -43,6 +43,10 @@ internal sealed partial class ScriptHooks(IScriptStore store, HookSecrets secret
     private static readonly TimeSpan _minute = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<(Guid, string), long> _told = new();
+    private readonly AuditOutbox _audit = new(audit, time, ex => ScriptingLog.AuditFailed(logger, ex), (action, lost) => ScriptingLog.AuditLost(logger, action, lost));
+
+    /// <inheritdoc/>
+    public ValueTask DisposeAsync() => _audit.DisposeAsync();
 
     /// <summary>The path other systems send to.</summary>
     /// <param name="key">The key of the script.</param>
@@ -114,17 +118,18 @@ internal sealed partial class ScriptHooks(IScriptStore store, HookSecrets secret
             return unproven.Error;
         }
 
+        // From here on it is done, whether the caller still waits or not, and the audit does not take the answer away: the old secret is gone, and only the answer has the new one.
         var secret = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
-        if (await secrets.SetAsync(id, hook, Encoding.UTF8.GetBytes(secret), ct).ConfigureAwait(false) is { IsSuccess: false } refused)
+        if (await secrets.SetAsync(id, hook, Encoding.UTF8.GetBytes(secret), CancellationToken.None).ConfigureAwait(false) is { IsSuccess: false } refused)
         {
             return refused.Error;
         }
 
-        if (audit is not null)
+        if (_audit.IsActive)
         {
-            await audit.WriteAsync(new AuditRecord(new AuditAction("scripts.hookSecretMade"), AuditOutcome.Success,
+            _audit.Add(new AuditRecord(new AuditAction("scripts.hookSecretMade"), AuditOutcome.Success,
                 AuditActor.User(user.UserId.Value, names.NameOf(user.UserId) ?? user.UserId.Value.ToString("D"), Enum.Parse<AuditClientKind>(user.ClientKind.ToString()), user.WorkstationId),
-                [new AuditObjectRef(ScriptDocuments.Type, id)], null, JsonSerializer.SerializeToElement(new { hook }), AuditSeverity.Sensitive), ct).ConfigureAwait(false);
+                [new AuditObjectRef(ScriptDocuments.Type, id)], null, JsonSerializer.SerializeToElement(new { hook }), AuditSeverity.Sensitive, null, time.GetUtcNow(), Guid.CreateVersion7()));
         }
 
         return (PathOf(script.Key, hook), secret);

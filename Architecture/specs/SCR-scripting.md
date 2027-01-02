@@ -366,7 +366,7 @@ treats one it does not know as "other", which the d.ts says at its top.
   - **Signature**: the header, the form and the 5 minutes of AUT §6, one implementation (`HookSignature`). No shared token (issue #696).
   - **Secret**, one for each webhook: `POST /api/v1/scripts/{id}/hooks/{name}/secret` makes it (32 random bytes) and shows it once; it is kept in SEC. Another one takes the place of the old one at once. Who makes it can start
     the script from outside, so it needs what a publish of the script needs: `config.scripts.edit`, every right of the identity (`scr.identity.not_delegable`), a fresh proof, and the desktop (API §5.3); audit
-    `scripts.hookSecretMade`, without the secret. Only for a webhook that the running version has (`scr.hook.not_registered`), because only its code says which there are. It is in no export, and goes with the script, or as
+    `scripts.hookSecretMade`, without the secret. Once it is made it is answered, also when the audit cannot be written at that moment: the entry waits and is tried again. Only for a webhook that the running version has (`scr.hook.not_registered`), because only its code says which there are. It is in no export, and goes with the script, or as
     soon as a version runs that has no such webhook in its code; one that is there and never starts keeps it.
   - **Order**: the size and the limits of the API for each address (API §4.2), the signature, 60 signed requests a minute for each webhook (429), the body against the schema (400 with the places), then the handler.
     Only signed requests count, so nobody else can use them up.
@@ -377,8 +377,9 @@ treats one it does not know as "other", which the d.ts says at its top.
     is ahead or the same id comes signed anew; then it is deleted by the clock, with the answer, because that can hold personal data. When it cannot be written: 503, and nothing starts. What was refused before it started (a full queue) can come again; when the script host ended, nobody knows how far the handler got: 503, and that stays the answer.
   - **Answer**: what the handler returns: a status of 200–299 or 400–599 and JSON of at most 64 KB, always `application/json`; nothing is 204. It sets no header and sends nobody elsewhere (no 3xx). Something else: 500, `scr.hook.answer_invalid`.
     It threw or reached a limit: 500 with the code, never its text. After 10 s: 504 (`scr.hook.timeout`); what the handler does goes on, within the limits of every run.
-  - **Schema**: `type`, `properties`, `required`, `additionalProperties` (true, false), `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `title`, `description`; 16 KB. Nothing that
-    can take long in the node: no `pattern`, no references, no alternatives. With another one the webhook never starts (3026).
+  - **Schema**: `type`, `properties`, `required`, `additionalProperties` (true, false), `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `minItems`, `maxItems`, `title`, `description`; 16 KB, 200 values of an `enum`, each a text,
+    a number, a boolean or null, and 64 levels (as for a body). Nothing that can take long in the node, where the request waits: no `pattern`, no references, no alternatives, and a body is gone through once, whatever
+    the lists of the schema are (measured: 30 ms at most for 64 KB). With another one the webhook never starts (3026).
   - **Chains** begin at it: another system is outside. A ring through one is held only by the 60 a minute.
 - **Storage**: `wp_scripting.kv (script_id, key, value, bytes)`: the JSON as text, as the script gave it; keys in the order of their bytes.
   `wp_scripting.storage (script_id, bytes, deleted_at)` has the sum: writers of one script take turns on its row, so nothing gets past the
@@ -529,8 +530,8 @@ Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endp
 | 3036 | Information | No script of this node listens to {Stream} any more; what happens from now on starts nothing |
 | 3037 | Information | Script {Script} is gone: {Devices} devices it had defined were removed |
 | 3038 | Warning | The devices that scripts define could not be looked after; it is tried again |
-| 3039 | Warning | An audit record about the devices of a script is not written yet; it is tried again |
-| 3040 | Error | Audit records about the devices of scripts are lost: {Lost} so far, the last one {Action} |
+| 3039 | Warning | An audit record about a script is not written yet; it is tried again |
+| 3040 | Error | Audit records about scripts are lost: {Lost} so far, the last one {Action} |
 | 3041 | Warning | A request to a webhook of script {Key} was refused: {Reason} (at most once a minute for each reason) |
 | 3042 | Warning | The webhooks of scripts could not be looked after; it is tried again |
 | 3043 | Error | Script {Key}: a request to its webhook {Hook} could not be noted in the database |

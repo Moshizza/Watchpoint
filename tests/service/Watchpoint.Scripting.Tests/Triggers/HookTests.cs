@@ -25,7 +25,7 @@ namespace Watchpoint.Scripting.Tests.Triggers;
 /// <summary>The webhooks of scripts (SCR §8 <i>Webhooks</i>).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "SCR")]
-public sealed class HookTests : IDisposable
+public sealed class HookTests : IAsyncDisposable
 {
     private const string Secret = "a secret of the hook";
     private const string Body = """{"count":3}""";
@@ -48,7 +48,11 @@ public sealed class HookTests : IDisposable
         _hooks = new ScriptHooks(_store, secrets, _runs, _nodes, _guard, _guard, _guard, _h.Site.Time, _log, _audit);
     }
 
-    public void Dispose() => _h.Dispose();
+    public async ValueTask DisposeAsync()
+    {
+        await _hooks.DisposeAsync();
+        _h.Dispose();
+    }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -234,6 +238,7 @@ public sealed class HookTests : IDisposable
     [InlineData("""{"type":["string","text"]}""", "/type")]
     [InlineData("""{"maxLength":-1}""", "/maxLength")]
     [InlineData("""{"anyOf":[{}]}""", "/anyOf")]
+    [InlineData("""{"enum":[1,{}]}""", "/enum")]
     public void SCR_U_179_A_schema_has_only_the_keywords_that_take_no_time(string schema, string path)
     {
         using var json = JsonDocument.Parse(schema);
@@ -248,6 +253,68 @@ public sealed class HookTests : IDisposable
     }
 
     [Fact]
+    public void SCR_U_182_A_schema_is_checked_as_the_standard_says()
+    {
+        // The library for JSON Schema says the same of every pair; the places are ours.
+        string[] schemas =
+        [
+            "{}", """{"type":"integer"}""", """{"type":["number","null"]}""", """{"enum":[1,"1",true,null,2.50]}""", """{"minimum":1,"maximum":2.5}""", """{"minLength":1,"maxLength":2}""",
+            """{"minItems":1,"maxItems":2,"items":{"type":"string"}}""", """{"required":["a"],"properties":{"a":{"type":"integer"},"b":{"items":{"required":["c"]}}}}""",
+            """{"type":"object","properties":{"a":{}},"additionalProperties":false}""", """{"items":{"items":{"enum":["x"]}}}""", """{"type":"array","minimum":3}""",
+        ];
+        string[] bodies =
+        [
+            "null", "true", "0", "1", "1.0", "-1", "2.5", "2.50", "3", "1e2", "\"\"", "\"1\"", "\"x\"", "\"\\ud83d\\ude00\\ud83d\\ude00\"", "\"abc\"", "[]", "[1]", """["x","y"]""", """["x","y","z"]""", """[["x"],["y"]]""",
+            "{}", """{"a":1}""", """{"a":"1"}""", """{"a":1,"b":[{"c":1},{}]}""", """{"b":[]}""", """{"a":null,"z":1}""",
+        ];
+        foreach (var schema in schemas)
+        {
+            using var parsed = JsonDocument.Parse(schema);
+            var ours = HookSchema.Read(parsed.RootElement, out _).ShouldNotBeNull();
+            var standard = Json.Schema.JsonSchema.FromText(schema, new Json.Schema.BuildOptions { SchemaRegistry = new Json.Schema.SchemaRegistry() });
+            foreach (var body in bodies)
+            {
+                using var value = JsonDocument.Parse(body);
+                (ours.Check(value.RootElement).Count == 0).ShouldBe(standard.Evaluate(value.RootElement).IsValid, $"{schema} {body}");
+            }
+        }
+
+        string[] Places(string schema, string body)
+        {
+            using var parsed = JsonDocument.Parse(schema);
+            using var value = JsonDocument.Parse(body);
+            return [.. HookSchema.Read(parsed.RootElement, out _)!.Check(value.RootElement).Select(w => $"{w.Path} {w.Code.Value}")];
+        }
+
+        Places("""{"properties":{"a/b":{"items":{"properties":{"c":{"maximum":1}}}}}}""", """{"a/b":[{"c":1},{"c":2}]}""").ShouldBe(["/a~1b/1/c common.value.out_of_range"]);
+        Places("""{"additionalProperties":false}""", "{" + string.Join(',', Enumerable.Range(0, 50).Select(i => $"\"m{i}\":1")) + "}").Length.ShouldBe(10);
+        // Numbers that the library does not take.
+        Places("""{"items":{"minimum":-1,"maximum":1,"type":"number"}}""", "[1e300,-1e300,1e-400]").ShouldBe(["/0 common.value.out_of_range", "/1 common.value.out_of_range"]);
+        Places("""{"items":{"type":"integer"}}""", "[1e300,1e-20]").ShouldBe(["/1 common.value.invalid_format"]);
+        Places("""{"maxLength":5}""", "\"\\ud800\"").ShouldBe([" common.value.invalid_format"], "half a character is no text");
+    }
+
+    [Fact]
+    public void SCR_U_183_The_lists_of_a_schema_do_not_make_a_body_dearer()
+    {
+        // Many values in the schema, and a body full of what fits none of them: it ends after ten, and what fits is looked up.
+        string Values(int count) => $$$"""{"items":{"enum":[{{{string.Join(',', Enumerable.Range(0, count))}}}]}}""";
+        using var allowed = JsonDocument.Parse(Values(HookSchema.MaxValues));
+        using var tooMany = JsonDocument.Parse(Values(HookSchema.MaxValues + 1));
+        HookSchema.Read(tooMany.RootElement, out var wrong).ShouldBeNull();
+        wrong.ShouldBe("/items/enum: common.value.not_allowed");
+        using var body = JsonDocument.Parse($"[{string.Join(',', Enumerable.Repeat("-1", 1_000))}]");
+        HookSchema.Read(allowed.RootElement, out _)!.Check(body.RootElement).Count.ShouldBe(10);
+
+        // Deeper than a body can be: told in the log, and the other handlers of the script run.
+        var deep = string.Concat(Enumerable.Repeat("""{"items":""", 70)) + "{}" + new string('}', 70);
+        _h.Table.Set(new ScriptDocument(Guid.NewGuid(), "deep", 1, "main.js", []), [$$"""{"id":"h0","kind":"webhook","args":["deep",{"schema":{{deep}}}]}""", """{"id":"h1","kind":"webhook","args":["good",{}]}"""]);
+        _h.Table.Current.Of("webhook", "deep").ShouldBeEmpty();
+        _h.Table.Current.Of("webhook", "good").ShouldHaveSingleItem();
+        _h.TableLog.Entries.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task SCR_U_180_The_node_that_runs_the_scripts_looks_at_the_signature_itself()
     {
         var script = Script(("count", new { }));
@@ -258,7 +325,7 @@ public sealed class HookTests : IDisposable
         // A node that does not run them asks it. Nobody there: nothing is lost, the sender tries again.
         using var elsewhere = new TriggerHarness();
         var secrets = new HookSecrets(_h.Site.Vault);
-        var other = new ScriptHooks(_store, secrets, new HookRuns(elsewhere.Table, _host, _calls, secrets, _nodes, _h.Site.Time, new FakeLogger<HookRuns>()), _nodes, _guard, _guard, _guard, _h.Site.Time, _log);
+        await using var other = new ScriptHooks(_store, secrets, new HookRuns(elsewhere.Table, _host, _calls, secrets, _nodes, _h.Site.Time, new FakeLogger<HookRuns>()), _nodes, _guard, _guard, _guard, _h.Site.Time, _log);
         (await other.TakeAsync("occupancy", "count", Sign(Body), Encoding.UTF8.GetBytes(Body), Ct)).ShouldBe(HookAnswer.Refused(503, ScriptErrors.HostUnavailable));
         _nodes.Runs = _runs;
         (await other.TakeAsync("occupancy", "count", Sign(Body), Encoding.UTF8.GetBytes(Body), Ct)).Status.ShouldBe(204);
@@ -290,8 +357,22 @@ public sealed class HookTests : IDisposable
         var current = (await _hooks.MakeSecretAsync(script.ScriptId, "count", "proof", _guard, Ct)).Value.Secret;
         (await SendAsync(Sign(Body, "a", old))).Status.ShouldBe(401);
         (await SendAsync(Sign(Body, "a", current))).Status.ShouldBe(204);
-        _audit.Records.Count.ShouldBe(2);
+        await NodeHarness.UntilAsync(() => _audit.Records.Count == 2);
         _audit.Records.ShouldAllBe(r => r.Action.Value == "scripts.hookSecretMade" && r.Severity == AuditSeverity.Sensitive && !r.Details!.Value.GetRawText().Contains(old) && !r.Details!.Value.GetRawText().Contains(current));
+
+        // The secret is made: neither an audit that is away nor a caller that goes takes the answer away, and the entry is written later.
+        _audit.Fault = new InvalidOperationException("The audit is away.");
+        using var gone = new CancellationTokenSource();
+        _guard.OnProof = gone.Cancel;
+        current = (await _hooks.MakeSecretAsync(script.ScriptId, "count", "proof", _guard, gone.Token)).Value.Secret;
+        (await SendAsync(Sign(Body, "b", current))).Status.ShouldBe(204);
+        await NodeHarness.UntilAsync(() => _audit.Refused > 0);
+        _audit.Fault = null;
+        await NodeHarness.UntilAsync(() =>
+        {
+            _h.Site.Time.Advance(TimeSpan.FromSeconds(1));
+            return _audit.Records.Count == 3;
+        });
 
         // A slip in the schema does not end the secret: the webhook is still in the code.
         Register(script, ("count", new { schema = new { pattern = "x" } }));
@@ -302,7 +383,7 @@ public sealed class HookTests : IDisposable
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         var looking = _runs.RunAsync(stop.Token);
         _h.Site.Vault.Secrets.ShouldHaveSingleItem();
-        _calls.Known.Count.ShouldBe(2);
+        _calls.Known.Count.ShouldBe(3);
         _h.Site.Time.Advance(TimeSpan.FromMinutes(6));
         await NodeHarness.UntilAsync(() => _calls.Known.IsEmpty);
         Register(script, ("another", new { }));
@@ -435,6 +516,8 @@ public sealed class HookTests : IDisposable
 
         public bool Proven { get; set; } = true;
 
+        public Action? OnProof { get; set; }
+
         public bool IsAuthenticated => true;
 
         public UserId UserId { get; } = UserId.New();
@@ -453,8 +536,11 @@ public sealed class HookTests : IDisposable
 
         public DelegationRefusal? Check(UserId actor, UserId identity) => Refusal;
 
-        public Result Consume(string? token, SessionId session, DateTimeOffset now) =>
-            Proven && token == "proof" ? Result.Success() : Result.Failure(Error.Create(ErrorKind.Forbidden, "identity.stepup.required"));
+        public Result Consume(string? token, SessionId session, DateTimeOffset now)
+        {
+            OnProof?.Invoke();
+            return Proven && token == "proof" ? Result.Success() : Result.Failure(Error.Create(ErrorKind.Forbidden, "identity.stepup.required"));
+        }
 
         public string? NameOf(UserId? id) => "Admin";
     }

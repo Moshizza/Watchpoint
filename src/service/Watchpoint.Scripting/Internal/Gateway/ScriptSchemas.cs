@@ -42,11 +42,7 @@ internal sealed class ScriptSchemas
     private static FrozenDictionary<string, JsonSchema> Read(JsonElement all) =>
         all.EnumerateObject().ToFrozenDictionary(m => m.Name, m => JsonSchema.FromText(m.Value.GetRawText(), new BuildOptions { SchemaRegistry = new SchemaRegistry() }), StringComparer.Ordinal);
 
-    /// <summary>Checks a value.</summary>
-    /// <param name="schema">The schema.</param>
-    /// <param name="arguments">The value.</param>
-    /// <returns>What does not fit, at most ten places.</returns>
-    internal static List<FieldError> Check(JsonSchema schema, JsonElement arguments)
+    private static List<FieldError> Check(JsonSchema schema, JsonElement arguments)
     {
         if (schema.Evaluate(arguments).IsValid)
         {

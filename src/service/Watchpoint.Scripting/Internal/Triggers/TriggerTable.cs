@@ -60,7 +60,18 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
         List<string> hooks = [];
         foreach (var handler in handlers)
         {
-            using var registration = JsonDocument.Parse(handler);
+            JsonDocument registration;
+            try
+            {
+                registration = JsonDocument.Parse(handler);
+            }
+            catch (JsonException)
+            {
+                ScriptingLog.TriggerRefused(logger, script.Key, script.Version, "?", "its arguments are nested more than 64 deep");
+                continue;
+            }
+
+            using var read = registration;
             var kind = registration.RootElement.GetProperty("kind").GetString()!;
             if (kind == "export")
             {
