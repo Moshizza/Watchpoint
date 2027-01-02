@@ -918,6 +918,7 @@
       "watchpoint.federation": {
         "type": "Project",
         "dependencies": {
+          "Grpc.AspNetCore": "[2.85.0, )",
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.16, )",
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit.Contracts": "[1.0.0, )",

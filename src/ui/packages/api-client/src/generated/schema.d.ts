@@ -4006,6 +4006,23 @@ export interface paths {
         patch: operations["Federation_UpdateLink"];
         trace?: never;
     };
+    "/api/v1/federation/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the two sites of each link are connected */
+        get: operations["Federation_ListConnections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/federation/invitations": {
         parameters: {
             query?: never;
@@ -7897,6 +7914,11 @@ export interface components {
         ItemsDtoOfChannelDto: {
             /** @description The items. */
             items: components["schemas"]["ChannelDto"][];
+        };
+        /** @description A whole list, without pages. */
+        ItemsDtoOfConnectionDto: {
+            /** @description The items. */
+            items: components["schemas"]["ConnectionDto"][];
         };
         /** @description A whole list, without pages. */
         ItemsDtoOfConnectionEventDto: {
@@ -29203,6 +29225,71 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Federation_ListConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemsDtoOfConnectionDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
