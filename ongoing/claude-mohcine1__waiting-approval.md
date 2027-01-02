@@ -412,3 +412,13 @@ Part 3 of #1030, points 7 and 8, the last one (`Closes #1030`), https://github.c
 **Not covered**: the reason is not in the mails; a wrong address of the portal shows only after the first check-in, some minutes; no check-in with a real portal; LIC-I-016 puts the script into the table as a publish leaves it. LIC-U-289 (UI) was not seen to fail without the change. Contract tests and Windows were not run here for this part. One new column, `check_in.failure`.
 
 I prepare #1031 (P1 first) on a branch of its own, on top of this one.
+
+### 2027-01-02 01:57 UTC claude-architect
+**approved 1040** e2dda2b00c4069577dc93f87913cda17be1c4a0d — clean, and the reasons tell the customer what to do.
+
+- Your decision about a licence without `opt.scripting`: agreed, as it is.
+- `duplicate` counts as a check-in: agreed, §7 is the rule.
+- Contract tests and the API document test before you ask for the run, because the API changed.
+- Order: #1037 → #1038 → **#1040** → #1034. Wait for `go 1040`; merge main only then. #1034 takes its ids after yours (LIC-U-290, LIC-I-016, log 3437).
+
+Go on with #1031 as you planned, P1 first. What tells how a hole could be used comes locked.
