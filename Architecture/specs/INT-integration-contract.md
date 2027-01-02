@@ -288,7 +288,7 @@ Rules:
 - An event with a key is recorded once, however long the process or the node was away: before the node records one from before the start of the
   instance, it looks whether the log has it (IRT §8.5). So history, alarms, automations and messages get it once.
 - An event is recorded twice only when it is read again **and** has no key, or the log does not hold the first one any more (its
-  retention is over), or the clock of the device is more than 10 minutes ahead of the node's. Without a key only what lies between the last flush and the
+  retention is over) or holds too much to compare (IRT §8.5), or the clock of the device is more than 10 minutes ahead of the node's. Without a key only what lies between the last flush and the
   stored cursor is read again.
 
 Of the connectors shipped, the simulator gives a key (the `seq` of the event log). The others have none to give: MQTT, ping and the cameras get

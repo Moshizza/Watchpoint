@@ -7,6 +7,7 @@ using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Logging;
 
 namespace Watchpoint.Integrations.Tests;
 
@@ -68,6 +69,42 @@ public sealed class RecordedEventsTests
         _ingest.Calls.ShouldBe(0);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IRT_U_210_Past_the_limit_events_are_recorded_without_the_check_and_the_log_is_not_read_again(bool time)
+    {
+        Observation one = Keyed("1", -60), two = Keyed("2", -50), three = Keyed("3", -40);
+        _log.Add(one, two, three);
+        _log.HangsAfter = time ? 2 : null;
+        using var logs = new LogCollector();
+        var sut = new RecordedEvents(_connection, _ingest, _log, _clock, logs.CreateLogger("test"), maxEvents: time ? 100 : 2);
+
+        var result = sut.IngestAsync([one, two, three], Ct).AsTask();
+        if (time)
+        {
+            await _log.Hangs.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            _clock.Advance(RecordedEvents.MaxTime);
+        }
+
+        (await result.WaitAsync(TimeSpan.FromSeconds(10), Ct)).Unchanged.ShouldBe(2);
+        _ingest.All.ShouldBe([three]);
+        (await sut.IngestAsync([Keyed("0", -600)], Ct)).Accepted.ShouldBe(1);
+        _log.Reads.Count.ShouldBe(1);
+        logs.WithEventId(1915).Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task IRT_U_211_Only_the_events_of_the_connection_are_remembered()
+    {
+        Observation one = Keyed("1", -60), two = Keyed("2", -50);
+        _log.Add(Enumerable.Range(0, 50).Select(i => Keyed("o" + i, -60) with { Connection = ConnectionId.New() }).ToArray());
+        _log.Add(one, two);
+        var sut = new RecordedEvents(_connection, _ingest, _log, _clock, NullLogger.Instance, maxEvents: 2);
+
+        (await sut.IngestAsync([one, two], Ct)).Unchanged.ShouldBe(2, "the others do not count for the limit");
+    }
+
     private Observation Keyed(string key, int minutes)
     {
         var at = _start.AddMinutes(minutes);
@@ -95,8 +132,13 @@ public sealed class RecordedEventsTests
 
         public bool Fails { get; set; }
 
-        public void Add(params Observation[] events) => _records.AddRange(events.Select((e, i) => new LogRecord(_records.Count + i + 1, new LogEnvelope(
-            e.Id, RecordKinds.Event, e.SourceTime!.Value, e.SourceTime, 0, null, null, RecordOrigin.System, RecordCorrelation.None, JsonDocument.Parse("{}").RootElement))));
+        /// <summary>Gets or sets after how many records the log says nothing more.</summary>
+        public int? HangsAfter { get; set; }
+
+        public TaskCompletionSource Hangs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Add(params Observation[] events) => _records.AddRange([.. events.Select((e, i) => new LogRecord(_records.Count + i + 1, new LogEnvelope(
+            e.Id, RecordKinds.Event, e.SourceTime!.Value, e.SourceTime, 0, null, null, new RecordOrigin(RecordOriginType.Connection, e.Connection.Value), RecordCorrelation.None, JsonDocument.Parse("{}").RootElement)))]);
 
         public ValueTask<long> GetLastSequenceAsync(CancellationToken ct) => Fails ? throw new InvalidOperationException("no log") : ValueTask.FromResult((long)_records.Count);
 
@@ -112,6 +154,12 @@ public sealed class RecordedEventsTests
             await Task.Yield();
             foreach (var record in _records)
             {
+                if (record.Sequence > HangsAfter)
+                {
+                    Hangs.TrySetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, ct);
+                }
+
                 yield return record;
             }
         }

@@ -262,4 +262,7 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1914, Level = LogLevel.Information, Message = "Connection {ConnectionId}: {Count} events read again after a restart were in the event log already and are not recorded a second time")]
     public static partial void EventsRecordedBefore(ILogger logger, Guid connectionId, int count);
+
+    [LoggerMessage(EventId = 1915, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the event log since {From} holds too much to compare all of it with the events read again after the restart; {Count} events were compared, and one after them may be recorded twice")]
+    public static partial void EventsNotAllChecked(ILogger logger, Guid connectionId, int count, DateTimeOffset from);
 }

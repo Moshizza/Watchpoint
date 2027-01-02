@@ -144,15 +144,17 @@ internal sealed class ConnectionNode : IAsyncDisposable
         await StartAsync(ct);
     }
 
-    /// <summary>Ends the node without its shutdown tasks, so that nothing is finished or stored on the way out, and starts it again.</summary>
-    public async Task CrashAsync(Func<Task> whileDown, CancellationToken ct)
+    /// <summary>Ends the node without its shutdown tasks.</summary>
+    public async Task CrashAsync(CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
         var app = _app!;
         _app = null;
         await app.DisposeAsync();
-        await whileDown();
-        await StartAsync(ct);
     }
+
+    /// <summary>Starts the node again after <see cref="CrashAsync"/>.</summary>
+    public Task StartAgainAsync(CancellationToken ct) => StartAsync(ct);
 
     public HttpClient Http() => new HttpClient { BaseAddress = BaseAddress }.WithAdminToken();
 
