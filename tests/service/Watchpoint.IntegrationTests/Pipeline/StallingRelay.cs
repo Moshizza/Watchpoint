@@ -15,6 +15,7 @@ internal sealed class StallingRelay : IAsyncDisposable
     private volatile TaskCompletionSource _open = Opened();
     private volatile Tuple<string, TaskCompletionSource>? _stallOn;
     private int _unsubscribed;
+    private int _asked;
     private long _askedAt = Stopwatch.GetTimestamp();
 
     public StallingRelay(string serverUrl)
@@ -28,6 +29,9 @@ internal sealed class StallingRelay : IAsyncDisposable
 
     /// <summary>Gets how many subscriptions the clients have ended: a pull request that is given up ends its own.</summary>
     public int Unsubscribed => Volatile.Read(ref _unsubscribed);
+
+    /// <summary>Gets how often clients asked for messages, at least: requests sent together count once.</summary>
+    public int Asked => Volatile.Read(ref _asked);
 
     /// <summary>Gets how long ago a client asked for messages the last time.</summary>
     public TimeSpan SinceAsked => Stopwatch.GetElapsedTime(Interlocked.Read(ref _askedAt));
@@ -104,6 +108,7 @@ internal sealed class StallingRelay : IAsyncDisposable
                 if (sent.Contains("$JS.API.CONSUMER.MSG.NEXT.", StringComparison.Ordinal))
                 {
                     Interlocked.Exchange(ref _askedAt, Stopwatch.GetTimestamp());
+                    Interlocked.Increment(ref _asked);
                 }
             }
             else

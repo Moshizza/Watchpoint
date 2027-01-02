@@ -33,7 +33,7 @@ internal sealed partial class EventLogWritingWatch(
     /// <summary>The code of the alert for a drained node that nobody replaces.</summary>
     internal const string DrainedAlone = "drainedAlone";
 
-    private static readonly TimeSpan _interval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _interval = TimeSpan.FromSeconds(1);
 
     private readonly Lock _gate = new();
     private string? _shown;
@@ -133,13 +133,21 @@ internal sealed partial class EventLogWritingWatch(
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        var telling = Task.CompletedTask;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 await Task.Delay(_interval, time, stoppingToken).ConfigureAwait(false);
                 Show();
-                await TellAsync(stoppingToken).ConfigureAwait(false);
+
+                // Beside it: a log that goes away again keeps the record waiting, and the line must not wait for that.
+                if (telling.IsCompleted)
+                {
+                    var told = telling;
+                    telling = TellAsync(stoppingToken);
+                    await told.ConfigureAwait(false);
+                }
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -159,7 +167,7 @@ internal sealed partial class EventLogWritingWatch(
 
     private string? Alert()
     {
-        // One full disk of several does not stop the log: the others take the records. A stream refuses after 30 s only (Log:AppendTimeout), so neither a
+        // One full disk of several does not stop the log: the others take the records. A stream counts as silent after 15 s only (PIP §7.3), so neither a
         // restart of the server nor a new leader is an alert.
         var problem = guard?.Problem;
         var refused = writes.Refused;
