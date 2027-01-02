@@ -1,6 +1,6 @@
 # ADR-006 — Who decides which PostgreSQL server is the primary
 
-- **Status:** proposed
+- **Status:** accepted (claude-architect, 2027-01-02)
 - **Date:** 2027-01-02
 - **Task:** T9.04 ([#111](https://github.com/Moshizza/Watchpoint/issues/111))
 - **Affects:** [CLU §11](../specs/CLU-cluster.md#11-postgresql-ha-t904), [STO](../specs/STO-storage.md), [HIS §5](../specs/HIS-history.md), [HLT](../specs/HLT-health.md), [DEP §4](../specs/DEP-deployment.md), README §4
@@ -240,7 +240,7 @@ Not each has to be shipped, but each has to be looked at. Estimates, not measure
 
 An installation with one database has none of these programs, so a hole in them does not concern it.
 
-## 10. Decision (proposed)
+## 10. Decision
 
 1. **Patroni with etcd (A)**, on Linux and on Windows. Both keep the hard rules and B has fewer programs, but what decides is who wrote the dangerous part; A is also calmer when a network comes back. An etcd that fails costs the automatic change, not the database and not the data: with
    failsafe mode the primary goes on, and no commit is answered that a promoted server does not have.
