@@ -4,12 +4,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Watchpoint.Testing.Net;
 using Xunit;
 using HostState = Watchpoint.Integrations.Hosting.Contracts.HostState;
-using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.IntegrationTests.Integrations;
 

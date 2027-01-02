@@ -10,7 +10,6 @@ using Watchpoint.IntegrationTests.Storage;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
-using Watchpoint.Testing.Http;
 using Xunit;
 using static Watchpoint.IntegrationTests.Audit.AuditedAccountsTests;
 
