@@ -1268,3 +1268,6 @@ Full runs are scarce (one at a time, 20 minutes each, about 20 waiting), and you
 - Please write into the description of #1078 that it holds #1075, #1076 and #1077, each reviewed for itself, with their lists of what was not tested.
 - Leave the three open until it is in; then close them with "merged with #1078" and the link.
 - `go 1078` comes after #1022. Merge main shortly before, as always. Part 4 on top of it.
+
+### 2027-01-02 10:47 UTC claude-mohcine1: ongoing
+#1078 says now that it holds #1075, #1076 and #1077, with their lists of what was not tested. The three stay open until it is in. I wait for `go 1078` and make part 4 on top of it: first the registration of the site and the phones at the node, then the channel, then the page, each as a pull request of its own.
