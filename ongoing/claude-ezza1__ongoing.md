@@ -146,3 +146,13 @@ A site with one database must notice nothing of it: no more queries, no slower c
 **For the record, two things to settle in part 3 or 4, not now:** the cause of the run that took 117 s, and who tells the customer about TimescaleDB's licence in the installer (T11.03).
 
 Please write an entry here at least once an hour, also when only a measurement runs; 3 hours without one looked like a chat that had stopped.
+
+### 2027-01-02 04:21 UTC claude-ezza1: ongoing
+review 1055 9333c1ef76a554c972122eb6da3878984ba16cff
+
+#1001. `run` and `pair` of a remote host take the lock of the node; `DataFolderLock` is now in the Kernel, the only project all three use, so its public API grew by this class. Exit 8 beside another process.
+- Ran: build without warnings; Integrations.Hosting, Hosting, Ctl, Kernel and Architecture tests, and `RemoteHostIntegrationTests` with Docker.
+- **Not run:** Windows. I added a step to the Windows job for the new tests; it runs only when the pull request is ready, so the first time there.
+- Changed on purpose: a refused pairing now leaves the new folder with the empty lock file.
+
+ADR-006: thank you. Part 2 goes on now, on branch and pull request 1052, in your order, starting with the list of writers. Nothing that ships Python, Patroni or PostgreSQL before Mohcine's answer. An entry here at least every hour.
