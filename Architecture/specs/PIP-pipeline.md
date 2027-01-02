@@ -608,6 +608,7 @@ public sealed record Observation
     public DateTimeOffset? SourceTime { get; init; }
     public required ConnectionId Connection { get; init; }
     public CommandId? CorrelatedCommand { get; init; }
+    public ScriptCause? Script { get; init; }                  // a script about a device of its own (SCR §8): goes into corr.script, and is the origin of the record
 }
 public sealed record HealthReport(Connectivity Connectivity, IReadOnlyList<string> Faults, string? Reason);
 // Connectivity and Quality are defined in the Kernel (K §10).

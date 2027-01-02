@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Spec id | SCR |
-| Projects | `src/service/Watchpoint.Scripting` (node side: scripts as configuration, gateway, triggers), `src/service/Watchpoint.ScriptHost` (process: V8 isolates), `src/integrations/Watchpoint.Integration.Virtual` (built-in package for virtual devices), `schemas/proto/script_host.proto`, `types/script-api/` (TypeScript declarations `watchpoint.d.ts`), UI `src/ui/packages/configuration/src/scripts/` (IDE) |
+| Projects | `src/service/Watchpoint.Scripting` (node side: scripts as configuration, gateway, triggers), `src/service/Watchpoint.ScriptHost` (process: V8 isolates), `schemas/proto/script_host.proto`, `types/script-api/` (TypeScript declarations `watchpoint.d.ts`), UI `src/ui/packages/configuration/src/scripts/` (IDE) |
 | Milestone | M8 |
 | Tasks | T8.03 (§4–§6), T8.04 (§7–§9), T8.05 (§10–§11), T8.06 (§12) |
 | Event id range | 3000–3099 |
@@ -52,7 +52,6 @@ Watchpoint.ScriptHost/
 ├── Runtime/bootstrap.js (lockdown + runtime), watchpoint.js, wp-date.js, wp-csv.js, wp-crypto.js (embedded)
 ├── Compiler/CompilerIsolate.cs (typescript.js, T8.05), ModuleLoader.cs (site libraries, bundled utilities)
 └── Inspector/InspectorServer.cs (V8 inspector protocol over the link)
-Watchpoint.Integration.Virtual/              (package watchpoint.integration.virtual, builtin, licence class included)
 ```
 
 ## 4. Script host process (T8.03)
@@ -99,12 +98,13 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 | Concurrent invocations | 8 per script (async handlers interleave on one thread per isolate) | Further queued (≤ 1,000, then dropped and counted: `scr.limit.queue`) |
 | Timers | 100 active | `scr.limit.timers` |
 | Pending API calls | 50 | `scr.limit.pending` (script host, and again in the gateway) |
-| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find`, `device.history` and `alarms.query` count as 20, `storage.set`, `storage.delete`, `events.emit` and a change of an alarm as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
+| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find`, `device.history` and `alarms.query` count as 20, `storage.set`, `storage.delete`, `events.emit`, `virtual.define`, `virtual.remove` and a change of an alarm as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
 | Alarms | 20 raised a minute each on its own, 40 at most | Counted in an open one, then `scr.limit.alarms` (§7 *Alarms*) |
 | Events | 60 a minute, at most 60 at once after a quiet time, 16 KB each | `scr.limit.events`, `scr.limit.event_size` (§7 *Events*) |
 | Messages to other scripts | 600 a minute, at most 100 at once after a quiet time, 64 KB each | `scr.limit.messages`, `scr.limit.message_size` (§7 *Messages*) |
 | Notifications | 10 a minute, at most 10 at once after a quiet time | `scr.limit.notifications` (§7 *Notifications*) |
 | Automations | 60 starts a minute, at most 60 at once after a quiet time | `scr.limit.automations` (§7 *Automations*) |
+| Virtual devices | 200; 60 changes and 600 values a minute, as many at once after a quiet time | `scr.limit.devices`, `scr.limit.device_changes`, `scr.limit.device_values` (§8 *Virtual devices*) |
 | Outbound HTTP | 60 requests per minute, 10 at once, 1 MB each way (§9) | `scr.limit.http` (gateway) |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
 
@@ -182,7 +182,7 @@ export async function countPeople(zone: string): Promise<number> { … }   // ca
 | `commands` | `send(device, command, args, { await: "accepted"\|"completed"\|"verified", reason?, priority?: "normal"\|"background" }) → CommandResult`, `sendGroup(selector, …)` (≤ 500 devices): see *Commands* below |
 | `alarms` | `raise({ title, priority, source? }) → AlarmRef` (rule `script.<scriptKey>`), `comment`, `acknowledge`, `close(alarm, { report? })`, `query(filter?)` (open ones, the most urgent first; > 1,000 are refused): see *Alarms* below |
 | `events` | `emit(name, payload?)`: only events the script declares in its document (`eventTypes`): see *Events* below |
-| `virtual` | `define({ id, type, name, location })`, `set(id, property, value)`, `health(id, connectivity)` — §8 |
+| `virtual` | `define({ id, type, name, location })`, `set(id, property, value)`, `health(id, connectivity)`, `remove(id)`: see §8 *Virtual devices* |
 | `notify` | `send({ to: { users?, groups?, contacts?, rosters? }, subject, body, channels?, priority? })`: see *Notifications* below |
 | `http` | `fetch(url, init)` subset (method, headers, body string/JSON, timeout ≤ 30 s, 1 MB each way): only to the entries of the script (`httpEndpoints`, §9) |
 | `storage` | `get/set/delete/list(prefix)` per script, JSON values, replicated (M9) |
@@ -339,13 +339,29 @@ treats one it does not know as "other", which the d.ts says at its top.
 - **Chains**: what a script caused itself does not start it. What another script caused starts it with one more in the count (`corr.script.depth`, §7); above **10** nothing is started
   (`scr.limit.chain`, counted and told as above). An alarm that a rule raises from an event of a script, and the commands of its actions, carry that cause too (ALM §7.4), so the
   ring script → event → rule → alarm → script ends like any other. What an automation does carries the cause of its start (AUT §7.8) and adds nothing to the count. So a script is not told of what an automation did because
-  of it: it waits for it with `run`. Not counted: a ring through a device, because the change that the device reports carries no cause, and one whose timers wait longer than a minute.
-- **Virtual devices**: package `watchpoint.integration.virtual` provides one hidden connection
-  per script (created/removed with the script), server `virtual.server` named after the script;
-  `virtual.define` adds devices of **any standard type** to the connection's inventory
-  (`ReportInventoryChanged`), auto-imported in the location given; `virtual.set` reports
-  properties through the connection's sink — so virtual devices behave exactly like real ones
-  (states, alarms, history, synoptics, licence: virtual devices are **free** class).
+  of it: it waits for it with `run`. Not counted: a ring through a real device, because the change that the device reports carries no cause, and one whose timers wait longer than a minute.
+- **Virtual devices**: a script defines devices of its own, of any device type of the catalogue. They are written and reported in the node itself: there is no package and no connection for them, because both
+  would need a host process, a hidden object of the configuration and an import of inventory for what the node already has at hand.
+  - **Where they are**: each script has one server of the type `virtual.server` (SCM §7), made with its first device; the connection of that server is the script (REG §6 step 1b). Nobody else makes such a server
+    or puts devices there, and a script reaches nothing but its own. States, alarms, history, synoptics and rights treat them like any other device.
+  - **`define`** adds the device, or gives it the name and the place the script says now; when nothing differs, nothing is written. A name that a person gave stays and is the one shown. The same id with
+    another type is refused (`scr.virtual.other_type`): remove it first. A device made again, after `remove`, from a backup or by an older version, has the same id as before, so what names it still fits;
+    with another type it is another device. Once defined it is online. **`remove`** is no error when there is none. A device the script no longer defines stays until it is removed.
+  - **`set` and `health`** are done when the log has them. A property must be one of the type (`scr.api.not_found`; those of `health` are said with `health`), its value is checked as that of any device (PIP §6.2).
+    Nothing is kept of what is said of a device that is switched off. There is no call for events of a device yet.
+  - **Right**: `devices.virtual.script` for the whole place, at every call; for the place before and the one after when the device moves.
+  - **Limits**, each with its own code: 200 devices (`scr.limit.devices`), 60 changes a minute by `define` and `remove` together (`scr.limit.device_changes`: a script that defines and removes in turn cannot fill
+    the history of changes), 600 values a minute by `set` and `health` (`scr.limit.device_values`).
+  - **Commands** to them are refused: no connection takes them (`commands.connection.missing`).
+  - **Chains**: what a script says of its device carries the script (`corr.script`), so a ring through such a device ends as any other.
+  - **Licence**: a device counts by its type, like any other device of that type (LIC §6). One more than the licence has is refused with the code of the configuration (`config.licence.quota_exceeded`, `config.licence.restricted`).
+  - **Audit**: `scripts.deviceDefined` (new, or changed) and `scripts.deviceRemoved` with script, run and identity; values are in the history only.
+  - **While the script does not run**, its server is offline: when it is switched off, suspended, has no licence or did not load, within 10 s; when it is the script host that is away, after 60 s. One node says so, the one that
+    runs the scripts. A node that stops or loses the lease says nothing, so a change of the node is no change of the devices.
+  - **When the script is deleted**, its server and devices go with it, within 10 s after the publish, by the node that runs the scripts. That is refused while an alarm rule, an automation, a synoptic or the like names one of
+    them (`scr.virtual.in_use`), unless the same draft deletes or changes that. It is not done in the publish itself: after a backup that brings back the devices and not the script the same has to happen without one.
+  - **The script is the source of its devices.** An export leaves them out, with their server and links; what names them is then open in another site until it is set again there. Where a script is
+    published, by an import, an older version or a backup, its next `define` makes its devices; devices without a script do not stay.
 - **Webhooks**: `POST /api/v1/scripts/hooks/{scriptKey}/{name}` authenticated by HMAC/shared token
   (secret per hook), payload validated against the declared schema, handler result → HTTP
   response (status, JSON body ≤ 64 KB); timeout 10 s; rate limit per hook.
@@ -463,10 +479,10 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 `scr.http.header_not_allowed` (args `header`), `scr.http.address_not_allowed`, `scr.http.timeout` (args `seconds`), `scr.http.failed`, `scr.api.invalid_arguments`,
 `scr.api.unknown_method` (no such API method, or no gateway installed),
 `scr.api.forbidden` (permission, target), `scr.api.identity_unusable`, `scr.api.not_found`, `scr.api.ambiguous_name`,
-`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.api.timeout` (args `seconds`), `scr.limit.calls`, `scr.limit.alarms`, `scr.limit.events` (args `max`), `scr.limit.messages`, `scr.limit.notifications`, `scr.limit.automations` (args `max`), `scr.limit.event_size`, `scr.limit.message_size` (args `kilobytes`), `scr.notify.nobody`, `scr.host.unavailable`, `scr.licence.missing`.
+`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.api.timeout` (args `seconds`), `scr.limit.calls`, `scr.limit.alarms`, `scr.limit.events` (args `max`), `scr.limit.messages`, `scr.limit.notifications`, `scr.limit.automations`, `scr.limit.devices`, `scr.limit.device_changes`, `scr.limit.device_values` (args `max`), `scr.limit.event_size`, `scr.limit.message_size` (args `kilobytes`), `scr.notify.nobody`, `scr.virtual.other_type` (args `id`, `type`), `scr.host.unavailable`, `scr.licence.missing`.
 Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (args `reason`: `not_found`, `not_script`, `reserved`, `disabled`),
 `scr.identity.not_delegable` (args `identity`, `permission`, `reason`), `scr.document.file_name`, `scr.document.entry_missing` (args `name`),
-`scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`), `scr.event.in_use` (args `events`, `count`, `references`, §7 *Events*).
+`scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`), `scr.event.in_use` (args `events`, `count`, `references`, §7 *Events*), `scr.virtual.in_use` (args `count`, `references`, §8 *Virtual devices*).
 Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endpoint.header_secret` (args `header`), `scr.endpoint.secret_unusable` (args `header`, `min`),
 `scr.endpoint.tls`.
 
@@ -519,7 +535,7 @@ Metrics: `watchpoint.scripts.invocations` (counter: script, outcome),
 | SCR-U-031…040 | API gateway: argument schema validation per method, rights per call and target, names, usable identity of the version that calls, call limits, devices as objects, error mapping to WatchpointError with localized messages |
 | SCR-U-041…048 | devices/time/commands/alarms/events/notify/automations handlers against module fakes |
 | SCR-U-049…053 | Triggers: schedules and messages between scripts (those from the log: [T8.04](tests/SCR-scripting/T8.04.md)) |
-| SCR-U-054…058 | Virtual devices: hidden connection lifecycle, define → inventory/auto-import, set → sink, health, free licence class |
+| SCR-U-054…058 | Virtual devices: replaced by SCR-U-162…172 and SCR-I-014 ([T8.04](tests/SCR-scripting/T8.04.md)) |
 | SCR-U-059…062 | Webhooks: signature/token, schema validation, response mapping, timeout, rate limit |
 | SCR-U-063…066 | Storage: get/set/delete/list, size accounting and limits, version swap keeps data |
 | SCR-U-067…070 | HTTP allow-list: endpoint names, secret header injection invisible to scripts, redirect rules, response limits |

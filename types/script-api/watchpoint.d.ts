@@ -770,21 +770,24 @@ declare module "watchpoint" {
   // -------------------------------------------------------------------------------------------------- virtual devices
 
   /**
-   * Devices that exist only through this script, e.g. a counter. They appear like any device. They take no commands.
-   * @i18n fr Appareils qui n'existent que par ce script, par ex. un compteur. Ils apparaissent comme tout appareil et ne reçoivent pas de commandes.
-   * @i18n ar أجهزة لا توجد إلا بهذا البرنامج النصي، مثل عدّاد. تظهر كأي جهاز ولا تستقبل أوامر.
+   * Devices that exist only through this script, e.g. a counter. They appear like any device and count for the licence by their type. They take no commands.
+   * While the script does not run they cannot be reached, and when it is deleted they go with it. The identity needs the right `devices.virtual.script` for the place of the device.
+   * At most 200 devices, otherwise `scr.limit.devices`; 60 changes a minute, otherwise `scr.limit.device_changes`; 600 values and states a minute, otherwise `scr.limit.device_values`.
+   * @i18n fr Appareils qui n'existent que par ce script, par ex. un compteur. Ils apparaissent comme tout appareil, comptent pour la licence selon leur type et ne reçoivent pas de commandes.
+   * @i18n ar أجهزة لا توجد إلا بهذا البرنامج النصي، مثل عدّاد. تظهر كأي جهاز وتُحتسب في الترخيص حسب نوعها ولا تستقبل أوامر.
    */
   export const virtual: Virtual;
 
   export interface Virtual {
     /**
-     * Adds the device, or changes it when the script has one with this id. Its state is unknown until it is set.
+     * Adds the device, or gives it this name and place when the script has one with this id. A name that a person gave it stays.
+     * Another type is refused (`scr.virtual.other_type`): remove the device first. Its properties are unknown until they are set.
      * @i18n fr Ajoute l'appareil, ou le modifie si le script en a déjà un avec cet identifiant.
      * @i18n ar يضيف الجهاز، أو يعدّله إن كان للبرنامج النصي جهاز بهذا المعرّف.
      */
     define(device: VirtualDevice): Promise<Device>;
     /**
-     * Sets a property. The value has to fit the type of the device.
+     * Sets a property. The value has to fit the type of the device. It is done once the value is in the log.
      * @param id The id it is defined with. @pattern ^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$
      * @param property Capability and property, e.g. `measurement.value`. @minLength 1 @maxLength 200
      * @i18n fr Définit une propriété. La valeur doit convenir au type de l'appareil.

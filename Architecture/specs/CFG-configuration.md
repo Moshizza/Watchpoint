@@ -677,7 +677,7 @@ the same moment waits for it and still finds the lock.
 
 - Export: selection by types and ids, or "everything under location X" (with dependencies:
   devices, links, rules scoped there, the plans placed there…). Secrets are never exported (fields exported as
-  `{ "$secretRequired": true }`).
+  `{ "$secretRequired": true }`). The devices that scripts define stay out, with their server and links (SCR §8): the script goes instead. Who chose one by name sees that the bundle is incomplete.
 - Files (T6.01c): the files the exported documents use go with them, each once; the types say which, and for each use the file categories it may be of (`GetFiles`, §4). A file keeps the category it has, with the limits and the cleaning of that; one of a category the use does not name is not referenced by the draft, not exported and refused at the import. See below.
 - Import: creates a draft. Modes: **same site** (ids kept: updates existing objects) or **other
   site** (new ids generated; references re-mapped; name-based matching for objects that must

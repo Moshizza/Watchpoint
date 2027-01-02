@@ -274,7 +274,10 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
      is asked in the transaction, after step 0. A deletion of a connection takes the revision too, so it is either committed and seen here, or it comes
      later and takes what is written here with it. No other lock is needed. If the connection is gone: `registry.connection.not_found`, nothing is written.
      What exists already can still be changed. Asked for the origins that create servers and devices: `integration:`, `import:`, `publish:` and `api`
-     (`POST /registry/batch`). Whoever else begins to create them is added to the list in `RegistryWriter` and here.
+     (`POST /registry/batch`), and for `script:`. Whoever else begins to create them is added to the list in `RegistryWriter` and here.
+   - 1b. **The servers of scripts belong to their script** (T8.04, SCR §8). The origin of what a script writes is `script:<its id>`, and the connection of its server, of the type `virtual.server`, is the script.
+     Only that origin makes such a server and puts devices there, and only while the script is published (scripting answers 1a for it; without an answer it is refused). A script changes nothing but that server
+     and its devices. Everybody else may give them names, tags and the like or switch them off, and moves no device into or out of such a server. What breaks this is refused with `registry.connection.not_found`.
 2. Optimistic concurrency: `ExpectedVersion` (when given) must equal the current version,
    else `common.version.conflict` (args `entity`, `id`, `expected`, `actual`). A server or device written with an expected
    version above 0 that is deleted meanwhile is not brought back: `registry.server.not_found`, `registry.device.not_found` (#872).
@@ -325,9 +328,10 @@ public interface IRegistryRecordLimit
 ```
 
 ```csharp
-// Implemented by IRT, which owns the connections; REG never references IRT. Without it nothing is asked.
+// Implemented by IRT, which owns the connections, and by SCR for what scripts create; REG never references them. Without the first nothing is asked.
 public interface IRegistryConnectionCheck
 {
+    bool Answers(string origin);   // not for scripts unless an implementation says so
     Task<ConnectionId?> FindMissingAsync(IReadOnlyCollection<ConnectionId> ids, DbConnection connection, DbTransaction transaction, CancellationToken ct);
 }
 ```

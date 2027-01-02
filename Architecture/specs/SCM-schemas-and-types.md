@@ -358,6 +358,7 @@ Per-argument risk: commands may declare `riskByArgument` as shown.
 | Type | Role | Category | Capabilities | Licence | Notes |
 |---|---|---|---|---|---|
 | `generic.server` | server | generic | health | free | Default server type for packages without their own |
+| `virtual.server` | server | generic | health | free | Holds the devices a script defines; only scripting makes one (SCR §8) |
 | `ac.door` | device | accessControl | health, doorPosition, lockable, openable, doorMode, accessEvents, tamper (optional) | full | Attributes: `heldOpenAfter` |
 | `ac.reader` | device | accessControl | health, accessEvents, tamper (optional) | free | Child of a door, or standalone (`light` when standalone is decided in LIC) |
 | `intrusion.area` | device | intrusion | health, armable | full | |

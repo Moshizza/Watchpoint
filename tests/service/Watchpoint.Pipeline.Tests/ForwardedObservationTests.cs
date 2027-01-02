@@ -90,6 +90,23 @@ public sealed class ForwardedObservationTests : IAsyncDisposable
         _b.Counter("watchpoint.pipeline.observations", "outcome", "accepted").ShouldBe(0, "counted once, where they were reported");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PIP_U_185_What_a_script_says_of_its_device_carries_the_script_on_either_node(bool elsewhere)
+    {
+        await StartAsync();
+        await (elsewhere ? GainAsync(_b, _ownsB, 7) : GainAsync(_a, _ownsA, 7));
+        var cause = new ScriptCause(TestIds.Of<ScriptId>(5), TestIds.Of<ScriptRunId>(6), 4);
+
+        await DoneAsync(_a.IngestAsync(_a.PositionOf(_a.Door, "open") with { Script = cause }, _a.Health(_a.Door, Connectivity.Online) with { Script = cause }, _a.Event(_a.Door)));
+
+        var records = (elsewhere ? _subscriberB : _subscriberA).Records.Select(r => r.Envelope).ToList();
+        records.Select(r => r.Kind).ShouldBe(["property", "health", "event"]);
+        records.Take(2).ShouldAllBe(r => r.Corr.Script == cause && r.Origin == new RecordOrigin(RecordOriginType.Script, cause.Id.Value));
+        (records[2].Corr.Script, records[2].Origin.Type).ShouldBe((null, RecordOriginType.Connection));
+    }
+
     [Fact]
     public async Task PIP_U_139_The_first_observation_of_a_quiet_site_does_not_wait_for_the_end_of_the_log()
     {

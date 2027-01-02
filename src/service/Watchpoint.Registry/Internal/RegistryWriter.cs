@@ -31,6 +31,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     /// <summary>
     /// The origins that create servers and devices: an inventory, an import by hand, a publish and the batch of the API. Whoever else begins to create
     /// them has to be added here and in REG §6 step 1a, or a device can be written for a connection that is gone.
+    /// What a script creates is always asked about (step 1b).
     /// </summary>
     private static readonly string[] _creators = ["integration:", InventoryReconciler.ImportOrigin, "publish:", ApiOrigin];
     private static readonly ChangeContext _otherNode = new(null, "node");

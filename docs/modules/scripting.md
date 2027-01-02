@@ -43,7 +43,7 @@ declaration files). Main parts:
 | **Commands** | Send commands and **await their result** (`succeeded`, `failed` with reason, `verified`) |
 | **Alarms** | Raise custom alarms, comment, acknowledge (if granted), read alarms |
 | **Events** | Emit events that the script declares |
-| **Virtual devices** | Create and update **virtual devices** owned by the script (e.g. a computed "Building occupancy" counter) that appear like any device in lists, synoptics and rules |
+| **Virtual devices** | Create and update **virtual devices** owned by the script (e.g. a computed "Building occupancy" counter) that appear like any device in lists, synoptics and rules. They take no commands, count for the licence by their type, are offline while the script does not run, and go with the script |
 | **Notifications** | Write to users, groups, contacts and rosters of the site by e-mail, SMS or push |
 | **HTTP** | `fetch` to the **HTTP entries** of the site only, with timeouts |
 | **Storage** | Persistent key-value store per script (replicated in the cluster) |

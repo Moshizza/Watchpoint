@@ -148,7 +148,7 @@ A physical server with a TPM 2.0 chip has a key in it that never leaves it ([ADR
 
 | Quota | Counting rule |
 |---|---|
-| `deviceUnits` | Σ over devices that are **enabled and not orphaned** of the type's licence class weight (full 1, light 0.1, free 0) — decimal, rounded up to 0.1 for display; servers free |
+| `deviceUnits` | Σ over devices that are **enabled and not orphaned** of the type's licence class weight (full 1, light 0.1, free 0) — decimal, rounded up to 0.1 for display; servers free. The devices that scripts define (SCR §8) count by their type like all others |
 | `desktopSeats` / `webSeats` | Concurrent sessions by client kind (IDN registry; a desktop session counts once even with several windows) |
 | `mobileUsers` | Distinct users with a mobile session or registered device in the last 30 days (named-user licensing) |
 | `nodes` | Cluster members that have not left (1 without a cluster) |
