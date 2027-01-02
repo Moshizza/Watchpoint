@@ -143,7 +143,7 @@ public sealed class VersioningAndIdempotencyTests
     [InlineData(null)]
     [InlineData("08006")]
     [InlineData("57P01")]
-    public async Task API_U_130_A_request_that_lost_the_database_on_its_way_is_not_run_again_with_its_key(string? state)
+    public async Task API_U_128_A_request_that_lost_the_database_on_its_way_is_not_run_again_with_its_key(string? state)
     {
         var calls = 0;
         await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", IResult () =>
@@ -164,7 +164,7 @@ public sealed class VersioningAndIdempotencyTests
     }
 
     [Fact]
-    public async Task API_U_130_A_request_that_failed_for_another_reason_runs_again_with_its_key()
+    public async Task API_U_128_A_request_that_failed_for_another_reason_runs_again_with_its_key()
     {
         var calls = 0;
         await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", IResult () =>
