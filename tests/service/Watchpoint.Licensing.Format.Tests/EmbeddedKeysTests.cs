@@ -1,5 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Shouldly;
 using Xunit;
@@ -102,5 +104,21 @@ public class EmbeddedKeysTests
         LicenceDocument.Parse(LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson(), keyId: "answer-1", privateKey: key), LicenceFixtures.Trusted).IsSuccess.ShouldBeFalse();
         CheckInAnswerDocument.Verify(LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson()), other).IsSuccess.ShouldBeFalse();
         CheckInAnswerDocument.Verify(LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson()), LicenceFixtures.Trusted).IsSuccess.ShouldBeFalse("a licence is no answer, whatever key it has");
+    }
+
+    [Theory]
+    [InlineData(CheckInAnswerDocument.Format, true)]
+    [InlineData("watchpoint-check-in-answer/2", false)]
+    [InlineData("watchpoint-other/1", false)]
+    public void LIC_U_314_A_text_of_another_format_is_no_answer_even_with_a_good_signature(string format, bool good)
+    {
+        var key = RandomNumberGenerator.GetBytes(32);
+        var keys = new TrustedKeys([new EmbeddedKey("answer-1", Signatures.PublicKeyOf(key), null, null)], forLicences: false);
+        var body = JsonNode.Parse(CheckInAnswerDocument.Sign(new CheckInAnswer("i", "L-1", 1, "2027-01-02T10:00:00Z", "n", null, false, false), "answer-1", key))!.AsObject();
+        body["format"] = format;
+        body.Remove("signature");
+        body["signature"] = Convert.ToBase64String(Signatures.Sign(CanonicalJson.CanonicalizeToUtf8(JsonSerializer.SerializeToElement(body)), key));
+
+        CheckInAnswerDocument.Verify(body.ToJsonString(), keys).IsSuccess.ShouldBe(good);
     }
 }
