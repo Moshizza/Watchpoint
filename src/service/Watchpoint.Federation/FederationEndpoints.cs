@@ -80,6 +80,12 @@ public static class FederationEndpoints
             .RequirePermission(Edit).ConfigurationEndpoint().Produces<LinkDto>().WithName("Federation_Confirm")
             .WithSummary("Confirm the site that used an invitation of this one");
 
+        api.MapPost("/links/{id:guid}/withdraw", async (Guid id, WithdrawBody body, HttpContext http, [FromServices] LinkService service) => Versioned(
+                await service.WithdrawAsync(FederationLinkId.From(id), http.CurrentUser().UserId, () => StepUp(http, body.StepUpToken, out var error) ? Result.Success() : error, http.RequestAborted)
+                    .ConfigureAwait(false)))
+            .RequirePermission(Edit).ConfigurationEndpoint().Produces<LinkDto>().WithName("Federation_Withdraw")
+            .WithSummary("Ask the central site to delete all personal data it has from this one; none may be sent any more");
+
         api.MapPost("/links/{id:guid}/suspend", async (Guid id, HttpContext http, [FromServices] LinkService service) =>
                 Versioned(await service.SuspendAsync(FederationLinkId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)))
             .RequirePermission(Edit).ConfigurationEndpoint().Produces<LinkDto>().WithName("Federation_Suspend").WithSummary("Switch a link off for a while");
@@ -138,9 +144,10 @@ public static class FederationEndpoints
     /// <param name="Node">The node that has the connection, or tried last.</param>
     /// <param name="PeerVersion">The product version of the other site.</param>
     /// <param name="ClockDifferenceSeconds">How far the clock of the other site is ahead of this one.</param>
-    internal sealed record ConnectionDto(Guid LinkId, bool Connected, DateTimeOffset Since, string? Reason, string Node, string? PeerVersion, double? ClockDifferenceSeconds)
+    /// <param name="OpenErasures">How many erases the central site has not confirmed yet.</param>
+    internal sealed record ConnectionDto(Guid LinkId, bool Connected, DateTimeOffset Since, string? Reason, string Node, string? PeerVersion, double? ClockDifferenceSeconds, int OpenErasures)
     {
-        public static ConnectionDto Of(FederationConnection c) => new(c.Link.Value, c.Connected, c.Since, c.Reason, c.Node, c.PeerVersion, c.ClockDifference?.TotalSeconds);
+        public static ConnectionDto Of(FederationConnection c) => new(c.Link.Value, c.Connected, c.Since, c.Reason, c.Node, c.PeerVersion, c.ClockDifference?.TotalSeconds, c.OpenErasures);
     }
 
     /// <param name="Invitation">The text for the other site; it cannot be read again.</param>
@@ -166,6 +173,8 @@ public static class FederationEndpoints
     /// <param name="Filter">What is sent.</param>
     /// <param name="StepUpToken">Needed when more is sent than before.</param>
     private sealed record FilterBody(FederationFilter? Filter, string? StepUpToken);
+
+    private sealed record WithdrawBody(string? StepUpToken);
 
     private sealed record ConfirmBody(string? Fingerprint, string? StepUpToken);
 }

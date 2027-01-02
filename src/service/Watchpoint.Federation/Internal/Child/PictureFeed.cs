@@ -37,6 +37,7 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
     private long _look;
     private int _untilSetEnds;
     private string? _health;
+    private TimeSpan? _personalLimit;
 
     public override void SightChanged() => _sightChanged = true;
 
@@ -81,12 +82,12 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
 
     private async Task SendAllAsync(CancellationToken ct)
     {
-        _health = null;
+        (_health, _personalLimit) = (null, null);
         _sightChanged = false;
         var (revision, looked) = (services.Registry.Revision, services.Time.GetTimestamp());
         _locations.Clear();
         _devices.Clear();
-        if (!await SendAsync(Tree(whole: true), ct).ConfigureAwait(false) || !await SendAsync(BeginStates(), ct).ConfigureAwait(false) || !await SendAsync(Health(), ct).ConfigureAwait(false))
+        if (!await SendAsync(PersonalLimit(), ct).ConfigureAwait(false) || !await SendAsync(Tree(whole: true), ct).ConfigureAwait(false) || !await SendAsync(BeginStates(), ct).ConfigureAwait(false) || !await SendAsync(Health(), ct).ConfigureAwait(false))
         {
             return;
         }
@@ -114,7 +115,7 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
                 }
             }
 
-            if (!await SendAsync(Health(), ct).ConfigureAwait(false))
+            if (!await SendAsync(PersonalLimit(), ct).ConfigureAwait(false) || !await SendAsync(Health(), ct).ConfigureAwait(false))
             {
                 return;
             }
@@ -148,7 +149,7 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
                     return;
                 }
 
-                var shown = new Shown(item.Document, kind == ItemKinds.Device && outgoing.SeesPersonal(id), _look);
+                var shown = new Shown(item.Document, kind == ItemKinds.Device && outgoing.SeesPersonal(id, DateTimeOffset.MaxValue), _look);
                 var known = sent.TryGetValue(id, out var before);
                 sent[id] = shown;
                 if (!known || !before.Document.Equals(item.Document))
@@ -164,11 +165,17 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
             });
         }
 
+        foreach (var gone in Cut(sent.Where(s => s.Value.Look != _look).Select(s => s.Key).ToList()))
+        {
+            yield return Of((outgoing, items) =>
+            {
+                Array.ForEach(gone, id => sent.Remove(id));
+                items.Add(Make(outgoing, ItemKinds.Removed, new RemovedDocument(kind, gone)));
+            });
+        }
+
         yield return Of((outgoing, items) =>
         {
-            var gone = sent.Where(s => s.Value.Look != _look).Select(s => s.Key).ToList();
-            gone.ForEach(id => sent.Remove(id));
-            items.AddRange(Cut(gone).Select(ids => Make(outgoing, ItemKinds.Removed, new RemovedDocument(kind, ids))));
             if (whole)
             {
                 items.Add(Set(outgoing, ItemKinds.SetEnd, kind));
@@ -221,6 +228,19 @@ internal sealed class PictureFeed(LinkSession session, ChildServices services, F
                 yield break;
             }
         }
+    }
+
+    /// <summary>How long this site keeps personal data: the central keeps it no longer.</summary>
+    private IEnumerable<Piece> PersonalLimit()
+    {
+        yield return Of((outgoing, items) =>
+        {
+            if (services.PersonalLimit?.Limit is { } limit && limit != _personalLimit)
+            {
+                _personalLimit = limit;
+                items.Add(Make(outgoing, ItemKinds.PersonalLimit, new PersonalLimitDocument((int)limit.TotalDays)));
+            }
+        });
     }
 
     private IEnumerable<Piece> Health()

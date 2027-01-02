@@ -9,7 +9,7 @@ namespace Watchpoint.Federation.Internal.Child;
 /// link and nothing else.
 /// </summary>
 [SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "The semaphore makes no wait handle; a late answer must not fail.")]
-internal sealed class FeedWindow(LinkSession session, string log, string incarnation)
+internal sealed class FeedWindow(LinkSession session, string log, string incarnation, SemaphoreSlim sending)
 {
     /// <summary>So many batches may wait for the central.</summary>
     public const int MaxOpen = 8;
@@ -28,8 +28,11 @@ internal sealed class FeedWindow(LinkSession session, string log, string incarna
     {
         await _room.WaitAsync(ct).ConfigureAwait(false);
         LinkedListNode<ulong>? open = null;
+        var held = false;
         try
         {
+            await sending.WaitAsync(ct).ConfigureAwait(false);
+            held = true;
             if (make() is not var (batch, upto))
             {
                 return false;
@@ -52,6 +55,11 @@ internal sealed class FeedWindow(LinkSession session, string log, string incarna
         }
         finally
         {
+            if (held)
+            {
+                sending.Release();
+            }
+
             if (open is null)
             {
                 _room.Release();

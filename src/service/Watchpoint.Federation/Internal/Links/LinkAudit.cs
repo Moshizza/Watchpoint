@@ -19,23 +19,29 @@ internal sealed class LinkAudit(IAuditSink sink, IAuditActors? actors, TimeProvi
     public ValueTask DisposeAsync() => _later.DisposeAsync();
 
     /// <summary>A person did something with a link.</summary>
-    public Task WriteAsync(string action, FederationLink link, UserId actor) => WriteAsync(action, link, actors.Of(actor.Value));
+    public Task WriteAsync(string action, FederationLink link, UserId actor, int? openErasures = null) => WriteAsync(action, link, actors.Of(actor.Value), openErasures);
 
     /// <summary>The other site did.</summary>
-    public Task WriteAsync(string action, FederationLink link) => WriteAsync(action, link, AuditActor.System("site:" + link.Peer?.Name));
+    public Task WriteAsync(string action, FederationLink link) => WriteAsync(action, link, AuditActor.System("site:" + link.Peer?.Name), null);
 
-    private async Task WriteAsync(string action, FederationLink link, AuditActor actor)
+    private async Task WriteAsync(string action, FederationLink link, AuditActor actor, int? openErasures)
     {
+        var details = new Dictionary<string, object?>
+        {
+            ["name"] = link.Name,
+            ["role"] = JsonNamingPolicy.CamelCase.ConvertName(link.Role.ToString()),
+            ["peer"] = link.Peer?.Name,
+            ["peerSite"] = link.Peer?.Site.Value,
+            ["fingerprint"] = link.Peer?.CaFingerprint,
+            ["addresses"] = link.Addresses,
+        };
+        if (openErasures is { } open)
+        {
+            details["openErasures"] = open;
+        }
+
         var record = new AuditRecord(new AuditAction(action), AuditOutcome.Success, actor, [new AuditObjectRef("federation.link", link.Id.Value)], null,
-            JsonSerializer.SerializeToElement(new Dictionary<string, object?>
-            {
-                ["name"] = link.Name,
-                ["role"] = JsonNamingPolicy.CamelCase.ConvertName(link.Role.ToString()),
-                ["peer"] = link.Peer?.Name,
-                ["peerSite"] = link.Peer?.Site.Value,
-                ["fingerprint"] = link.Peer?.CaFingerprint,
-                ["addresses"] = link.Addresses,
-            }), AuditSeverity.Sensitive, null, time.GetUtcNow());
+            JsonSerializer.SerializeToElement(details), AuditSeverity.Sensitive, null, time.GetUtcNow());
         try
         {
             await sink.WriteAsync(record, CancellationToken.None).ConfigureAwait(false);

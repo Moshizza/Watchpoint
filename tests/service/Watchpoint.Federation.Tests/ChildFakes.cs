@@ -29,7 +29,7 @@ internal sealed class ChildData : IEventProjector, IAlarmQuery, IAlarmHistoryRea
     public List<Alarm> Alarms { get; private set; } = [];
 
     /// <summary>Another list each time: a feed may be reading the one before.</summary>
-    public void Open(Alarm alarm) => Alarms = [.. Alarms, alarm];
+    public void Open(params IEnumerable<Alarm> alarms) => Alarms = [.. Alarms, .. alarms];
 
     public void Close(Alarm alarm) => Alarms = [.. Alarms.Where(a => a != alarm)];
 
@@ -55,7 +55,14 @@ internal sealed class ChildData : IEventProjector, IAlarmQuery, IAlarmHistoryRea
 
     public SiteData Of(LocalSite site) => new(this, this, this, this, this, this, new PersonalData(this), this, Users, Rights, site);
 
-    public JournalEvent? Project(LogRecord record) => Journal.GetValueOrDefault(record.Envelope.Id);
+    /// <summary>Called while a batch is being made.</summary>
+    public Action<LogRecord> OnProject { get; set; } = _ => { };
+
+    public JournalEvent? Project(LogRecord record)
+    {
+        OnProject(record);
+        return Journal.GetValueOrDefault(record.Envelope.Id);
+    }
 
     public IReadOnlyList<Alarm> GetActive(AlarmFilter filter, Api.Contracts.IVisibleScope scope) => Alarms;
 

@@ -616,7 +616,7 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
 | `POST /api/v1/privacy/search { personRef }` | Rows by table, first and last time, the other references in the same events (the cards of a holder), the 20 newest events without personal data, `alarmTitlesByName`, `eventLogUntil` |
 | `POST /api/v1/privacy/export { personRef }` | Rows by table, `eventLogUntil`; the rows with their personal data in a JSON file (`events`, `alarmTitles`, `propertyChanges`) |
 | `GET /api/v1/privacy/export/{jobId}/file` | – (the file, for the user who asked, for one hour; then it is deleted) |
-| `POST /api/v1/privacy/erase { personRef, reason, stepUpToken }` | Days and rows changed by table, `liveValues`, `eventLogUntil`, `backupsUntil` |
+| `POST /api/v1/privacy/erase { personRef, reason, stepUpToken }` | Days and rows changed by table, `liveValues`, `otherSites`, `eventLogUntil`, `backupsUntil` |
 | `POST /api/v1/privacy/purge/preview` | The dry run of the purge |
 
 - **Results hold no name**: an administrator can read the result of any job. Names are in the export file only.
@@ -638,6 +638,7 @@ all are jobs (API §5.6), because each reads all history: compressed rows have n
   partition does not take it, the request fails before the history is touched, and is asked again. While the nodes of a cluster have different versions it is
   refused (`events.erase.mixed_versions`, 409), before the step-up proof is used. The other
   limits are those of the purge above.
+- **Other sites** that get data of this one are told too (FED §7): that is written down before anything is erased here, and when it cannot be, the request fails; and once more when everything is erased, for what came meanwhile. `otherSites` is how many have to confirm it.
 - **Audit**: `privacy.subjectSearched`, `subjectExported`, `subjectErased` with the reference, the rows by table and the outcome, also when nothing is found
   or the request fails; `subjectEraseRequested` before an erase begins. Nothing is handed out without its record. The record keeps the reference (an id,
   AUD §13); the reason is typed by the administrator and must not name the person.

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal.Export;
 using Watchpoint.Events.Internal.Privacy;
 using Watchpoint.History.Contracts;
@@ -34,13 +35,14 @@ public sealed class SubjectRequestTests : IDisposable
     private readonly LiveState _state = new();
     private readonly Versions _versions = new();
     private readonly Audit _audit = new();
+    private readonly Relay _relay = new();
     private readonly UserId _user = UserId.New();
     private readonly SubjectRequests _requests;
 
     public SubjectRequestTests()
     {
         _files = new ExportFiles(_directory, _time);
-        _requests = new SubjectRequests(_history, _jobs, _files, new Log(), _audit, new NoUsers(), _time, _state, NullLogger<SubjectRequests>.Instance, _versions);
+        _requests = new SubjectRequests(_history, _jobs, _files, new Log(), _audit, new NoUsers(), _time, _state, NullLogger<SubjectRequests>.Instance, _versions, _relay);
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -81,6 +83,35 @@ public sealed class SubjectRequestTests : IDisposable
         _history.Erases = 0;
         await Should.ThrowAsync<InvalidOperationException>(() => _requests.StartEraseAsync(_user, "h-1", "ticket", Ct));
         _history.Erases.ShouldBe(0);
+    }
+
+    [Fact]
+    [Trait("spec", "FED")]
+    public async Task HIS_U_104_The_other_sites_are_told_before_anything_is_erased_here()
+    {
+        _relay.Fails = true;
+        await _requests.StartEraseAsync(_user, "h-1", "ticket", Ct);
+        await Should.ThrowAsync<TimeoutException>(_jobs.Work);
+        (_history.Erases, _state.Persons.Count).ShouldBe((0, 0));
+        _audit.Records[^1].Outcome.ShouldBe(AuditOutcome.Failure);
+
+        // Somebody who passes a door while the erase runs.
+        var meanwhile = DateTimeOffset.MinValue;
+        _history.During = () => meanwhile = TimeProvider.System.GetUtcNow();
+        _relay.Fails = false;
+        var job = await _requests.StartEraseAsync(_user, "h-1", "ticket", Ct);
+        await _jobs.Work;
+        _jobs.Find(job.Id)!.Result!.Value.GetProperty("otherSites").GetInt32().ShouldBe(2);
+        _relay.Told.Select(t => t.Person).ShouldBe(["h-1", "h-1"]);
+        _relay.Told[0].At.ShouldBeLessThanOrEqualTo(meanwhile);
+        _relay.Told[1].At.ShouldBeGreaterThanOrEqualTo(meanwhile, "what came while the erase ran is erased here too");
+        _history.Erases.ShouldBe(1);
+
+        // Said the second time or not at all: the request is not done, and is asked again.
+        _history.During = () => _relay.Fails = true;
+        await _requests.StartEraseAsync(_user, "h-1", "ticket", Ct);
+        await Should.ThrowAsync<TimeoutException>(_jobs.Work);
+        _audit.Records[^1].Outcome.ShouldBe(AuditOutcome.Failure);
     }
 
     [Fact]
@@ -169,6 +200,24 @@ public sealed class SubjectRequestTests : IDisposable
         }
     }
 
+    private sealed class Relay : ISubjectErasureRelay
+    {
+        public bool Fails { get; set; }
+
+        public List<(string Person, DateTimeOffset At)> Told { get; } = [];
+
+        public Task<int> KeepAsync(string person, CancellationToken ct)
+        {
+            if (Fails)
+            {
+                throw new TimeoutException();
+            }
+
+            Told.Add((person, TimeProvider.System.GetUtcNow()));
+            return Task.FromResult(2);
+        }
+    }
+
     private sealed class ShiftedTime : TimeProvider
     {
         public TimeSpan Shift { get; set; }
@@ -213,6 +262,8 @@ public sealed class SubjectRequestTests : IDisposable
 
         public int Erases { get; set; }
 
+        public Action During { get; set; } = () => { };
+
         public Task<HistoryPurgePreview> PreviewPurgeAsync(CancellationToken ct) => throw new NotSupportedException();
 
         public Task<HistorySubject> FindSubjectAsync(string person, CancellationToken ct) =>
@@ -231,6 +282,7 @@ public sealed class SubjectRequestTests : IDisposable
         public Task<HistoryErasure> EraseSubjectAsync(string person, Action<HistoryErasure, int> changed, CancellationToken ct)
         {
             Erases++;
+            During();
             var done = new HistoryErasure(1, new Dictionary<string, long> { ["events"] = 3 });
             changed(done, 50);
             return Fails ? throw new TimeoutException() : Task.FromResult(done);

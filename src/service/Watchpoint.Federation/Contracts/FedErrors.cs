@@ -114,6 +114,10 @@ public static class FedErrors
     /// <returns>The error.</returns>
     public static Error FilterOfCentral() => Error.Conflict("fed.filter.child_only");
 
+    /// <summary>Personal data is still sent over the link, so it would come back to where it is deleted.</summary>
+    /// <returns>The error.</returns>
+    public static Error PersonalDataSent() => Error.Conflict("fed.withdraw.still_sent");
+
     /// <summary>The link would lead back to this site.</summary>
     /// <returns>The error.</returns>
     public static Error LoopDetected() => Error.Unprocessable(LoopDetectedCode);

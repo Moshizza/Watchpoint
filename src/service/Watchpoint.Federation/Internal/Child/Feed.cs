@@ -21,6 +21,7 @@ internal abstract class Feed(LinkSession session, string name, Func<Outgoing?> c
     private static readonly TimeSpan _again = TimeSpan.FromSeconds(5);
 
     private CancellationTokenSource _look = new();
+    private readonly SemaphoreSlim _sending = new(1, 1);
     private volatile FeedWindow? _window;
 
     /// <summary>Gets the name of the way in a <see cref="Position"/>.</summary>
@@ -33,13 +34,22 @@ internal abstract class Feed(LinkSession session, string name, Func<Outgoing?> c
 
     protected ILogger Logger => logger;
 
+    protected TimeProvider Time => time;
+
     /// <summary>Gives up what is being sent, and begins anew with all that is now.</summary>
     public void Restart() => Volatile.Read(ref _look).Cancel();
 
     /// <summary>The identity of the link sees something else than before. What is made from now on is made for that; what the central has is brought in line.</summary>
     public abstract void SightChanged();
 
-    public void Stored(Position position)
+    /// <summary>Waits until everything that is being made now is on its way: what is sent after that comes behind it.</summary>
+    public async Task PassedAsync(CancellationToken ct)
+    {
+        await _sending.WaitAsync(ct).ConfigureAwait(false);
+        _sending.Release();
+    }
+
+    public virtual void Stored(Position position)
     {
         if (position.Log == name)
         {
@@ -88,8 +98,7 @@ internal abstract class Feed(LinkSession session, string name, Func<Outgoing?> c
     /// <returns>Whether something was sent; <see langword="null"/> when nothing may leave any more.</returns>
     protected async Task<bool?> SendAsync(string incarnation, IEnumerable<Piece> pieces, Func<long> upto, bool always, CancellationToken ct)
     {
-        // What is on its way still counts when this begins anew.
-        var window = _window is { } known && known.Incarnation == incarnation ? known : _window = new FeedWindow(session, name, incarnation);
+        var window = Window(incarnation);
         using var all = pieces.GetEnumerator();
         var (more, allowed, sent) = (all.MoveNext(), true, false);
         List<Item> made = [];
@@ -133,6 +142,9 @@ internal abstract class Feed(LinkSession session, string name, Func<Outgoing?> c
             return batch.Items.Count > 0 || always ? (batch, more ? after : upto()) : null;
         }
     }
+
+    /// <summary>The window of an incarnation: what is on its way still counts when this begins anew.</summary>
+    protected FeedWindow Window(string incarnation) => _window is { } window && window.Incarnation == incarnation ? window : _window = new FeedWindow(session, name, incarnation, _sending);
 
     protected static IEnumerable<Guid[]> Cut(IEnumerable<Guid> ids) => ids.Chunk(MaxIds);
 

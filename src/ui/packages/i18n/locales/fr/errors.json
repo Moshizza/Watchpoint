@@ -1465,6 +1465,9 @@
     "filter": {
       "child_only": "Ce qui est envoyé se choisit sur le site enfant, pas ici."
     },
+    "withdraw": {
+      "still_sent": "Des données personnelles sont encore envoyées au site central et y reviendraient aussitôt. Désactivez d’abord leur envoi."
+    },
     "fingerprint": {
       "mismatch": "L’empreinte n’est pas celle de l’autre site. Comparez-la de nouveau avec son administrateur."
     },

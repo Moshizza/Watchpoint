@@ -201,6 +201,27 @@ Chosen on the **child**, which owns the data, for each link; the central shows w
 - Personal data permission on the central is required to see holder names even if the child
   sends them (filter off).
 
+**What is deleted at the child is deleted at the central** (T9.06 part 3c). Way `erasures`, items `erase`: `{what, person, before}`, where `what` is `person` or `personalData`, and everything from up to
+`before` is meant.
+
+- **An erase of a person** (HIS §12) is written down in `erasures` before anything is erased at the child, with the links whose centrals have to confirm it in `open_erasures`; the answer of the erase says how many (`otherSites`).
+  So an erase that is done was never forgotten for one of them, and one that fails is asked again. When everything is erased at the child it is written down **once more**, with the time of then: an erase of years
+  takes long, and what the person did meanwhile is erased at the child as well.
+- **Every session begins with all that is kept**, confirmed or not: a central that was restored from a backup has the person again. The id is the same each time. It goes also to a central to
+  which nothing is sent any more, and never to one that was paired only after the erase.
+- **Kept** until each central has confirmed it, however long a link is down, and for 90 days at least. Then it is deleted; the reference of the person goes as soon as no link is left that was there
+  before the erase. A site without a central keeps only the time, for the next point.
+- **Nothing personal of up to the last erase leaves the child any more**, of nobody: the log still has it for its retention (HIS §12), and a note or a title does not say whom it names. So after a cut, or on a new link, records
+  older than the last erase go without personal data, and the alarms that were open then are sent again with the name of their rule as the title. What is newer is not touched.
+- **The order**: a node looks for erases every 5 s. One that it finds is sent after everything that was made before it knew of it, so nothing of the person comes behind.
+- **The limit of the child for personal data** (HIS §8) goes along as `personalLimit`, in days: the central keeps personal data of the child no longer than the child does, and no longer than its own limit. What is past it is not sent.
+- **What was sent and is no longer**: to narrow the filter deletes nothing at the central. `POST …/links/{id}/withdraw` asks it to delete all personal data of this site, with a step-up proof, and only while the filter
+  sends none (`fed.withdraw.still_sent`).
+- **When a link ends, whoever ended it, the central deletes all personal data of that site at once, and asks nobody.** The child forgets then whom that central still had to delete, and a new link begins after it. What the
+  central is asked about, "keep or delete", is the rest only. A central that was off or cut off when the child ended the link learns it at its next attempt to connect, and deletes then. The audit entry of the
+  child, `federation.linkRevoked`, says how many erases were not confirmed (`openErasures`). (The central's side: part 4b.)
+- **The proof**: `GET …/connections` has the number of erases that are not confirmed (`openErasures`), and the audit has `federation.erasuresConfirmed` and `federation.personalDataWithdrawn`.
+
 ## 8. Alarm ownership (T9.07)
 
 | Mode | Behaviour |
@@ -247,6 +268,7 @@ Chosen on the **child**, which owns the data, for each link; the central shows w
 Tables `wp_federation`: `links` (id, name, role child|central, status, dials, addresses jsonb, peer site id/name, peer CA, identity_user_id, the hash of the
 invitation's secret and its end, created_at/by, paired_at, revoked_at, filter jsonb, row_version; with later parts: ownership jsonb, video mode),
 `link_states` (link_id, session, node, connected, since, seen_at, reason, said (the other site gave the reason), peer_version, protocol, clock_difference_ms, sites jsonb),
+`erasures` (child: id, before, person, link_id when it is for one link only), `open_erasures` (child: erasure_id, link_id; not confirmed yet),
 `link_cursors` (central: link_id, log, incarnation, position), `fed_alarms` (central: child
 site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summary jsonb, version).
 
@@ -256,6 +278,7 @@ site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summ
 | `GET …/connections` | `config.federation.view` | How each link stands (§4) |
 | `PATCH …/links/{id}` (`If-Match`) | `config.federation.edit` | Name; addresses, when this site dials (later ownership, video mode) |
 | `PUT …/links/{id}/filter` `{filter, stepUpToken?}` (`If-Match`) | `config.federation.edit` | What this site sends (§6), on the child |
+| `POST …/links/{id}/withdraw` `{stepUpToken}` | `config.federation.edit` | Asks the central to delete the personal data it has from this site (§7), on the child |
 | `DELETE …/links/{id}` | `config.federation.edit` | An open invitation or a revoked link |
 | `POST …/invitations` `{name, role, stepUpToken}` | `config.federation.edit` | The invitation, shown once; `role` is that of this site |
 | `POST …/invitations/read` `{invitation}` | `config.federation.edit` | What an invitation says, to compare the fingerprint |
@@ -277,7 +300,7 @@ Errors: `fed.link.not_found`, `fed.link.down`, `fed.link.gap`, `fed.invitation.i
 `fed.request.too_large`, `fed.ownership.not_owner`, `fed.licence.central_required`,
 `fed.loop.detected`, `fed.link.status` (args status), `fed.link.exists` (args site), `fed.fingerprint.mismatch`, `fed.pairing.unreachable` (args addresses),
 `fed.pairing.wrong_site` (args address), `fed.pairing.rate_limited` (args retryAfterSeconds), `fed.addresses.required` (args setting), `fed.filter.child_only`,
-`fed.request.unsupported`. Why a link is not connected:
+`fed.withdraw.still_sent`, `fed.request.unsupported`. Why a link is not connected:
 `fed.link.unreachable`, `fed.link.lost`, `fed.link.silent`, `fed.link.suspended`, `fed.link.unconfirmed`, `fed.link.revoked`, `fed.link.replaced`, `fed.link.stopping`,
 `fed.link.peer_mismatch`, `fed.protocol.invalid`, `fed.protocol.unsupported`, `fed.loop.detected`.
 
@@ -308,6 +331,8 @@ Health (HLT §5): a link that should be connected and is not for 5 min, or whose
 | 3638 | Warning | The audit did not take a record about a federation link; it is tried again |
 | 3639 | Error | The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start |
 | 3640 | Warning | Federation link {LinkId} was changed, but the links could not be read again; the next change does it |
+| 3641 | Information | The central of federation link {LinkId} has confirmed {Count} erases |
+| 3642 | Warning | Erases that no central has to be told any more could not be forgotten; tried again later |
 
 Metrics: `watchpoint.federation.lag.seconds` (gauge per link), `watchpoint.federation.messages`
 (counter direction/kind), `watchpoint.federation.requests` (counter outcome).

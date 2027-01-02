@@ -21,6 +21,12 @@ internal static partial class FederationLog
     [LoggerMessage(EventId = 3609, Level = LogLevel.Error, Message = "Record {RecordId} cannot be read and is not sent over federation link {LinkId}")]
     public static partial void RecordNotSent(ILogger logger, Exception exception, Guid recordId, Guid linkId);
 
+    [LoggerMessage(EventId = 3641, Level = LogLevel.Information, Message = "The central of federation link {LinkId} has confirmed {Count} erases")]
+    public static partial void ErasuresConfirmed(ILogger logger, int count, Guid linkId);
+
+    [LoggerMessage(EventId = 3642, Level = LogLevel.Warning, Message = "Erases that no central has to be told any more could not be forgotten; tried again later")]
+    public static partial void ErasuresNotSwept(ILogger logger, Exception exception);
+
     [LoggerMessage(EventId = 3609, EventName = "ItemTooLarge", Level = LogLevel.Error, Message = "Item {ItemId} has {Bytes} bytes, too many for a message, and is not sent over federation link {LinkId}")]
     public static partial void ItemTooLarge(ILogger logger, string itemId, int bytes, Guid linkId);
 

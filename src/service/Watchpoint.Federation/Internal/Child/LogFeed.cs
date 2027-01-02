@@ -233,7 +233,7 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
                     {
                         gone.Add(alarm.Id.Value);
                     }
-                    else if (personal != outgoing.SeesPersonal(alarm.Source.Device?.Value))
+                    else if (personal != outgoing.SeesPersonal(alarm.Source.Device?.Value, alarm.RaisedAt))
                     {
                         Show(alarm, outgoing, items);
                     }
@@ -249,19 +249,22 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
             }, () => place);
         }
 
-        yield return new Piece((outgoing, items) =>
+        if (due)
         {
-            if (due)
-            {
-                var closed = _shown.Keys.Where(id => !open.ContainsKey(id)).ToList();
-                gone.AddRange(closed.Where(_differed.Contains));
-                differ.UnionWith(closed);
-                _differed = differ;
-            }
+            var closed = _shown.Keys.Where(id => !open.ContainsKey(id)).ToList();
+            gone.AddRange(closed.Where(_differed.Contains));
+            differ.UnionWith(closed);
+            _differed = differ;
+        }
 
-            gone.ForEach(id => _shown.Remove(id));
-            items.AddRange(Cut(gone).Select(ids => Make(outgoing, ItemKinds.Removed, new RemovedDocument(ItemKinds.Alarm, ids))));
-        }, () => place);
+        foreach (var ids in Cut(gone))
+        {
+            yield return new Piece((outgoing, items) =>
+            {
+                Array.ForEach(ids, id => _shown.Remove(id));
+                items.Add(Make(outgoing, ItemKinds.Removed, new RemovedDocument(ItemKinds.Alarm, ids)));
+            }, () => place);
+        }
     }
 
     /// <summary>The open alarms of this log.</summary>
@@ -272,7 +275,7 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
         if (outgoing.Of(alarm) is { } item)
         {
             items.Add(item);
-            _shown[alarm.Id.Value] = outgoing.SeesPersonal(alarm.Source.Device?.Value);
+            _shown[alarm.Id.Value] = outgoing.SeesPersonal(alarm.Source.Device?.Value, alarm.RaisedAt);
         }
     }
 
@@ -320,7 +323,7 @@ internal sealed class LogFeed(LinkSession session, LogStream stream, ChildServic
         var body = record.BodyAs<AlarmTransitionBody>(services.Data.Records);
         if (item is not null && body.ClosedAt is null)
         {
-            _shown[body.Id] = outgoing.SeesPersonal(body.SourceId);
+            _shown[body.Id] = outgoing.SeesPersonal(body.SourceId, body.RaisedAt);
             return item;
         }
 

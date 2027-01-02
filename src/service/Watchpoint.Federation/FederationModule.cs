@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Events.Contracts;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal;
 using Watchpoint.Federation.Internal.Child;
@@ -46,9 +47,12 @@ public static class FederationModule
         services.AddSingleton<IFederationLinks>(sp => sp.GetRequiredService<LinkStore>());
         services.AddSingleton<LinkStates>();
         services.AddSingleton<IFederationConnections>(sp => sp.GetRequiredService<LinkStates>());
+        services.AddSingleton<ErasureStore>();
+        services.AddSingleton<ISubjectErasureRelay>(sp => sp.GetRequiredService<ErasureStore>());
         services.AddSingleton<SiteData>();
         services.AddSingleton(sp => new ChildServices(sp.GetRequiredService<SiteData>(), sp.GetRequiredService<LinkStore>(), sp.GetRequiredService<ILogConsumerFactory>(), sp.GetRequiredService<IEventLogReader>(),
-            sp.GetRequiredService<IRegistryReader>(), sp.GetRequiredService<IStateReader>(), sp.GetRequiredService<IStateChangeFeed>(), sp.GetService<IHealthReader>(), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<IRegistryReader>(), sp.GetRequiredService<IStateReader>(), sp.GetRequiredService<IStateChangeFeed>(), sp.GetService<IHealthReader>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ErasureStore>(), sp.GetRequiredService<LinkAudit>(), sp.GetService<IPersonalDataLimit>()));
         services.AddSingleton<ILinkWorks>(sp => new LinkWorks(sp.GetRequiredService<ChildServices>, sp.GetRequiredService<ILogger<LinkWorks>>()));
         services.AddSingleton<LinkSessions>();
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
@@ -70,7 +74,11 @@ public static class FederationModule
     /// <param name="services">The node service provider.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task.</returns>
-    public static Task LoadAsync(IServiceProvider services, CancellationToken ct) => services.GetRequiredService<LinkStore>().ReloadAsync(ct);
+    public static async Task LoadAsync(IServiceProvider services, CancellationToken ct)
+    {
+        await services.GetRequiredService<LinkStore>().ReloadAsync(ct).ConfigureAwait(false);
+        await services.GetRequiredService<ErasureStore>().SweepAsync(ct).ConfigureAwait(false);
+    }
 
     /// <summary>Opens the port for other sites when a link needs it, and dials; the host calls it once the node works.</summary>
     /// <param name="services">The node service provider.</param>

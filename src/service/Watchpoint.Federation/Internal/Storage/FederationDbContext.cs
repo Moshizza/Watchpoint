@@ -11,6 +11,10 @@ internal class FederationDbContext(DbContextOptions options, StorageContextInfo 
 
     public DbSet<LinkStateRecord> LinkStates => Set<LinkStateRecord>();
 
+    public DbSet<ErasureRecord> Erasures => Set<ErasureRecord>();
+
+    public DbSet<OpenErasureRecord> OpenErasures => Set<OpenErasureRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
@@ -66,6 +70,25 @@ internal class FederationDbContext(DbContextOptions options, StorageContextInfo 
             {
                 b.Property(e => e.Sites).HasColumnType("jsonb");
             }
+        });
+        modelBuilder.Entity<ErasureRecord>(b =>
+        {
+            b.ToTable("erasures");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            b.Property(e => e.Before).HasColumnName("before");
+            b.Property(e => e.Person).HasColumnName("person");
+            b.Property(e => e.LinkId).HasColumnName("link_id");
+            b.HasOne<LinkRecord>().WithMany().HasForeignKey(e => e.LinkId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<OpenErasureRecord>(b =>
+        {
+            b.ToTable("open_erasures");
+            b.HasKey(e => new { e.ErasureId, e.LinkId });
+            b.Property(e => e.ErasureId).HasColumnName("erasure_id");
+            b.Property(e => e.LinkId).HasColumnName("link_id");
+            b.HasOne<ErasureRecord>().WithMany().HasForeignKey(e => e.ErasureId).OnDelete(DeleteBehavior.Cascade);
+            b.HasOne<LinkRecord>().WithMany().HasForeignKey(e => e.LinkId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
@@ -151,4 +174,26 @@ internal sealed class LinkStateRecord
 
     /// <summary>On the central: the child and the sites whose data reaches it, a JSON array; kept while the link is down.</summary>
     public string Sites { get; set; } = "[]";
+}
+
+/// <summary>Something that was erased at this site (spec FED §7).</summary>
+internal sealed class ErasureRecord
+{
+    public Guid Id { get; set; }
+
+    public DateTimeOffset Before { get; set; }
+
+    /// <summary>The reference of the person, as long as a central may have to be told; <see langword="null"/> for all personal data.</summary>
+    public string? Person { get; set; }
+
+    /// <summary>The only link it is for.</summary>
+    public Guid? LinkId { get; set; }
+}
+
+/// <summary>An erase that a central has not confirmed yet.</summary>
+internal sealed class OpenErasureRecord
+{
+    public Guid ErasureId { get; set; }
+
+    public Guid LinkId { get; set; }
 }

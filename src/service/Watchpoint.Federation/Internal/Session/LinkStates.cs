@@ -22,11 +22,12 @@ internal sealed class LinkStates(IDbContextFactory<FederationDbContext> database
     {
         await using var db = await databases.CreateDbContextAsync(ct).ConfigureAwait(false);
         var now = time.GetUtcNow();
+        var open = (await db.OpenErasures.ToListAsync(ct).ConfigureAwait(false)).CountBy(o => o.LinkId).ToDictionary();
         return [.. (await db.LinkStates.ToListAsync(ct).ConfigureAwait(false)).Select(s =>
         {
             var alive = IsAlive(s, now);
             return new FederationConnection(FederationLinkId.From(s.LinkId), alive, s.Connected && !alive ? s.SeenAt ?? s.Since : s.Since,
-                s.Connected && !alive ? FedErrors.LinkSilentCode : s.Reason, s.Node, s.PeerVersion, s.ClockDifferenceMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null);
+                s.Connected && !alive ? FedErrors.LinkSilentCode : s.Reason, s.Node, s.PeerVersion, s.ClockDifferenceMs is { } ms ? TimeSpan.FromMilliseconds(ms) : null, open.GetValueOrDefault(s.LinkId));
         })];
     }
 
