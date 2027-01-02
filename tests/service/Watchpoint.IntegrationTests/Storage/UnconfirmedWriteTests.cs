@@ -2,6 +2,8 @@ using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Shouldly;
+using Watchpoint.Audit.Contracts;
+using Watchpoint.IntegrationTests.Audit;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Storage.Postgres;
 using Watchpoint.Testing.Async;
@@ -137,6 +139,9 @@ public sealed class UnconfirmedWriteTests(PostgresContainerFixture postgres)
             UnconfirmedWrite.Is(await Record.ExceptionAsync(StoreWithTheDriverAsync)).ShouldBeTrue();
             UnconfirmedWrite.Is(await Record.ExceptionAsync(LookAsync)).ShouldBeTrue();
 
+            // "Another one stored it first": it was the own first try.
+            UnconfirmedWrite.Is(await Record.ExceptionAsync(AddAsync)).ShouldBeTrue();
+
             // Who only reads does not wait.
             await using var reader = await node.Contexts.CreateDbContextAsync(Ct);
             (await reader.Widgets.CountAsync(Ct)).ShouldBe(1);
@@ -148,11 +153,19 @@ public sealed class UnconfirmedWriteTests(PostgresContainerFixture postgres)
 
         await StoreAsync();
         await LookAsync();
+        await Should.ThrowAsync<DbUpdateException>(AddAsync);
 
         async Task StoreAsync()
         {
             await using var context = await node.Contexts.CreateDbContextAsync(Ct);
             await context.Database.ExecuteSqlAsync($"INSERT INTO wp_testmod.widgets (id, name) VALUES ({id}, 'once') ON CONFLICT DO NOTHING", Ct);
+        }
+
+        async Task AddAsync()
+        {
+            await using var context = await node.Contexts.CreateDbContextAsync(Ct);
+            context.Widgets.Add(new Widget { Id = id, Name = "once" });
+            await context.SaveChangesAsync(Ct);
         }
 
         async Task StoreInTransactionAsync()
@@ -182,6 +195,65 @@ public sealed class UnconfirmedWriteTests(PostgresContainerFixture postgres)
         }
     }
 
+    /// <summary>The writer asks the head of the chain whether its batch is there. On one server only it is not stored yet, and it is not written twice.</summary>
+    [Fact]
+    public async Task AUD_I_024_A_batch_that_only_one_server_has_is_written_once_and_is_stored_when_the_second_has_it()
+    {
+        await using var db = await postgres.CreateDatabaseAsync(nameof(UnconfirmedWriteTests), Ct);
+        await SqlAsync($"ALTER DATABASE \"{db.Name}\" SET synchronous_commit = on");
+        var files = Path.Combine(Path.GetTempPath(), "wp-audit-it-" + Guid.NewGuid().ToString("N"));
+        await using var node = await AuditNode.StartAsync(db.ConnectionString, files, s => s with { ChannelFullWait = TestTimeouts.Container * 4 });
+        await node.Writer.WriteAsync(Entry("identity.signedIn"), Ct);
+
+        Task written;
+        await WaitForAsync(db, "nobody");
+        try
+        {
+            written = node.Writer.WriteAsync(Entry("identity.signedOut"), Ct).AsTask();
+            await WaitsAsync(db);
+            await EndWaitingAsync(db);
+
+            // The row is there, and the writer finds its hash at the head: it asks for the second server, and waits again.
+            await WaitsAsync(db);
+            (await CountAsync(db, "wp_audit.records")).ShouldBe(2);
+            written.IsCompleted.ShouldBeFalse();
+            await EndWaitingAsync(db);
+            await WaitsAsync(db);
+            written.IsCompleted.ShouldBeFalse();
+        }
+        finally
+        {
+            await WaitForAsync(db, "");
+        }
+
+        await written;
+        await node.Writer.WriteAsync(Entry("identity.signedIn"), Ct);
+        (await CountAsync(db, "wp_audit.records")).ShouldBe(3);
+        (await node.Verifier.VerifyAsync(node.Settings.ChainId, 1, null, Ct)).Valid.ShouldBeTrue();
+
+        static AuditRecord Entry(string action) =>
+            new(new AuditAction(action), AuditOutcome.Success, AuditActor.System("test"), [], null, null, AuditSeverity.Critical, null);
+    }
+
+    private static async Task<long> CountAsync(PostgresDatabase db, string table)
+    {
+        await using var connection = new NpgsqlConnection(db.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand($"SELECT count(*) FROM {table}", connection);
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    /// <summary>Ends the wait on the server, and looks that it is over.</summary>
+    private async Task EndWaitingAsync(PostgresDatabase db)
+    {
+        await using var connection = new NpgsqlConnection(postgres.AdminConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            $"SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE wait_event = 'SyncRep' AND application_name = 'watchpoint' AND datname = '{db.Name}'", connection);
+        (await command.ExecuteScalarAsync(Ct)).ShouldBe(true);
+        await Eventually.UntilAsync(async () => !await IsWaitingAsync(db), TestTimeouts.Container, "the wait is over", ct: Ct);
+    }
+
     private static DbCommand Insert(DbConnection connection, string name)
     {
         var command = connection.CreateCommand();
@@ -205,13 +277,16 @@ public sealed class UnconfirmedWriteTests(PostgresContainerFixture postgres)
     }
 
     /// <summary>Waits until a commit of the product waits. The background worker of TimescaleDB does so too.</summary>
-    private static Task WaitsAsync(PostgresDatabase db) => Eventually.UntilAsync(async () =>
+    private static Task WaitsAsync(PostgresDatabase db) => Eventually.UntilAsync(() => IsWaitingAsync(db), TestTimeouts.Container, "the commit waits", ct: Ct);
+
+    private static async Task<bool> IsWaitingAsync(PostgresDatabase db)
     {
         await using var connection = new NpgsqlConnection(db.ConnectionString);
         await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'SyncRep' AND application_name = 'watchpoint' AND datname = current_database()", connection);
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM pg_stat_activity WHERE wait_event = 'SyncRep' AND application_name = 'watchpoint' AND datname = current_database()", connection);
         return (long)(await command.ExecuteScalarAsync(Ct))! > 0;
-    }, TestTimeouts.Container, "the commit waits", ct: Ct);
+    }
 
     private async Task SqlAsync(string sql)
     {
