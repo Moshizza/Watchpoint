@@ -142,6 +142,20 @@ public sealed class EscalationCallSiteTests : IDisposable
     }
 
     [Fact]
+    public async Task RGT_U_160_A_group_saved_again_as_it_was_is_no_entry()
+    {
+        static LocalizedName Named(string fr) => new("Guards", new Dictionary<string, string> { ["fr"] = fr });
+        var group = (await _h.Groups.CreateAsync(Named("Gardes"), null, [], [], _h.Actor, Ct)).Value;
+
+        group = (await _h.Groups.UpdateAsync(group.Id, new UserGroupUpdate(Name: Named("Gardes")), group.Version, _h.Actor, Ct)).Value;
+        _h.Audit.Records.Count.ShouldBe(1, "the creation");
+
+        (await _h.Groups.UpdateAsync(group.Id, new UserGroupUpdate(Name: Named("Gardiens")), group.Version, _h.Actor, Ct)).IsSuccess.ShouldBeTrue();
+        _h.Audit.Records.Count.ShouldBe(2);
+        _h.Audit.Records[1].Details!.Value.GetProperty("fields").GetString().ShouldBe("name");
+    }
+
+    [Fact]
     public async Task RGT_U_093_A_non_administrator_copy_always_leaves_administrators_out()
     {
         var template = _h.Template("tpl", Held);

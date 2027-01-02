@@ -779,7 +779,7 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `GET /api/v1/packages/{id}/versions/{version}/docs/{path}` | same | Package documentation (Markdown) |
 | `GET /api/v1/packages/{id}/versions/{version}/connectors/{serverType}/settings-schema` | same | Settings schema + secrets fields + UI hints |
 | `POST /api/v1/packages` (multipart, ≤ 500 MB) | `config.integrations.install` | Install `.wpkg` → verification result; audited `integrations.packageInstalled`, refused too |
-| `POST /api/v1/packages/{id}/versions/{version}/enable` / `disable` | `config.integrations.install` | |
+| `POST /api/v1/packages/{id}/versions/{version}/enable` / `disable` | `config.integrations.install` | Audited `integrations.packageEnabled` / `packageDisabled` (Sensitive) when it changed |
 | `DELETE /api/v1/packages/{id}/versions/{version}` | `config.integrations.install` | Removes the version from the site (§4.6) → 204 |
 | `GET /api/v1/connections` | `config.integrations.view` (operators see status via HLT later) | List with status |
 | `GET /api/v1/connections/{id}` | same | Connection + status (secrets shown as `{ "fieldId": "set" }`) |
@@ -787,7 +787,7 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode, `hostId` of a remote host — IHO §9) with `If-Match` |
 | `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | With its servers and devices or not at all (§7.1); without `deleteDevices` 409 `irt.connection.not_empty` while it has servers |
 | `GET /api/v1/connections/{id}/deletion` | same | What a deletion takes with it: `{ servers, devices, uses: { count, references: [{ kind, id, name }], more } }` (§7.1) |
-| `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | Audited with who did it when it did something: `integrations.connectionEnabled`, `connectionDisabled` (Sensitive, also for `enabled` in `PATCH`), `connectionRestarted` (also a start of one that is faulted) |
+| `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | Audited with who did it when it did something: `integrations.connectionEnabled`, `connectionDisabled` (Sensitive, also for `enabled` in `PATCH`), `connectionRestarted` (also a start of one that is faulted). So are `connectionCreated`, `connectionUpdated` (the names of the fields, of the settings and of the secrets that differ, at most 50, and their number; no value) and `connectionDeleted` (with the servers and devices that went with it; written by who finds out, when the answer of the database got lost) |
 | `POST /api/v1/connections/{id}/upgrade/check` | `config.integrations.edit` | What an upgrade would do, without changing anything (§11) |
 | `POST /api/v1/connections/{id}/upgrade` | `config.integrations.edit` and `config.publish` | Start an upgrade (§11) → `202` |
 | `POST /api/v1/connections/{id}/upgrade/cancel` | same | Give it up → `204` |

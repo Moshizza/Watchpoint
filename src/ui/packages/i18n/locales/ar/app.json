@@ -166,6 +166,11 @@
       "integrations": {
         "packageInstalled": "تثبيت حزمة",
         "packageRemoved": "إزالة حزمة",
+        "packageEnabled": "تفعيل حزمة",
+        "packageDisabled": "تعطيل حزمة",
+        "connectionCreated": "إنشاء اتصال",
+        "connectionUpdated": "تغيير اتصال",
+        "connectionDeleted": "حذف اتصال",
         "connectionEnabled": "تفعيل اتصال",
         "connectionDisabled": "تعطيل اتصال",
         "connectionRestarted": "إعادة تشغيل اتصال",

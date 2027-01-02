@@ -121,6 +121,8 @@ internal sealed class MaintenanceService(
         }
 
         var period = ToDomain(record);
+        var displayName = DisplayNameOf(actor);
+        await RecordAsync("maintenance.started", id, AuditActor.User(actor.Value, displayName), period.Reason, null).ConfigureAwait(false);
         foreach (var ended in superseded)
         {
             await PublishEndedAsync(ended, actor, ct).ConfigureAwait(false);
@@ -131,7 +133,6 @@ internal sealed class MaintenanceService(
             await CloseSessionsAsync(id, ct).ConfigureAwait(false);
         }
 
-        var displayName = DisplayNameOf(actor);
         await events.PublishAsync(
             "maintenance.started",
             new Dictionary<string, WpValue>
@@ -143,17 +144,6 @@ internal sealed class MaintenanceService(
             },
             relatedEntity: null,
             RecordOrigin.System,
-            ct).ConfigureAwait(false);
-
-        await audit.WriteAsync(
-            new AuditRecord(
-                new AuditAction("maintenance.started"),
-                AuditOutcome.Success,
-                AuditActor.User(actor.Value, displayName),
-                [new AuditObjectRef("maintenance.period", id)],
-                period.Reason,
-                null,
-                AuditSeverity.Sensitive),
             ct).ConfigureAwait(false);
 
         MaintenanceLog.Started(logger, id, actor.Value, request.Scope.WholeSite ? "site" : "location", period.ExpectedEnd, period.Reason);
@@ -245,17 +235,7 @@ internal sealed class MaintenanceService(
         var period = ToDomain(record);
         status.Apply(period);
 
-        var displayName = DisplayNameOf(actor);
-        await audit.WriteAsync(
-            new AuditRecord(
-                new AuditAction("maintenance.extended"),
-                AuditOutcome.Success,
-                AuditActor.User(actor.Value, displayName),
-                [new AuditObjectRef("maintenance.period", id)],
-                reason,
-                null,
-                AuditSeverity.Sensitive),
-            ct).ConfigureAwait(false);
+        await RecordAsync("maintenance.extended", id, AuditActor.User(actor.Value, DisplayNameOf(actor)), reason, null).ConfigureAwait(false);
 
         MaintenanceLog.Extended(logger, id, newExpectedEnd);
 
@@ -461,9 +441,28 @@ internal sealed class MaintenanceService(
 
     private string DisplayNameOf(UserId id) => users.Get(id).TryGetValue(out var user, out _) ? user.DisplayName : id.Value.ToString();
 
+    /// <summary>
+    /// What is done is written before what follows from it, also when nobody waits for the answer any more. An audit that fails stops nothing: the record waits then.
+    /// </summary>
+    private async Task RecordAsync(string action, Guid period, AuditActor actor, string? why, JsonElement? details)
+    {
+        var record = new AuditRecord(
+            new AuditAction(action), AuditOutcome.Success, actor, [new AuditObjectRef("maintenance.period", period)], why, details, AuditSeverity.Sensitive, null, clock.GetUtcNow());
+        try
+        {
+            await audit.WriteAsync(record, CancellationToken.None).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // whatever goes wrong there, the act is done and its record is tried again
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            MaintenanceLog.AuditWaits(logger, ex);
+            _later.Add(record);
+        }
+    }
+
     private async Task PublishEndedAsync(MaintenancePeriod period, UserId? actor, CancellationToken ct)
     {
-        // The period has ended: this is written first, also when nobody waits for the answer any more, and an audit that fails stops nothing. The record waits then.
         var auditActor = actor is { } a ? AuditActor.User(a.Value, DisplayNameOf(a)) : AuditActor.System("maintenance");
         var reason = period.EndReason!.Value switch
         {
@@ -472,27 +471,7 @@ internal sealed class MaintenanceService(
             MaintenanceEndReason.Superseded => "superseded",
             var other => throw new InvalidOperationException($"The end reason {other} has no name in the audit."),
         };
-        var record = new AuditRecord(
-            new AuditAction("maintenance.ended"),
-            AuditOutcome.Success,
-            auditActor,
-            [new AuditObjectRef("maintenance.period", period.Id)],
-            null,
-            JsonSerializer.SerializeToElement(new { reason }),
-            AuditSeverity.Sensitive,
-            null,
-            clock.GetUtcNow());
-        try
-        {
-            await audit.WriteAsync(record, CancellationToken.None).ConfigureAwait(false);
-        }
-#pragma warning disable CA1031 // whatever goes wrong there, the period has ended and its record is tried again
-        catch (Exception ex)
-#pragma warning restore CA1031
-        {
-            MaintenanceLog.AuditWaits(logger, ex);
-            _later.Add(record);
-        }
+        await RecordAsync("maintenance.ended", period.Id, auditActor, null, JsonSerializer.SerializeToElement(new { reason })).ConfigureAwait(false);
 
         await events.PublishAsync(
             "maintenance.ended",

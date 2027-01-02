@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
@@ -91,6 +92,9 @@ internal sealed class ConnectionHarness : IAsyncDisposable
     public IConnectionAdmission? Admission { get; init; }
 
     public RecordingAuditSink Audit { get; } = new();
+
+    /// <summary>Gets the audit without the creation of the connections, which the harness makes itself.</summary>
+    public IReadOnlyList<AuditRecord> Acts => [.. Audit.Records.Where(r => r.Action.Value != "integrations.connectionCreated")];
 
     public IUpgradePolicy? Policy { get; init; }
 

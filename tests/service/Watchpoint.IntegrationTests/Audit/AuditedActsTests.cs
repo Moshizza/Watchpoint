@@ -49,7 +49,7 @@ public sealed class AuditedActsTests(AuditedActsFixture node) : IClassFixture<Au
         (await UploadAsync(admin, new TestPackage("vendor.unsigned").WithConnector().ToWpkg(null), "vendor.unsigned.wpkg")).ShouldBe(HttpStatusCode.UnprocessableEntity);
 
         var entries = await EntriesAsync(admin, "integrations.packageInstalled", null, 2);
-        entries.Count.ShouldBe(2);
+        entries.Count(e => e["details"]!["package"]!.GetValue<string>() != "vendor.switched").ShouldBe(2, "another test uploads that one");
         var me = await MeAsync(admin);
         var installed = entries.Single(e => e["details"]!["package"]!.GetValue<string>() == "vendor.audited");
         ShouldBe(installed, "success", "sensitive", me);
@@ -59,8 +59,11 @@ public sealed class AuditedActsTests(AuditedActsFixture node) : IClassFixture<Au
         (await SendAsync(admin, HttpMethod.Delete, $"api/v1/packages/vendor.audited/versions/{installed["details"]!["version"]!.GetValue<string>()}")).ShouldBe(HttpStatusCode.NoContent);
         (await EntriesAsync(admin, "integrations.packageRemoved", null, 1)).ShouldHaveSingleItem()["details"]!["package"]!.GetValue<string>().ShouldBe("vendor.audited");
         File.WriteAllBytes(Path.Combine(node.DataDirectory, "packages", "vendor.found.wpkg"), new TestPackage("vendor.found").WithConnector().ToWpkg(node.Key));
-        var found = (await EntriesAsync(admin, "integrations.packageInstalled", null, 3)).Single(e => e["details"]!["package"]!.GetValue<string>() == "vendor.found");
-        found["actor"]!["kind"]!.GetValue<string>().ShouldBe("system");
+        JsonNode? found = null;
+        await ApiNodeFixture.PollAsync(async () =>
+            (found = (await EntriesAsync(admin, "integrations.packageInstalled", null)).SingleOrDefault(e => e["details"]!["package"]!.GetValue<string>() == "vendor.found")) is not null,
+            TestTimeouts.Container, "the package of the folder is in the audit", Ct);
+        found!["actor"]!["kind"]!.GetValue<string>().ShouldBe("system");
         found["details"]!["source"]!.GetValue<string>().ShouldBe("folder");
     }
 
@@ -80,6 +83,71 @@ public sealed class AuditedActsTests(AuditedActsFixture node) : IClassFixture<Au
         ShouldBe(await OnlyAsync(admin, "integrations.connectionRestarted", id), "success", "normal", me);
         ShouldBe(await OnlyAsync(admin, "integrations.connectionDisabled", id), "success", "sensitive", me);
         ShouldBe(await OnlyAsync(admin, "integrations.connectionEnabled", id), "success", "normal", me);
+    }
+
+    [Fact]
+    public async Task AUD_I_022_A_connection_created_changed_and_deleted_by_hand_is_in_the_audit_with_the_fields_and_no_value()
+    {
+        using var admin = Admin();
+        var seeded = JsonNode.Parse(await admin.GetStringAsync("api/v1/connections", Ct))!["items"]![0]!["id"]!.GetValue<string>();
+        var model = JsonNode.Parse(await admin.GetStringAsync("api/v1/connections/" + seeded, Ct))!;
+        using var created = await admin.PostAsJsonAsync("api/v1/connections", new
+        {
+            name = new { @default = "Second" },
+            packageId = model["packageId"],
+            serverType = model["serverType"],
+            settings = model["settings"],
+            locationId = model["locationId"],
+            autoImport = true,
+        }, Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+        var id = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<string>();
+        async Task<JsonNode> DeletionAsync() => JsonNode.Parse(await admin.GetStringAsync($"api/v1/connections/{id}/deletion", Ct))!;
+        await ApiNodeFixture.PollAsync(async () => (await DeletionAsync())["devices"]!.GetValue<int>() > 0, TestTimeouts.Container * 3, "its devices are imported", Ct);
+        (await SendAsync(admin, HttpMethod.Post, $"api/v1/connections/{id}/stop")).ShouldBe(HttpStatusCode.OK);
+
+        foreach (var name in new[] { "Ann Example", "Ann Example" })
+        {
+            var version = JsonNode.Parse(await admin.GetStringAsync("api/v1/connections/" + id, Ct))!["version"]!.GetValue<long>();
+            using var patch = new HttpRequestMessage(HttpMethod.Patch, "api/v1/connections/" + id) { Content = JsonContent.Create(new { name = new { @default = name } }) };
+            patch.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+            using var patched = await admin.SendAsync(patch, Ct);
+            patched.StatusCode.ShouldBe(HttpStatusCode.OK, await patched.Content.ReadAsStringAsync(Ct));
+        }
+
+        var contents = await DeletionAsync();
+        (await SendAsync(admin, HttpMethod.Delete, $"api/v1/connections/{id}?deleteDevices=true")).ShouldBe(HttpStatusCode.NoContent);
+
+        var me = await MeAsync(admin);
+        ShouldBe(await OnlyAsync(admin, "integrations.connectionCreated", id), "success", "normal", me);
+        var changed = await OnlyAsync(admin, "integrations.connectionUpdated", id);
+        ShouldBe(changed, "success", "sensitive", me);
+        changed["details"]!.ToJsonString().ShouldBe("""{"fields":["name"],"fieldCount":1}""");
+        var deleted = await OnlyAsync(admin, "integrations.connectionDeleted", id);
+        ShouldBe(deleted, "success", "sensitive", me);
+        foreach (var what in new[] { "servers", "devices" })
+        {
+            deleted["details"]![what]!.GetValue<int>().ShouldBe(contents[what]!.GetValue<int>());
+        }
+    }
+
+    [Fact]
+    public async Task AUD_I_023_A_package_switched_off_and_on_by_hand_is_in_the_audit_when_it_changed()
+    {
+        using var admin = Admin();
+        (await UploadAsync(admin, new TestPackage("vendor.switched").WithConnector().ToWpkg(node.Key), "vendor.switched.wpkg")).ShouldBe(HttpStatusCode.Created);
+        foreach (var act in new[] { "enable", "disable", "disable", "enable" })
+        {
+            (await SendAsync(admin, HttpMethod.Post, $"api/v1/packages/vendor.switched/versions/1.0.0/{act}")).ShouldBe(HttpStatusCode.OK);
+        }
+
+        var me = await MeAsync(admin);
+        foreach (var (action, severity) in new[] { ("packageDisabled", "sensitive"), ("packageEnabled", "normal") })
+        {
+            var entry = (await EntriesAsync(admin, "integrations." + action, null, 1)).ShouldHaveSingleItem();
+            ShouldBe(entry, "success", severity, me);
+            entry["details"]!["package"]!.GetValue<string>().ShouldBe("vendor.switched");
+        }
     }
 
     [Fact]

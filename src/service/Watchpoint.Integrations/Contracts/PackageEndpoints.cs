@@ -57,9 +57,9 @@ public static class PackageEndpoints
         var changes = endpoints.MapGroup("/api/v1/packages").WithTags("Packages").RequirePermission(InstallPermission).ConfigurationEndpoint();
         changes.MapPost(string.Empty, InstallAsync).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(MaxUploadBytes + (1024 * 1024)))
             .DisableAntiforgery().Produces<PackageDto>(StatusCodes.Status201Created).WithName("Packages_InstallPackage");
-        changes.MapPost("{id}/versions/{version}/enable", (string id, string version, IPackageCatalog catalog, CancellationToken ct) => SetEnabledAsync(catalog, id, version, true, ct))
+        changes.MapPost("{id}/versions/{version}/enable", (string id, string version, HttpContext http, IPackageCatalog catalog, CancellationToken ct) => SetEnabledAsync(catalog, http, id, version, true, ct))
             .Produces<PackageDto>().WithName("Packages_EnablePackageVersion");
-        changes.MapPost("{id}/versions/{version}/disable", (string id, string version, IPackageCatalog catalog, CancellationToken ct) => SetEnabledAsync(catalog, id, version, false, ct))
+        changes.MapPost("{id}/versions/{version}/disable", (string id, string version, HttpContext http, IPackageCatalog catalog, CancellationToken ct) => SetEnabledAsync(catalog, http, id, version, false, ct))
             .Produces<PackageDto>().WithName("Packages_DisablePackageVersion");
         changes.MapDelete("{id}/versions/{version}", RemoveAsync).Produces(StatusCodes.Status204NoContent).WithName("Packages_RemovePackageVersion");
         return endpoints;
@@ -113,14 +113,14 @@ public static class PackageEndpoints
         return EndpointResults.Json(status, PackageDto.Of(package), location);
     }
 
-    private static async Task<IResult> SetEnabledAsync(IPackageCatalog catalog, string id, string version, bool enabled, CancellationToken ct)
+    private static async Task<IResult> SetEnabledAsync(IPackageCatalog catalog, HttpContext http, string id, string version, bool enabled, CancellationToken ct)
     {
         if (Parse(id, version, out var packageId, out var semVersion) is { } invalid)
         {
             return invalid;
         }
 
-        var result = await catalog.SetEnabledAsync(packageId, semVersion, enabled, default, ct).ConfigureAwait(false);
+        var result = await catalog.SetEnabledAsync(packageId, semVersion, enabled, http.CurrentUser().UserId, ct).ConfigureAwait(false);
         return result.IsSuccess
             ? ApiResults.Ok(PackageDto.Of(catalog.Get(packageId, semVersion).Value))
             : Problem(result.Error);

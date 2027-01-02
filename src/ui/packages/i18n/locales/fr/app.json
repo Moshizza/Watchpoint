@@ -166,6 +166,11 @@
       "integrations": {
         "packageInstalled": "Paquet installé",
         "packageRemoved": "Paquet retiré",
+        "packageEnabled": "Paquet activé",
+        "packageDisabled": "Paquet désactivé",
+        "connectionCreated": "Connexion créée",
+        "connectionUpdated": "Connexion modifiée",
+        "connectionDeleted": "Connexion supprimée",
         "connectionEnabled": "Connexion activée",
         "connectionDisabled": "Connexion désactivée",
         "connectionRestarted": "Connexion redémarrée",

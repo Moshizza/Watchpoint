@@ -77,6 +77,28 @@ public sealed class PackageSharingTests
     }
 
     [Fact]
+    public async Task IRT_U_206_Who_switches_a_package_off_and_on_is_in_the_audit_when_it_changed()
+    {
+        await using var first = new RuntimeHarness();
+        await using var second = new RuntimeHarness(otherNodeOf: first);
+        var package = await first.InstallAsync(Acme());
+        await second.Catalog.SyncAsync(Ct);
+        var by = UserId.New();
+
+        foreach (var enabled in new[] { true, false, false, true })
+        {
+            (await first.Catalog.SetEnabledAsync(package.Id, package.Version, enabled, by, Ct)).IsSuccess.ShouldBeTrue();
+            await second.Catalog.SyncAsync(Ct);
+        }
+
+        await Eventually.UntilAsync(() => first.Audit.Records.Count >= 2, because: "the entries are written", ct: Ct);
+        first.Audit.Records.Select(r => (r.Action.Value, r.Severity)).ShouldBe(
+            [("integrations.packageDisabled", AuditSeverity.Sensitive), ("integrations.packageEnabled", AuditSeverity.Normal)]);
+        first.Audit.Records.ShouldAllBe(r => r.Actor.Id == by.Value && r.Details!.Value.GetProperty("package").GetString() == "vendor.acme");
+        second.Audit.Records.ShouldBeEmpty("a node that follows does nothing by hand");
+    }
+
+    [Fact]
     public async Task IRT_U_131_A_deleted_file_is_put_back_and_never_removes_the_package()
     {
         await using var h = new RuntimeHarness();

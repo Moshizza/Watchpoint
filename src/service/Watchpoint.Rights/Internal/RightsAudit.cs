@@ -7,6 +7,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Rights.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Rights.Internal;
 
@@ -100,7 +101,7 @@ internal sealed class RightsAudit(TimeProvider time, ILogger<RightsAudit> logger
         {
             string[] fields =
             [
-                .. before.Name.Equals(after.Name) ? Array.Empty<string>() : ["name"],
+                .. LocalizedNameJsonConverter.ToJson(before.Name) == LocalizedNameJsonConverter.ToJson(after.Name) ? Array.Empty<string>() : ["name"],
                 .. before.Description == after.Description ? Array.Empty<string>() : ["description"],
             ];
             if (fields.Length > 0)

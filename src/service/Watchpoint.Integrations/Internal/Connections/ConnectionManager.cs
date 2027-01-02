@@ -307,6 +307,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             gate.Release();
         }
 
+        _acts?.Created(connection, ctx);
         DeclareConnections();
         LogChanged(id, connection, "created", ctx);
         if (_activated)
@@ -436,6 +437,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 return CommonErrors.VersionConflict(expectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), "newer");
             }
 
+            _acts?.Updated(current, saved, ctx);
             if (saved.Enabled != current.Enabled)
             {
                 AuditEnabled(saved, ctx);
@@ -469,9 +471,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 await _registryCatchUp.CatchUpAsync(ct).ConfigureAwait(false);
             }
 
-            if (!deleteDevices && ContentsOf(id) is { Servers: > 0 } kept)
+            if (!deleteDevices && ContentsOf(id) is { Servers: > 0 } has)
             {
-                return IntegrationErrors.NotEmpty(kept.Servers, kept.Devices);
+                return IntegrationErrors.NotEmpty(has.Servers, has.Devices);
             }
 
             // The records go with the connection: what they still have to delete is deleted first.
@@ -480,10 +482,10 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             // From here on it ends, one way or the other, also when the caller is gone: a large connection takes seconds.
             var connection = runtime.Connection;
             await runtime.DeleteAsync().ConfigureAwait(false);
-            Result deleted;
+            Result<ConnectionContents> deleted;
             try
             {
-                deleted = await DeleteStoredAsync(id, deleteDevices, ctx).ConfigureAwait(false);
+                deleted = await DeleteStoredAsync(connection, deleteDevices, ctx).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -491,11 +493,13 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                 throw;
             }
 
-            if (!deleted.IsSuccess)
+            if (!deleted.TryGetValue(out var gone, out var kept))
             {
-                await KeepAsync(runtime, connection, deleted.Error.Code.Value).ConfigureAwait(false);
-                return deleted;
+                await KeepAsync(runtime, connection, kept.Code.Value).ConfigureAwait(false);
+                return kept;
             }
+
+            _acts?.Deleted(connection, gone.Servers, gone.Devices, ctx);
 
             await DeleteSecretsAsync(id, connection.Secrets.Values).ConfigureAwait(false);
             _runtimes.TryRemove(id, out _);
@@ -529,8 +533,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     /// The stored part of a deletion (spec IRT §7.1): the connection and, when asked, its servers with their devices, in one transaction. Never devices
     /// without their connection, nor the reverse. Tried again when another node changed the servers meanwhile.
     /// </summary>
-    private async Task<Result> DeleteStoredAsync(ConnectionId id, bool deleteDevices, ChangeContext ctx)
+    private async Task<Result<ConnectionContents>> DeleteStoredAsync(Connection deleted, bool deleteDevices, ChangeContext ctx)
     {
+        var id = deleted.Id;
         const int maxAttempts = 3;
         for (var attempt = 1; ; attempt++)
         {
@@ -542,6 +547,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
 
             IPreparedRegistryBatch? prepared = null;
             var changed = false;
+            var gone = new ConnectionContents(0, 0);
             async Task<Result> DeleteServersAsync(System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
             {
                 var servers = _registry.GetServersOfConnection(id).OrderByDescending(s => s.ParentId is null ? 0 : 1)
@@ -555,7 +561,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
                     return refused;
                 }
 
-                // Nobody else writes the registry from here to the end of the transaction.
+                // Nobody else writes the registry from here to the end of the transaction, and what is deleted is still there to be counted.
+                gone = ContentsOf(id);
                 changed = prepared.Staged.GetServersOfConnection(id).Count > 0;
                 return changed ? RegistryErrors.WriteBusy() : Result.Success();
             }
@@ -568,7 +575,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             catch (Exception)
             {
                 // The answer to the commit can get lost: what is stored says what happened.
-                if (!await IsGoneAsync(id).ConfigureAwait(false))
+                if (!await IsGoneAsync(deleted, gone, ctx).ConfigureAwait(false))
                 {
                     prepared?.Abort();
                     throw;
@@ -580,19 +587,20 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             if (result.IsSuccess)
             {
                 prepared?.Complete();
-                return result;
+                return gone;
             }
 
             prepared?.Abort();
             if (!changed || attempt == maxAttempts)
             {
-                return result;
+                return result.Error;
             }
         }
     }
 
-    private async Task<bool> IsGoneAsync(ConnectionId id)
+    private async Task<bool> IsGoneAsync(Connection connection, ConnectionContents contents, ChangeContext ctx)
     {
+        var id = connection.Id;
         try
         {
             return await _repository.GetAsync(id, CancellationToken.None).ConfigureAwait(false) is null;
@@ -601,7 +609,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
         {
             // The first failure counts, and the connection runs on. Whether it still exists is asked until the database answers.
             var secrets = _runtimes.TryGetValue(id, out var runtime) ? runtime.Connection.Secrets.Values.ToList() : [];
-            Observe(SettleDeletionAsync(id, secrets, _shutdown.Token), id, "settle a deletion");
+            Observe(SettleDeletionAsync(connection, contents, ctx, secrets, _shutdown.Token), id, "settle a deletion");
             return false;
         }
     }
@@ -610,8 +618,9 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
     /// Ends a deletion of which nobody knows whether it was written: when the row is gone, the rest goes too. A single node has no other timer that
     /// would find out.
     /// </summary>
-    private async Task SettleDeletionAsync(ConnectionId id, List<SecretId> secrets, CancellationToken ct)
+    private async Task SettleDeletionAsync(Connection connection, ConnectionContents contents, ChangeContext ctx, List<SecretId> secrets, CancellationToken ct)
     {
+        var id = connection.Id;
         while (true)
         {
             await Task.Delay(_options.RefreshInterval, _time, ct).ConfigureAwait(false);
@@ -638,6 +647,7 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             }
         }
 
+        _acts?.Deleted(connection, contents.Servers, contents.Devices, ctx);
         await DeleteSecretsAsync(id, secrets).ConfigureAwait(false);
     }
 

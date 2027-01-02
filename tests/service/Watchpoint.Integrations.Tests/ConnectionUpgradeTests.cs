@@ -126,7 +126,7 @@ public sealed class ConnectionUpgradeTests
         run.OldSettings.ShouldBeNull("the record keeps the settings only while it may need them");
         h.Vault.Count.ShouldBe(1, "the secret stored for the upgrade is deleted");
         h.Logs.WithEventId(1880).ShouldNotBeEmpty();
-        h.Audit.Records.Select(r => r.Action.Value).ShouldContain("integrations.connectionUpgradeRolledBack");
+        h.Acts.Select(r => r.Action.Value).ShouldContain("integrations.connectionUpgradeRolledBack");
         h.Manager.GetStatus(id).Upgrading.ShouldBeFalse();
     }
 
@@ -294,8 +294,8 @@ public sealed class ConnectionUpgradeTests
         var run = Latest(h, id)!;
         run.OldSettings.ShouldBeNull();
         run.OldSecrets.ShouldBeEmpty();
-        h.Audit.Records.Select(r => r.Action.Value).ShouldBe(["integrations.connectionUpgradeStarted", "integrations.connectionUpgraded"]);
-        h.Audit.Records.ShouldAllBe(r => !r.Details!.Value.GetRawText().Contains("New-Key", StringComparison.Ordinal));
+        h.Acts.Select(r => r.Action.Value).ShouldBe(["integrations.connectionUpgradeStarted", "integrations.connectionUpgraded"]);
+        h.Acts.ShouldAllBe(r => !r.Details!.Value.GetRawText().Contains("New-Key", StringComparison.Ordinal));
         h.Logs.Entries.ShouldNotContain(e => e.ToString().Contains("New-Key", StringComparison.Ordinal));
     }
 

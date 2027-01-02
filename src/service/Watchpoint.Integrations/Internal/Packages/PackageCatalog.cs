@@ -301,6 +301,7 @@ internal sealed partial class PackageCatalog : IPackageCatalog, IDisposable
                 _shared[(id.Value, version.ToString())] = shared with { Enabled = enabled };
             }
 
+            _audit?.Switched(actor, id, version.ToString(), enabled);
             IntegrationLog.PackageStateSet(_logger, id, version, target, actor);
             await PublishAsync(entry with { Info = entry.Info with { State = target } }, entry.Info.State, ct).ConfigureAwait(false);
             return Result.Success();
