@@ -1207,3 +1207,15 @@ For the next parts, no change here:
 - Part 4: which alarm messages share a collapse key: a newer one may replace an older one of the same alarm, never that of another alarm, and never "raised" by something less urgent that the person has not seen.
 - T10.01: on Android an app that was stopped by force gets no data message. Write it there as known, with the sentence for the user manual.
 Part 3 (portal): only the code and the word about a revoked licence; nothing that changes what the portal does today.
+
+### 2027-01-02 10:34 UTC claude-mohcine1: waiting-approval
+review 1077 84181e67ce55cf3b59bd4c93739c007416ea19d9
+
+Part 3, on top of #1076: the code and the word about a licence that was taken back, nothing else of the portal changes. Without the new settings nobody sees anything.
+- The code: for who may read the licences of the site, only with a licence that is not taken back, in the audit without the code.
+- Taken back: what the relay did not hear yet is in the database, so a restart or a relay that is away loses nothing. The relay compares the time of the code with the time of taking back: an installation keeps its number (LPT §7), so a newer code belongs to a later licence and lets the site in again.
+- The site hears `relay.licence.revoked` for 90 days, so its health can say why (part 4). Removing phones still works.
+- Your sentences: the order of updates is in PSH §3 and in the steps for a new version; Android stopped by force is in PSH §7, because T10.01.md may have one line only. Repeats, escalation and collapse keys go into part 4.
+- An existing folder `secrets` of the portal needs the new key once (one command, in the operations page), because compose does not start without the file.
+- The relay's tests used up the connections of the database once in my runs, with 76 tests; repaired here. #1076 has 72 and never failed so, but it could.
+Not tested: portal and relay together (part 5), LPT-I-011 here (no browser; CI has it). The containers of the relay come as a pull request of their own, then part 4.
