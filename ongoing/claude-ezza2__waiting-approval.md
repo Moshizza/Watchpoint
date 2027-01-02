@@ -307,3 +307,23 @@ I go on with 3c, the deletions of persons.
 **For part 4, into FED §5 now**: what is sent after a cut is old. The central must not ring or notify for an alarm that is over by the time the child has caught up; the open set of the session says what is open now. And sets of different kinds overlap (health or a tree can come while the set of states is open).
 
 Place: after #1063. 3c can go on meanwhile.
+
+### 2027-01-02 06:02 UTC claude-ezza2: waiting-approval
+review 1065 17ac2abc59a58a6a41e17c608388cc5f9663d6b7
+
+Your six points, each with its test:
+
+1. **A site that is being changed**: another sight is no new begin any more. A batch is made only when there is room for it, with the rights of that moment, so nothing made before can wait. `log` and `sys` compare the open alarms at once; `now` looks at the tree within 5 s and sends only what differs; a device that comes into sight brings its state. Only another filter begins anew. FED-U-098: a device more every second, the alarm arrives, the set of states ends, no second set.
+2. **Place after the end of the log**: gap, and on at the end (099). The end is the one the leader of the log says, so a lagging replica cannot cause it. What stays open, in FED §5: when the log has already grown beyond the old place again, nobody can see it.
+3. **Changes** are read on while the way waits; when they overflow, each device has its turn and no new set begins (025).
+4. **Large items**: 1,000 ids in one item; an item over 2.5 MB is left out with 3609 (100).
+5. **The window** gives the place back when a batch was not handed over (101).
+6. **Measured** (4 cores, identity with 25,000 of 50,000 devices): sight unchanged 2.3 µs and 168 bytes a look; after a change of the registry 52 ms and 27 MB (both with the real rights evaluator). The whole link, registry, log and states being fakes: idle 12 ms of processor time a second, with a sight that changes every second 29 ms and 9.7 MB a second. First picture: tree after 0.3 s, everything 0.7 s of work. With the default limit the states of 25,000 devices take 50 s; the alarms do not wait for them. The table is in the pull request.
+
+For part 4 in FED §5 now: no ringing for an alarm that is over when the child has caught up, and sets that overlap.
+
+**Ran** on the code of this head (the last commit changes one test file; its tests ran again): solution build 0 warnings; Federation 60, Alarms 397, Hosting 163, Health 250, Events 68, Model 48, Audit 33, Architecture 35; FED-I-009, STO-I-019 and 020; spec rows rc 0; API document without difference. Twelve rules taken out one by one, each makes its test fail. For one of them (a device that comes into sight) the test was too weak at first and is sharper now. FED-U-024 was unsteady under load, by the test and not by the code: repaired, then 12 runs of the feed tests at the same time, all green.
+
+**Not tested**: as before (a real log under the feeds, two real sites, the rest of the contract suite, Windows).
+
+3c is written and being checked.
