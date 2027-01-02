@@ -4297,7 +4297,8 @@
           "refused": "The portal does not accept this licence for this installation. Contact your supplier.",
           "unexpected": "The answer did not come from the portal. Check the address of the portal and the proxy on the way to it.",
           "revoked": "The licence was revoked. Contact your supplier.",
-          "key": "This site cannot read its own key, with which it signs the check-in. Check the secret store of the server."
+          "key": "This site cannot read its own key, with which it signs the check-in. Check the secret store of the server.",
+          "noAnswerKey": "This version of Watchpoint cannot check the answers of the portal, so it does not check in. Install a released version."
         }
       },
       "chip": {
@@ -4340,7 +4341,9 @@
         "featureMissing": "A feature in use is not licensed",
         "trialEnding": "The trial ends soon",
         "termEnding": "The licence ends soon: import the renewed one before its end",
-        "unverifiable": "This version cannot verify the licence"
+        "unverifiable": "This version cannot verify the licence",
+        "otherInstallation": "The licence was issued for another installation of Watchpoint; nothing is restricted. If this site was installed anew, send a request so that the next licence names this installation.",
+        "clientAtTwoAddresses": "One client is in use from two addresses at the same time; nothing is restricted. Look in the list of sessions whether it is really one computer."
       },
       "models": {
         "perpetual": "Perpetual",

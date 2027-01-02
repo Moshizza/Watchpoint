@@ -5,13 +5,17 @@ namespace Watchpoint.Licensing.Format;
 /// the module and its tests can name another set: no setting, environment variable or table holds a key.
 /// </summary>
 /// <param name="releaseKeys">The release keys.</param>
-internal sealed class TrustedKeys(IReadOnlyList<EmbeddedKey> releaseKeys)
+/// <param name="forLicences">Whether the keys sign licences: only then a developer's build has its own key beside them.</param>
+internal sealed class TrustedKeys(IReadOnlyList<EmbeddedKey> releaseKeys, bool forLicences = true)
 {
     /// <summary>The keys embedded in this build.</summary>
     public static TrustedKeys Embedded { get; } = new(EmbeddedKeys.ReleaseKeys);
 
+    /// <summary>The keys of the portal's answers embedded in this build.</summary>
+    public static TrustedKeys EmbeddedAnswers { get; } = new(EmbeddedKeys.AnswerKeys, forLicences: false);
+
     /// <summary>Gets whether this build has no key at all, so that no licence can verify.</summary>
-    public bool IsEmpty => releaseKeys.Count == 0 && !EmbeddedKeys.AreDevKeysEnabled;
+    public bool IsEmpty => releaseKeys.Count == 0 && !(forLicences && EmbeddedKeys.AreDevKeysEnabled);
 
     /// <summary>Finds a trusted key by id; whether it was valid when a document was issued is <see cref="ValidAt"/>.</summary>
     /// <param name="keyId">The key id.</param>
@@ -19,7 +23,7 @@ internal sealed class TrustedKeys(IReadOnlyList<EmbeddedKey> releaseKeys)
     public EmbeddedKey? Named(string keyId) =>
         EmbeddedKeys.RetiredKeyIds.Contains(keyId, StringComparer.Ordinal)
             ? null
-            : EmbeddedKeys.DevelopmentKey(keyId) ?? releaseKeys.FirstOrDefault(k => string.Equals(k.KeyId, keyId, StringComparison.Ordinal));
+            : (forLicences ? EmbeddedKeys.DevelopmentKey(keyId) : null) ?? releaseKeys.FirstOrDefault(k => string.Equals(k.KeyId, keyId, StringComparison.Ordinal));
 
     /// <summary>Tells whether <paramref name="key"/> was valid at <paramref name="issuedAt"/>.</summary>
     /// <param name="key">The key.</param>

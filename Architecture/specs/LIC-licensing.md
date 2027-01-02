@@ -82,6 +82,9 @@ Watchpoint.Licensing/
   backup in a second one that is kept offline; in production it is never in a file, and never in this repository, in CI or on a build machine. Only the public key and its id are added to `EmbeddedKeys`.
   Until then the release set is empty and a licence is refused (`licensing.licence.no_release_key`); `RetiredKeyIds` are
   refused always and never used again. No setting, environment variable or table adds a key; tests use keys made in the run.
+- **The key of the portal's answers** to check-ins (§9) is another one, in a list of its own (`EmbeddedKeys.AnswerKeys`, more than one while it is changed). A key is never in
+  both lists, and neither list is used for the other's documents. It has no test key in any build.
+- **Before a release that has a key for licences**: `AnswerKeys` holds the portal's key (LPT §8), else no online-validated licence can check in. LIC-U-313 fails without it.
 - Unknown payload fields are ignored (forward compatibility); `format` major version must be 1.
 - The file is untrusted: at most 256 Ki characters, no duplicate properties, and the order is format, signature over the
   payload as it is, then the payload's content.
@@ -131,6 +134,7 @@ It ends by itself when they can be read again.
 
 ### 5.3 Containers
 
+- **Recommended for containers: the online-validated licence** (§9), on every platform. A container has no hardware of its own to compare; what follows serves sites that cannot reach the portal.
 - `tools/wphostid` (run on the container host, root) generates `/etc/watchpoint/hostid`
   containing `{ hostId (random 128-bit), board/os/nic hashes of the host }`; mounted read-only
   into the container at `/run/watchpoint/hostid`.
@@ -253,16 +257,22 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    see each other or the portal: the last check-in of the current licence was answered with `duplicate` (§9), or another machine writes the record as the same node. For
    that the record holds the run (one start of the service) in which each node last wrote; another run that still writes ten minutes after it was
    seen first is another machine, until it has not been seen for a day. A restart, a restored database and another node of the cluster are none. Nothing searches the network for others.
+   **A hardware-bound licence names its installation too** (`site.installationId`). On the licensed hardware another name is `OtherInstallation`, which is only told: an honest reinstallation has a new
+   `Site:Id`, and a restored backup the old one. The next licence, requested from this installation, ends it. Where the hardware does not match either, only that is said.
+   **A desktop or web client that is in use from two addresses** for 45 minutes is `ClientAtTwoAddresses`, only told as well: a VPN or a change of network can be the reason. In use is a session with activity in the
+   last 20 minutes. An IPv4 and an IPv6 address, and two of one IPv6 network (/64), are no two addresses. Each node looks at the sessions it knows; of those on another node it knows no activity.
 10. Compute `LicenceStatus` (§10) and publish `licensing.statusChanged` on WP_SYS when it changes.
 
 Each evaluation is also stored in the file of the node (state, issues, licence summary, quotas, features).
 It is flushed and then renamed, so a power cut leaves the old or the new one. Until the first evaluation of a run the node behaves as that file says; without a readable file the state is
-`Unknown`, which refuses nothing. A first evaluation that fails (database away) is logged (3421), does not stop the node,
+`Unknown`, which refuses nothing: no limits were ever known. A first evaluation that fails (database away) is logged (3421), does not stop the node,
 and the next one tries again.
 
 **When the licence cannot be evaluated**, the node goes on with what it has without the database: the time of the licence runs on, and a time of grace that was
-running ends when it ends. After one hour the finding `StateUnknown` says what to do. **After 14 days of running without any evaluation the site is
-restricted until there is one**; time switched off does not count, a restart does not start it anew, and the next evaluation that succeeds ends it. A site that
+running ends when it ends. **The limits last known hold for what is new** (a publish that raises the device units, a new connection, a new seat or mobile user, §10), as with an evaluation; what runs is
+not touched. After one hour the finding `StateUnknown` says what to do. **After 14 days of running without an evaluation the site is
+restricted until there is one**; time switched off does not count, a restart does not start it anew, and the next evaluation that succeeds ends it. Each day of running with evaluations gives one of
+the 14 back, so after 14 such days all are there again; less than an hour without an evaluation never restricts. A site that
 was restricted stays so. This time is kept in the file of the node and in its bootstrap secrets.
 
 ## 8. Requests (T7.02)
@@ -322,19 +332,22 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   (`licensing/installation-id`, now only read): a licence that matches it stays valid, and the licence row remembers it
   (`accepted_installation_id`) so that nodes without that file agree.
 - **Online-validated**: `CheckInService` every 24 h (an hour, then up to 6, after a failure) →
-  `POST …/api/v1/checkin { installationId, licenceId, version, sentAt (UTC), usage, nodePublicKey, signature }` (signature
+  `POST …/api/v1/checkin { installationId, licenceId, version, sentAt (UTC), nonce, usage, nodePublicKey, signature }` (signature
   over the canonical JSON of the rest; `sentAt` lets the portal refuse an old or repeated one); a newer licence in the answer is imported.
+  **The answer of the portal is signed and belongs to one question**: `{ format: "watchpoint-check-in-answer/1", keyId, installationId, licenceId, version, sentAt, nonce, licence, revoked,
+  duplicate, signature }`, signed over the canonical JSON of the rest with a key of `AnswerKeys` (§4). It repeats the question, whose `nonce` (16 random bytes, hex) is new each time
+  and is not kept. An answer that is not signed, lacks a field or belongs to another question is `unexpected` and no check-in.
   A check-in on its way when the node stops has 5 s more for the answer and 2 s for saving it and its licence (#924). An answer flagging `revoked` or `duplicate` is
   audited. `revoked` is not a successful check-in; `duplicate` is one, as it restricts nothing (§7). **Why the last one failed** is kept (`check_in.failure`) until one
   succeeds, logged when it changes (3437), and shown on the licence page with what to do: `unreachable` (no answer, or asked to come later), `clock` (the portal says
   `portal.checkIn.clock`: the system clock is more than 5 minutes away from its own), `refused` (it does not accept this licence for this installation), `unexpected` (a refusal that is not the portal's, as
-  of a proxy), `revoked`, `key` (the installation key cannot be read). Of a refusal only its code is read, and only if it is one of these. **Without a portal** (`Licensing:PortalUrl`)
+  of a proxy), `revoked`, `key` (the installation key cannot be read), `noAnswerKey` (this build has no key to check an answer with, so it does not ask). Of a refusal only its code is read, and only if it is one of these. **Without a portal** (`Licensing:PortalUrl`)
   such a licence is imported all the same, because the address can be set later; the answer to the import and the licence page say at once (`portalMissing`) that it needs one. A next check-in, or the next question about a request, that is planned further ahead than is ever waited was planned
   by a wrong clock and is due at once. Valid for 30 days from the last successful one (or the first import of that
   version; of one that is not newly issued, §10, the day it was issued), then restricted mode (grace banners from day 23); a site that was off all the time has 14 days more (§10).
 - **Trial**: the first evaluation of an installation that never had a licence starts it: Professional
   features, 50 units, 2 integrations, 30 days; no seat limit (nor any other quota); watermark banner. Its start is kept in the record (§7.7); the earliest one that verifies counts, so removing one starts no
-  second trial. The 30 days are days of use, as a time of grace is a time of running: how far the time of the licence went forward while the site did not run (it was off, or its clock
+  second trial. A trial does not begin later than the first published version of the configuration (CFG §7.3); this is asked when it starts, and never where there is or was a licence. The 30 days are days of use, as a time of grace is a time of running: how far the time of the licence went forward while the site did not run (it was off, or its clock
   was wrong and put right) is added to the end, which is the one that is shown. Only that is added, also when the evaluation that sees it comes
   after the old end, and never more than the time itself went forward: a trial that has ended does not begin again. From seven days before its end it is announced (issue `TrialEnding`, §10). When it is
   over the site is `Missing` (`licensing.trial.already_used`), restricted at once: the 30 days of grace are for imported
@@ -347,7 +360,7 @@ public sealed record LicenceStatus(LicenceState State /* Trial | Licensed | Grac
     IReadOnlyList<LicenceIssue> Issues /* kind, since, graceUntil, details */, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
 public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, TermExpired, OnlineValidationOverdue, FootprintMismatch,
     NodeNotLicensed, Missing, Tampered, ClockRollback, FeatureMissing, TrialEnding, Unverifiable, ClockAhead, RecordsLost,
-    LicenceOutdated, StateUnknown, CountsDiffer, LicenceCopied, TermEnding }
+    LicenceOutdated, StateUnknown, CountsDiffer, LicenceCopied, TermEnding, OtherInstallation, ClientAtTwoAddresses }
 ```
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |
@@ -365,9 +378,11 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | Tampered | 7 days | Banner, health error; the limits last known; import a newly issued licence | Restricted |
 | RecordsLost (what the site kept about its licence is gone or cannot be checked, §7.7) | 14 days | Banner; full use; import a newly issued licence | Restricted |
 | LicenceOutdated (the database holds no licence, or another than the last one, §7) | 14 days | Banner; the older licence or the limits last known; import the last licence again | Restricted |
-| StateUnknown (the licence cannot be evaluated, §7) | 14 days of running | Banner and health warning after an hour; nothing is refused; check the database | Restricted until an evaluation succeeds |
+| StateUnknown (the licence cannot be evaluated, §7) | 14 days of running | Banner and health warning after an hour; the limits last known hold for what is new; check the database | Restricted until an evaluation succeeds |
 | CountsDiffer (two counts of the devices do not agree, §6) | — | Health warning of the node, a line on the licence page with both numbers; restart the service, contact support if it stays | — |
 | LicenceCopied (the licence is used by another machine or installation as well, §7) | — | A line on the licence page, a notice; nothing is refused | — |
+| OtherInstallation (a hardware-bound licence names another installation than this one, §7) | — | A line on the licence page that says what to do; no notice, nothing is refused | — |
+| ClientAtTwoAddresses (one desktop or web client is in use from two addresses, §7) | — | The same | — |
 | Unverifiable (a key or a format that this build does not know) | 14 days | Banner; the limits last known | Restricted |
 | ClockRollback (the system clock of a node is behind the time of the licence, §7) | — | Health warning, system event, audit entry, a line on the licence page: nothing depends on that clock | — |
 | ClockAhead (a step forward of the system clock that does not count yet, §7) | — | The same | — |
@@ -378,7 +393,7 @@ members than `quotas.nodes`: those the licence names come first, then the older 
 `FootprintMismatch`, as on a single node. A trial covers every node. Looked at again when a member joins or leaves.
 
 **Findings**: each issue is kept as a finding with its start in the record of the site (§7.7), so a grace period starts once,
-whichever node evaluates and however often it restarts. `FootprintMismatch`, `ClockRollback`, `ClockAhead`, `CountsDiffer`, `LicenceCopied` and `NodeNotLicensed`
+whichever node evaluates and however often it restarts. `FootprintMismatch`, `ClockRollback`, `ClockAhead`, `CountsDiffer`, `LicenceCopied`, `ClientAtTwoAddresses` and `NodeNotLicensed`
 belong to the node they are about. The end of its time is fixed when it is opened (`graceUntil`). **A finding whose time has ended is marked**
 (`endedAt`) and restricts the site until its cause is repaired or a newly issued licence is imported, whatever the clock of the server says then. Newly
 issued is a licence that was never in this site and was issued after every one accepted so far; it closes what had ended, `Tampered` and
@@ -405,12 +420,13 @@ closed by itself): update the product or import a current licence. A database th
 row or file that cannot be read for a moment, two copies that differ, and a restored backup of the database raise
 nothing: they fail the evaluation, or are merged.
 
+**Accepted on purpose**: there is no yearly total of overuse, because an honest site with regular failovers would meet it, and no rule about the clock beyond §7.
+
 **Restricted mode** (`Restricted`, or `Unlicensed` after the trial): supervision continues (connections, events, states,
 alarms, sounds, notifications, commands, live video, running automations) and so does everything that keeps the site
 secure, legal, reachable and recoverable (users, rights, passwords and factors, certificates, personal data, backup,
-maintenance mode, cluster operations, updates of the product and of packages, the licence pages). The licence is **not
-known** before its first evaluation and while the last one failed (database away): then nothing is refused, unless the site was restricted before or
-it has been so for 14 days (§7).
+maintenance mode, cluster operations, updates of the product and of packages, the licence pages). Before the first
+evaluation and while the last one failed (database away), what was last known goes on: the limits for what is new, and a restriction (§7).
 
 **Notices** (T7.02b): every enabled person who holds `config.licence` when it is sent (administrators hold every permission, so
 there is always somebody) is told by their own channels:
@@ -458,7 +474,8 @@ LIC knows `ILicenceWarningPort`, which the host connects to NOT: no server and n
   existing device or alarm rule (either way), concerns `identity.*`, `rights.*`,
   `notifications.*`, `history.*` or `scheduling.*`, updates an existing connection, or changes only who an alarm rule
   notifies; the rollback of the last version passes whole. In any state, a draft that raises the device units above the
-  limit is refused (`config.licence.quota_exceeded`); one that does not raise them passes.
+  limit is refused (`config.licence.quota_exceeded`); one that does not raise them passes. **The limit of the trial (50 device units) holds after its end** as well: in `Unlicensed` a device that was switched
+  off comes back on within it, or in the place of another.
 - **Scripts** (SCR §6) are treated as automations are: what is published goes on while restricted, also after a restart (`ILicenceGate.MayGoOn`), and the publish gate
   above refuses a new or changed one. After the trial no licence says what the site has: then an option that was published goes on. Where a licence says it
   and has no `opt.scripting`, scripts do not start and none is published.

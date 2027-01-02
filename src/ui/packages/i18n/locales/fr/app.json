@@ -4297,7 +4297,8 @@
           "refused": "Le portail n’accepte pas cette licence pour cette installation. Contactez votre fournisseur.",
           "unexpected": "La réponse ne venait pas du portail. Vérifiez l’adresse du portail et le proxy qui y mène.",
           "revoked": "La licence a été révoquée. Contactez votre fournisseur.",
-          "key": "Ce site ne peut pas lire sa propre clé, avec laquelle il signe la vérification. Vérifiez le coffre de secrets du serveur."
+          "key": "Ce site ne peut pas lire sa propre clé, avec laquelle il signe la vérification. Vérifiez le coffre de secrets du serveur.",
+          "noAnswerKey": "Cette version de Watchpoint ne peut pas contrôler les réponses du portail ; elle ne se vérifie donc pas. Installez une version publiée."
         }
       },
       "chip": {
@@ -4340,7 +4341,9 @@
         "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
         "trialEnding": "L’essai se termine bientôt",
         "termEnding": "La licence se termine bientôt : importez la licence renouvelée avant sa fin",
-        "unverifiable": "Cette version ne peut pas vérifier la licence"
+        "unverifiable": "Cette version ne peut pas vérifier la licence",
+        "otherInstallation": "La licence a été établie pour une autre installation de Watchpoint ; rien n’est restreint. Si ce site a été réinstallé, envoyez une demande pour que la prochaine licence désigne cette installation.",
+        "clientAtTwoAddresses": "Un même client est utilisé depuis deux adresses en même temps ; rien n’est restreint. Vérifiez dans la liste des sessions s’il s’agit bien d’un seul ordinateur."
       },
       "models": {
         "perpetual": "Perpétuelle",

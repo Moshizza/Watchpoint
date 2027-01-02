@@ -20,4 +20,7 @@ public enum CheckInFailure
 
     /// <summary>The site cannot read its own key to sign the check-in.</summary>
     Key,
+
+    /// <summary>This build has no key to check the answers of the portal with: it is no release for online licences.</summary>
+    NoAnswerKey,
 }

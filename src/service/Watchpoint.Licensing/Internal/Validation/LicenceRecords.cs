@@ -33,6 +33,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     private TimeSpan _off;
     private UnknownState? _unknown;
     private DateTimeOffset? _looked;
+    private TimeSpan _leapt;
     private int? _resets;
     private NodeRecord? _kept;
     private RecordKey? _keyKept;
@@ -133,7 +134,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            (_status, _unknown) = (status, null);
+            (_status, _unknown) = (status, UnknownState.Evaluated(_unknown, Ran(record.Time)));
             var key = await keys.CurrentAsync(ct).ConfigureAwait(false);
             WriteFile(record, key);
             await KeepAsync(record, key, ct).ConfigureAwait(false);
@@ -157,12 +158,9 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
             var kept = keys.ReadRecord();
             var record = Own(node?.Site, kept?.Site);
             Start(record, node, kept, record is null ? OldRecords.Read(options) : null);
-            var leap = Clock.TakeLeap();
-            _off += leap;
+            TakeLeap();
             var now = record is null ? Cut(Clock.Now) : Later(Cut(Clock.Now), record.Time);
-            var passed = now - (_looked ?? now) - leap;
-            _unknown = _unknown is null ? new UnknownState(now, TimeSpan.Zero) : _unknown with { For = _unknown.For + (passed > TimeSpan.Zero ? passed : TimeSpan.Zero) };
-            _looked = now;
+            _unknown = UnknownState.Failed(_unknown, now, Ran(now));
 
             // A file that does not open stays as it is, for when it can be held against the others.
             if (key is not null && (file is null || opened is not null))
@@ -177,6 +175,20 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         {
             _gate.Release();
         }
+    }
+
+    private void TakeLeap()
+    {
+        var leap = Clock.TakeLeap();
+        (_off, _leapt) = (_off + leap, _leapt + leap);
+    }
+
+    // How long the node has run since it last looked whether the licence can be evaluated.
+    private TimeSpan Ran(DateTimeOffset now)
+    {
+        var ran = now - (_looked ?? now) - _leapt;
+        (_looked, _leapt) = (now, TimeSpan.Zero);
+        return ran > TimeSpan.Zero ? ran : TimeSpan.Zero;
     }
 
     // PostgreSQL keeps microseconds, and the time is compared with what it gives back.
@@ -297,7 +309,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         _resets = record.Resets;
 
         Clock.Learn(record.Time);
-        _off += Clock.TakeLeap();
+        TakeLeap();
         record = record.Pass(options.NodeId, Later(Cut(Clock.Now), record.Time), _off);
         if (changed)
         {
@@ -353,7 +365,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
         Clock.Start(record?.Time ?? own?.Clock.Licence ?? old?.MaxSeenUtc, own?.Clock ?? old?.Clock);
         _off = own?.Off ?? TimeSpan.Zero;
         _looked = own?.Clock.Licence;
-        _unknown = new[] { node, kept }.Where(n => n is not null && IsOwn(n)).Select(n => n!.Unknown).MaxBy(u => u?.For);
+        _unknown = new[] { node, kept }.Where(n => n is not null && IsOwn(n)).MaxBy(n => n!.Clock.Licence)?.Unknown;
     }
 
     private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
@@ -457,7 +469,7 @@ internal sealed class LicenceRecords(IDbContextFactory<LicensingDbContext> dbFac
     private void KeepRecord(SiteRecord? record)
     {
         var now = Node(record);
-        if (_kept is { } last && now.Clock.Licence - last.Clock.Licence < _keepEvery && (now.Unknown is null) == (last.Unknown is null) && Same(record, last.Site))
+        if (_kept is { } last && now.Clock.Licence - last.Clock.Licence < _keepEvery && (now.Unknown is null) == (last.Unknown is null) && now.Unknown?.Over == last.Unknown?.Over && Same(record, last.Site))
         {
             return;
         }

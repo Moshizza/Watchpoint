@@ -42,7 +42,7 @@ public sealed class OnlineTests : IDisposable
     {
         _usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource("sso"), _node.Time);
-        _client = new PortalClient(FakePortal.Address, _portal);
+        _client = new PortalClient(FakePortal.Address, _portal, FakePortal.AnswerKeys);
         var key = new InstallationKey(_node.Database, _vault, _node.Audit);
         var installation = new InstallationIdProvider(ImportHarness.Site, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         _requests = new LicenceRequests(_node.Database,
@@ -76,6 +76,9 @@ public sealed class OnlineTests : IDisposable
     private void Accept(Guid id) => _portal.Answer = (_, _, _) => (HttpStatusCode.OK, $$"""{"requestId":"{{id}}","status":"received"}""");
 
     private void Answers(object body) => _portal.Answer = (_, _, _) => (HttpStatusCode.OK, JsonSerializer.Serialize(body));
+
+    private void ChecksIn(string? licence = null, bool revoked = false, bool duplicate = false) =>
+        _portal.Answer = (_, _, body) => (HttpStatusCode.OK, FakePortal.AnswerTo(body, a => a with { Licence = licence, Revoked = revoked, Duplicate = duplicate }));
 
     private async Task<(string Status, string? Message)> OneAsync()
     {
@@ -337,7 +340,7 @@ public sealed class OnlineTests : IDisposable
     public async Task LIC_U_056_An_online_validated_licence_checks_in_once_a_day_with_the_named_fields_only()
     {
         await ImportAsync(Licence("onlineValidated"));
-        Answers(new { });
+        ChecksIn();
 
         await _checkIn.RunDueAsync(Ct);
         _node.Time.Advance(TimeSpan.FromHours(20));
@@ -347,7 +350,7 @@ public sealed class OnlineTests : IDisposable
         sent.Path.ShouldBe("/api/v1/checkin");
         var body = JsonNode.Parse(sent.Body)!.AsObject();
         body.Select(p => p.Key).Order(StringComparer.Ordinal)
-            .ShouldBe("installationId licenceId nodePublicKey sentAt signature usage version".Split(' '));
+            .ShouldBe("installationId licenceId nodePublicKey nonce sentAt signature usage version".Split(' '));
         // In UTC, so that the portal can refuse an old or repeated one.
         body["sentAt"]!.GetValue<string>().ShouldEndWith("Z");
         DateTimeOffset.Parse(body["sentAt"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)
@@ -366,7 +369,7 @@ public sealed class OnlineTests : IDisposable
     public async Task LIC_U_153_A_check_in_under_way_when_the_node_stops_is_saved_with_its_licence()
     {
         await ImportAsync(Licence("onlineValidated"));
-        Answers(new { licence = Licence("onlineValidated", version: 2) });
+        ChecksIn(Licence("onlineValidated", version: 2));
         using var stop = new CancellationTokenSource();
         _portal.Meanwhile = stop.CancelAsync;
 
@@ -426,7 +429,7 @@ public sealed class OnlineTests : IDisposable
     public async Task LIC_U_057_A_newer_licence_in_the_answer_is_imported_and_a_flag_is_no_check_in()
     {
         await ImportAsync(Licence("onlineValidated"));
-        Answers(new { licence = Licence("onlineValidated", version: 2) });
+        ChecksIn(Licence("onlineValidated", version: 2));
         await _checkIn.RunDueAsync(Ct);
         await using (var db = _node.Database.CreateDbContext())
         {
@@ -440,7 +443,7 @@ public sealed class OnlineTests : IDisposable
         }
 
         _node.Time.Advance(TimeSpan.FromDays(2));
-        Answers(new { revoked = true });
+        ChecksIn(revoked: true);
         await _checkIn.RunDueAsync(Ct);
 
         await using (var db = _node.Database.CreateDbContext())
@@ -470,7 +473,7 @@ public sealed class OnlineTests : IDisposable
         _node.Time.Advance(TimeSpan.FromDays(7));
         (await EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
 
-        Answers(new { });
+        ChecksIn();
         await _checkIn.RunDueAsync(Ct);
         (await EvaluateAsync()).State.ShouldBe(LicenceState.Licensed);
     }
@@ -486,7 +489,7 @@ public sealed class OnlineTests : IDisposable
     public async Task LIC_U_286_A_site_that_the_portal_marks_as_a_duplicate_is_told_and_goes_on_for_as_long_as_it_checks_in()
     {
         await ImportAsync(Licence("onlineValidated"));
-        Answers(new { duplicate = true });
+        ChecksIn(duplicate: true);
         for (var day = 0; day < 45; day++)
         {
             var row = await CheckInAsync();
@@ -499,7 +502,7 @@ public sealed class OnlineTests : IDisposable
         (status.State, string.Join(",", status.Issues.Select(i => i.Kind))).ShouldBe((LicenceState.Licensed, "LicenceCopied"));
         _node.Audit.Records.Count(r => r.Action.Value == "licence.checkInFlagged").ShouldBe(1);
 
-        Answers(new { });
+        ChecksIn();
         await CheckInAsync();
         (await EvaluateAsync()).Issues.ShouldBeEmpty("the portal took it back");
     }
@@ -515,7 +518,7 @@ public sealed class OnlineTests : IDisposable
     [InlineData(HttpStatusCode.BadRequest, "", CheckInFailure.Unexpected)]
     [InlineData(HttpStatusCode.TooManyRequests, """{"code":"portal.too_many_requests"}""", CheckInFailure.Unreachable)]
     [InlineData(HttpStatusCode.ServiceUnavailable, "{}", CheckInFailure.Unreachable)]
-    [InlineData(HttpStatusCode.OK, """{"revoked":true,"duplicate":true}""", CheckInFailure.Revoked)]
+    [InlineData(HttpStatusCode.OK, """{"licence":null,"revoked":false,"duplicate":false}""", CheckInFailure.Unexpected)]
     public async Task LIC_U_287_Why_a_check_in_failed_is_kept_until_one_succeeds(HttpStatusCode status, string body, CheckInFailure failure)
     {
         await ImportAsync(Licence("onlineValidated"));
@@ -524,7 +527,7 @@ public sealed class OnlineTests : IDisposable
         (row.Failure, row.Failures, row.LastSuccessAt).ShouldBe((failure, 1, null));
 
         _node.Time.Advance(TimeSpan.FromHours(2));
-        Answers(new { });
+        ChecksIn();
         row = await CheckInAsync();
         (row.Failure, row.Failures, row.LastSuccessAt).ShouldBe((null, 0, _node.Time.GetUtcNow()));
     }
@@ -536,5 +539,82 @@ public sealed class OnlineTests : IDisposable
         _portal.Answer = (_, _, _) => (HttpStatusCode.BadRequest, $$"""{"code":"portal.checkIn.clock","more":"{{new string('x', PortalClient.MaxAnswer)}}"}""");
 
         (await CheckInAsync()).Failure.ShouldBe(CheckInFailure.Unexpected);
+    }
+
+    [Fact]
+    public async Task LIC_U_310_A_licence_that_the_portal_calls_revoked_is_not_checked_in()
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        ChecksIn(revoked: true, duplicate: true);
+
+        var row = await CheckInAsync();
+        (row.Flag, row.Failure, row.LastSuccessAt).ShouldBe(("revoked", CheckInFailure.Revoked, null));
+    }
+
+    [Theory]
+    [InlineData("the answer of the day before")]
+    [InlineData("another installation")]
+    [InlineData("another licence")]
+    [InlineData("another version")]
+    [InlineData("another time")]
+    [InlineData("a flag that was changed")]
+    [InlineData("a flag that is missing")]
+    [InlineData("a licence that was added")]
+    [InlineData("another format")]
+    [InlineData("the key of licences")]
+    [InlineData("a key that is not known")]
+    [InlineData("no signature")]
+    public async Task LIC_U_311_An_answer_of_the_portal_counts_only_with_its_signature_and_for_its_question(string what)
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        ChecksIn();
+        var before = await CheckInAsync();
+        before.Failure.ShouldBeNull();
+        var old = FakePortal.AnswerTo(_portal.Calls[^1].Body);
+        _node.Time.Advance(TimeSpan.FromDays(1) + TimeSpan.FromHours(3));
+
+        static string Edit(string answer, Action<JsonObject> edit)
+        {
+            var body = JsonNode.Parse(answer)!.AsObject();
+            edit(body);
+            return body.ToJsonString();
+        }
+
+        _portal.Answer = (_, _, body) => (HttpStatusCode.OK, what switch
+        {
+            "the answer of the day before" => old,
+            "another installation" => FakePortal.AnswerTo(body, a => a with { InstallationId = Guid.NewGuid().ToString("D") }),
+            "another licence" => FakePortal.AnswerTo(body, a => a with { LicenceId = "WP-OTHER" }),
+            "another version" => FakePortal.AnswerTo(body, a => a with { Version = 2 }),
+            "another time" => FakePortal.AnswerTo(body, a => a with { SentAt = "2026-01-03T10:00:00Z" }),
+            "a flag that was changed" => Edit(FakePortal.AnswerTo(body, a => a with { Revoked = true }), b => b["revoked"] = false),
+            "a flag that is missing" => Edit(FakePortal.AnswerTo(body), b => b.Remove("revoked")),
+            "a licence that was added" => Edit(FakePortal.AnswerTo(body), b => b["licence"] = Licence("onlineValidated", version: 2)),
+            "another format" => Edit(FakePortal.AnswerTo(body), b => b["format"] = "watchpoint-licence/1"),
+            "the key of licences" => FakePortal.AnswerTo(body, keyId: LicenceDbFixtures.KeyId, key: LicenceDbFixtures.PrivateKey),
+            "a key that is not known" => FakePortal.AnswerTo(body, key: Signatures.NewKeyPair().PrivateKey),
+            _ => Edit(FakePortal.AnswerTo(body), b => b.Remove("signature")),
+        });
+
+        var row = await CheckInAsync();
+        (row.Failure, row.LastSuccessAt, row.Flag).ShouldBe((CheckInFailure.Unexpected, before.LastSuccessAt, null), what);
+        await using var db = _node.Database.CreateDbContext();
+        (await db.Licences.SingleAsync(l => l.Current, Ct)).Version.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task LIC_U_312_A_build_without_a_key_for_answers_asks_nothing_and_says_why()
+    {
+        await ImportAsync(Licence("onlineValidated"));
+        ChecksIn();
+        using var client = new PortalClient(FakePortal.Address, _portal, new TrustedKeys([], forLicences: false));
+        var key = new InstallationKey(_node.Database, _vault, _node.Audit);
+        var installation = new InstallationIdProvider(ImportHarness.Site, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+
+        await new CheckInService(_node.Database, client, key, installation, _usage, _node.Importer, LicenceDbFixtures.Trusted, _node.Audit, _node.Time, _node.Guard).RunDueAsync(Ct);
+
+        _portal.Calls.ShouldBeEmpty();
+        await using var db = _node.Database.CreateDbContext();
+        (await db.CheckIns.SingleAsync(Ct)).Failure.ShouldBe(CheckInFailure.NoAnswerKey);
     }
 }
