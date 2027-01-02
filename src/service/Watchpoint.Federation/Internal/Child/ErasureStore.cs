@@ -78,6 +78,13 @@ internal sealed class ErasureStore(IDbContextFactory<FederationDbContext> databa
         return await db.OpenErasures.Where(o => o.LinkId == link.Value && erasures.Contains(o.ErasureId)).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>How many a central has not confirmed.</summary>
+    public async Task<int> OpenAsync(FederationLinkId link, CancellationToken ct)
+    {
+        await using var db = await databases.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.OpenErasures.CountAsync(o => o.LinkId == link.Value, ct).ConfigureAwait(false);
+    }
+
     /// <summary>Forgets what nobody has to be told any more, and the person as soon as no link is left that could be.</summary>
     public async Task SweepAsync(CancellationToken ct)
     {

@@ -345,6 +345,22 @@ internal sealed class LinkService(
         return link;
     }
 
+    /// <summary>How many erases the central of an ended link has not confirmed: the audit keeps it, as nobody tells that central any more (spec FED §7).</summary>
+    private async Task<int?> OpenErasuresAsync(FederationLinkId id)
+    {
+        try
+        {
+            return await erasures.OpenAsync(id, CancellationToken.None).ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // The link is revoked, and the audit says so in any case.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            FederationLog.ErasuresNotSwept(logger, ex);
+            return null;
+        }
+    }
+
     /// <summary>Nobody has to tell a central that is gone who was erased. What fails here is done at the next start, or by the session of another link.</summary>
     private async Task SweepAsync()
     {
@@ -489,7 +505,7 @@ internal sealed class LinkService(
         if (changed.TryGetValue(out var link, out _))
         {
             FederationLog.StatusChanged(logger, id.Value, status);
-            await audit.WriteAsync(verb, link, actor).ConfigureAwait(false);
+            await audit.WriteAsync(verb, link, actor, status == FederationLinkStatus.Revoked && link.Role == FederationRole.Child ? await OpenErasuresAsync(id).ConfigureAwait(false) : null).ConfigureAwait(false);
         }
 
         return changed;

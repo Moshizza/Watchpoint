@@ -95,12 +95,23 @@ public sealed class SubjectRequestTests : IDisposable
         (_history.Erases, _state.Persons.Count).ShouldBe((0, 0));
         _audit.Records[^1].Outcome.ShouldBe(AuditOutcome.Failure);
 
+        // Somebody who passes a door while the erase runs.
+        var meanwhile = DateTimeOffset.MinValue;
+        _history.During = () => meanwhile = TimeProvider.System.GetUtcNow();
         _relay.Fails = false;
         var job = await _requests.StartEraseAsync(_user, "h-1", "ticket", Ct);
         await _jobs.Work;
         _jobs.Find(job.Id)!.Result!.Value.GetProperty("otherSites").GetInt32().ShouldBe(2);
-        _relay.People.ShouldBe(["h-1"]);
+        _relay.Told.Select(t => t.Person).ShouldBe(["h-1", "h-1"]);
+        _relay.Told[0].At.ShouldBeLessThanOrEqualTo(meanwhile);
+        _relay.Told[1].At.ShouldBeGreaterThanOrEqualTo(meanwhile, "what came while the erase ran is erased here too");
         _history.Erases.ShouldBe(1);
+
+        // Said the second time or not at all: the request is not done, and is asked again.
+        _history.During = () => _relay.Fails = true;
+        await _requests.StartEraseAsync(_user, "h-1", "ticket", Ct);
+        await Should.ThrowAsync<TimeoutException>(_jobs.Work);
+        _audit.Records[^1].Outcome.ShouldBe(AuditOutcome.Failure);
     }
 
     [Fact]
@@ -193,7 +204,7 @@ public sealed class SubjectRequestTests : IDisposable
     {
         public bool Fails { get; set; }
 
-        public List<string> People { get; } = [];
+        public List<(string Person, DateTimeOffset At)> Told { get; } = [];
 
         public Task<int> KeepAsync(string person, CancellationToken ct)
         {
@@ -202,7 +213,7 @@ public sealed class SubjectRequestTests : IDisposable
                 throw new TimeoutException();
             }
 
-            People.Add(person);
+            Told.Add((person, TimeProvider.System.GetUtcNow()));
             return Task.FromResult(2);
         }
     }
@@ -251,6 +262,8 @@ public sealed class SubjectRequestTests : IDisposable
 
         public int Erases { get; set; }
 
+        public Action During { get; set; } = () => { };
+
         public Task<HistoryPurgePreview> PreviewPurgeAsync(CancellationToken ct) => throw new NotSupportedException();
 
         public Task<HistorySubject> FindSubjectAsync(string person, CancellationToken ct) =>
@@ -269,6 +282,7 @@ public sealed class SubjectRequestTests : IDisposable
         public Task<HistoryErasure> EraseSubjectAsync(string person, Action<HistoryErasure, int> changed, CancellationToken ct)
         {
             Erases++;
+            During();
             var done = new HistoryErasure(1, new Dictionary<string, long> { ["events"] = 3 });
             changed(done, 50);
             return Fails ? throw new TimeoutException() : Task.FromResult(done);

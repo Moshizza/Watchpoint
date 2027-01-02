@@ -1465,6 +1465,9 @@
     "filter": {
       "child_only": "What is sent is chosen at the child site, not here."
     },
+    "withdraw": {
+      "still_sent": "Personal data is still sent to the central site, so it would come back at once. Switch it off in what is sent first."
+    },
     "fingerprint": {
       "mismatch": "The fingerprint is not the one of the other site. Compare it again with the administrator there."
     },

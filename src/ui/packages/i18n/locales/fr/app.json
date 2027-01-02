@@ -231,7 +231,9 @@
         "linkSuspended": "Liaison avec un autre site suspendue",
         "linkResumed": "Liaison avec un autre site reprise",
         "linkRevoked": "Liaison avec un autre site terminée",
-        "linkDeleted": "Liaison avec un autre site supprimée"
+        "linkDeleted": "Liaison avec un autre site supprimée",
+        "erasuresConfirmed": "Le site central a supprimé des données personnelles effacées",
+        "personalDataWithdrawn": "Suppression des données personnelles de ce site demandée au site central"
       }
     }
   },

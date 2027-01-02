@@ -139,6 +139,7 @@ public sealed partial class FeedTests
         _child.Erasures.For(_child.Links.All[0]).ShouldBe([second], "the central has never confirmed it");
 
         (await _child.Service.RevokeAsync(_link, _child.Admin, Ct)).ShouldBeSuccess();
+        _child.Audit.Records.Single(r => r.Action.ToString() == "federation.linkRevoked").Details!.Value.GetProperty("openErasures").GetInt32().ShouldBe(1);
         await using var after = _child.Database();
         after.Erasures.ShouldBeEmpty();
     }
