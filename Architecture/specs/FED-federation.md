@@ -56,25 +56,34 @@ Watchpoint.Federation/
   other administrator, and sends it back with the accept (`fed.fingerprint.mismatch`). Only then this site dials the addresses in their order.
   It sends the secret only to a server whose certificate has the name `watchpoint-federation` and was issued by the CA in the invitation; what the
   TLS of the operating system trusts does not matter. It sends its own site id, name and CA.
-- **Confirming**: a child that invited lets nobody in yet: the link is `Unconfirmed` until one of its administrators has compared the fingerprint of the
-  central site that came. A central site that invited confirms nothing: the administrator of the child did, and it only receives.
+- **Confirming**: invitations travel by mail, and the first site that brings the secret gets the link. So the site that invited lets nobody in yet, whichever its
+  role: the link is `Unconfirmed` until one of its administrators has compared the fingerprint of the site that came.
 - **Trust** is the pinned CA of the other site, for this link alone. **Each site issues its own certificates** from its own CA, on each node, in
   memory: the listener's (`watchpoint-federation`, 90 days, renewed after 2/3) and the dialler's (`CN = fed-<link id>`, for clients only). No
   certificate request goes from one site to the other, no private key is stored, and nothing expires while two sites are cut off from each other. A site that renews its
   CA is paired again.
-- **The listener** is a port of its own (`Federation:Urls`), TLS 1.3 only. It is open only while this site has an open invitation or a link that the other site
+- **TLS**: 1.3, and 1.2 for the systems that have no 1.3 (Windows Server 2019, Windows 10), then only ECDHE with AES-GCM or ChaCha20-Poly1305. Where the
+  system decides what it offers, each side looks at what was agreed before it sends anything, and ends the connection if it is less.
+- **The listener** is a port of its own (`Federation:Urls`). It is open only while this site has an open invitation or a link that the other site
   dials. A certificate that is shown must belong to a link that is not revoked; only `POST /federation/v1/pair` needs none. That
   request is limited to 10 in a minute for each address and 32 KB, and before the secret is right every refusal is `fed.invitation.invalid`.
+  With IPv6 an address is its /64; 10,000 addresses are remembered, and while that many are, new ones share one count.
+- **The port is open to the internet at many sites**, so it has limits of its own: 1,000 connections at the same time and 50 from one address, 10 s for the TLS
+  handshake, 10 s for the headers of a request, 8 KB and 32 of them, 30 s for a connection without a request, 4 streams on a connection.
 - **One link between two sites**: a second one is refused (`fed.link.exists`; a unique index has the last word between nodes), as is a link of a site with itself or with
   a copy of itself, which has the same CA (`fed.loop.detected`).
 - **The identity** (child): accepting or confirming creates one user of the kind `Federation` for the link, `federation-<link id>`, with the name
   of the central site. Nobody signs in as it, it is never an administrator (IDN U2, U11), it starts without any right, and the link never acts as another
   account.
 - **What an administrator decided** is the status of the link: `Invited`, `Unconfirmed`, `Paired`, `Suspended`, `Revoked`. Revoking ends the trust in the
-  other site at once and disables the identity; it needs nothing from the other site, and only a new pairing connects the two again. An open invitation or a
-  revoked link can be deleted, the identity with it. Inviting, accepting and confirming need a fresh step-up proof (IDN §10), each proof once.
+  other site at once, then disables the identity; it needs nothing from the other site, and only a new pairing connects the two again. An open invitation or a
+  revoked link can be deleted, the identity before it, so that no account stays that no link names. Nobody who asked can break off either once it has begun, and one that
+  failed half way is finished by asking again. Inviting, accepting and confirming need a fresh step-up proof (IDN §10), each proof once.
 - **Licence**: a site becomes the central one of a **new** link only with `opt.federation.central`, else `fed.licence.central_required`. Links that exist go on
   without it (LIC §10).
+- **The audit** is written after the act and never decides over it: a record it does not take waits in a queue (AUD §5).
+- **Addresses in a cluster**: an invitation names the addresses of every node. A site of several nodes invites only when `Federation:PublicAddresses` says them
+  (`fed.addresses.required`): the name of one machine would lead to that node alone.
 - Links are changed directly, with audit and `If-Match`, not by a draft: a pairing cannot be published, rolled back or imported.
 - **How a link stands** is apart from that, in `link_states`, and written by the node that has the session: connected or not, since when, why not (an
   error code of §11), the version of the other site and the difference of the clocks. Every node reads it there (`GET …/connections`).
@@ -210,7 +219,7 @@ site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summ
 | `POST …/invitations` `{name, role, stepUpToken}` | `config.federation.edit` | The invitation, shown once; `role` is that of this site |
 | `POST …/invitations/read` `{invitation}` | `config.federation.edit` | What an invitation says, to compare the fingerprint |
 | `POST …/links/accept` `{invitation, name, fingerprint, stepUpToken}` | `config.federation.edit` | Pairs |
-| `POST …/links/{id}/confirm` `{fingerprint, stepUpToken}` | `config.federation.edit` | A child confirms the central site |
+| `POST …/links/{id}/confirm` `{fingerprint, stepUpToken}` | `config.federation.edit` | The site that invited confirms the one that came |
 | `POST …/links/{id}/suspend`, `resume`, `revoke` | `config.federation.edit` | |
 | `POST /federation/v1/pair` on the listener for other sites | the secret of the invitation | Between two sites |
 | `GET /api/v1/federation/sites` | `alarms.view` (site scope) | Child sites with state, lag, health |
@@ -220,13 +229,14 @@ site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summ
 
 Live topics: `federatedAlarms`, `federationLinks`. Settings: `Federation:MaxRequestBytes` (5 MB),
 `Federation:StateCoalesce` (1 s), `Federation:FallbackDefault` (2 min), `Federation:Urls` (`https://0.0.0.0:7445`, a list; empty: this site is never dialled),
-`Federation:PublicAddresses` (what an invitation says, of every node; default `https://<machine>:<port>`), `Federation:InvitationLifetime` (`PT24H`).
+`Federation:PublicAddresses` (what an invitation says, of every node; default `https://<machine>:<port>`, needed in a cluster), `Federation:InvitationLifetime` (`PT24H`).
 
 Errors: `fed.link.not_found`, `fed.link.down`, `fed.link.gap`, `fed.invitation.invalid`,
 `fed.invitation.expired`, `fed.rights.denied` (args side), `fed.request.timeout`,
 `fed.request.too_large`, `fed.ownership.not_owner`, `fed.licence.central_required`,
 `fed.loop.detected`, `fed.link.status` (args status), `fed.link.exists` (args site), `fed.fingerprint.mismatch`, `fed.pairing.unreachable` (args addresses),
-`fed.pairing.wrong_site` (args address), `fed.pairing.rate_limited` (args retryAfterSeconds), `fed.request.unsupported`. Why a link is not connected:
+`fed.pairing.wrong_site` (args address), `fed.pairing.rate_limited` (args retryAfterSeconds), `fed.addresses.required` (args setting),
+`fed.request.unsupported`. Why a link is not connected:
 `fed.link.unreachable`, `fed.link.lost`, `fed.link.silent`, `fed.link.suspended`, `fed.link.unconfirmed`, `fed.link.revoked`, `fed.link.replaced`, `fed.link.stopping`,
 `fed.link.peer_mismatch`, `fed.protocol.invalid`, `fed.protocol.unsupported`, `fed.loop.detected`.
 
@@ -252,6 +262,9 @@ Health (HLT §5): a link that should be connected and is not for 5 min, or whose
 | 3635 | Information | No link needs the listener for other sites any more; it is closed |
 | 3636 | Error | The listener for other sites on {Addresses} could not be opened, closed or renewed; tried again within an hour |
 | 3637 | Warning | {Address} did not answer the request to pair: {Reason} |
+| 3638 | Warning | The audit did not take a record about a federation link; it is tried again |
+| 3639 | Error | The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start |
+| 3640 | Warning | Federation link {LinkId} was changed, but the links could not be read again; the next change does it |
 
 Metrics: `watchpoint.federation.lag.seconds` (gauge per link), `watchpoint.federation.messages`
 (counter direction/kind), `watchpoint.federation.requests` (counter outcome).

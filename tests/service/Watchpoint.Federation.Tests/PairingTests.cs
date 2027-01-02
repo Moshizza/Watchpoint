@@ -12,6 +12,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Secrets.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Time;
 
 namespace Watchpoint.Federation.Tests;
@@ -70,7 +71,7 @@ public sealed class PairingTests : IAsyncDisposable
         var paired = await AcceptAsync(_child, text);
         (paired.Status, paired.Role, paired.Dials, paired.Peer!.Site, paired.Peer.CaFingerprint).ShouldBe((FederationLinkStatus.Paired, FederationRole.Child, true, _central.Id, _central.Fingerprint));
         var other = _central.Links.Find(link.Id)!.Link;
-        (other.Status, other.Peer!.Site, other.Peer.Name, other.Peer.CaFingerprint).ShouldBe((FederationLinkStatus.Paired, _child.Id, "plant", _child.Fingerprint));
+        (other.Status, other.Peer!.Site, other.Peer.Name, other.Peer.CaFingerprint).ShouldBe((FederationLinkStatus.Unconfirmed, _child.Id, "plant", _child.Fingerprint));
         _central.Audit.Records.Select(r => r.Action.Value).ShouldBe(["federation.linkInvited", "federation.linkPaired"]);
         _child.Audit.Records.Select(r => r.Action.Value).ShouldBe(["federation.linkPaired"]);
 
@@ -86,16 +87,22 @@ public sealed class PairingTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task FED_U_002_Nothing_is_sent_before_the_fingerprint_is_confirmed_and_a_child_lets_nobody_in_before()
+    public async Task FED_U_002_Nothing_is_sent_before_the_fingerprint_is_confirmed_and_who_invited_lets_nobody_in_before()
     {
-        var (_, text) = await _central.InviteAsync(FederationRole.Central, Ct, _child);
+        var (invited, text) = await _central.InviteAsync(FederationRole.Central, Ct, _child);
         (await _child.Service.AcceptAsync(text, "x", null, _child.Admin, Ct)).ShouldFailWith("fed.fingerprint.mismatch");
         (await _child.Service.AcceptAsync(text, "x", _child.Fingerprint, _child.Admin, Ct)).ShouldFailWith("fed.fingerprint.mismatch");
         (((DirectClient)_child.Client).Requests, _child.Users.All.Count, _child.Links.All.Count).ShouldBe((0, 0, 0));
         var grouped = string.Join(':', _central.Fingerprint.ToLowerInvariant().Chunk(2).Select(c => new string(c)));
         (await _child.Service.AcceptAsync(text, "x", grouped, _child.Admin, Ct)).ShouldBeSuccess();
 
-        // The child invites: whoever used the invitation is shown to its administrator first.
+        // The central invited: whoever used the invitation is shown to its administrator first. It needs no identity there.
+        _central.Links.Find(invited.Id)!.Link.Status.ShouldBe(FederationLinkStatus.Unconfirmed);
+        (await _central.Service.ConfirmAsync(invited.Id, _central.Fingerprint, _central.Admin, Ct)).ShouldFailWith("fed.fingerprint.mismatch");
+        var known = (await _central.Service.ConfirmAsync(invited.Id, _child.Fingerprint, _central.Admin, Ct)).ShouldBeSuccess();
+        (known.Status, known.Identity, _central.Users.All.Count).ShouldBe((FederationLinkStatus.Paired, null, 0));
+
+        // The child invites: the same.
         await using var second = new TestSite("second-office", _clock);
         var (link, toCentral) = await _child.InviteAsync(FederationRole.Child, Ct, second);
         (await AcceptAsync(second, toCentral)).Role.ShouldBe(FederationRole.Central);
@@ -179,6 +186,7 @@ public sealed class PairingTests : IAsyncDisposable
     {
         var (link, text) = await _central.InviteAsync(FederationRole.Central, Ct, _child);
         var child = await AcceptAsync(_child, text);
+        (await _central.Service.ConfirmAsync(link.Id, _child.Fingerprint, _central.Admin, Ct)).ShouldBeSuccess();
         using var dialer = await DialerAsync(_child, link.Id, TimeSpan.FromDays(1));
 
         (await _central.Service.SuspendAsync(link.Id, _central.Admin, Ct)).ShouldBeSuccess().Status.ShouldBe(FederationLinkStatus.Suspended);
@@ -258,7 +266,7 @@ public sealed class PairingTests : IAsyncDisposable
         var client = (DirectClient)_child.Client;
         client.LosesAnswer = true;
         (await TryAcceptAsync(_child, text)).ShouldFailWith("fed.pairing.unreachable");
-        _central.Links.Find(link.Id)!.Link.Status.ShouldBe(FederationLinkStatus.Paired);
+        _central.Links.Find(link.Id)!.Link.Status.ShouldBe(FederationLinkStatus.Unconfirmed);
         client.LosesAnswer = false;
         (await AcceptAsync(_child, text)).Status.ShouldBe(FederationLinkStatus.Paired);
         _central.Audit.Records.Count(r => r.Action.Value == "federation.linkPaired").ShouldBe(1);
@@ -276,6 +284,12 @@ public sealed class PairingTests : IAsyncDisposable
         (await _central.Service.PairAsync(null, IPAddress.Parse("192.0.2.8"), Ct)).Error.ShouldBe(FedErrors.InvitationInvalidCode);
         _clock.Advance(TimeSpan.FromMinutes(1));
         (await _central.Service.PairAsync(null, from, Ct)).Error.ShouldBe(FedErrors.InvitationInvalidCode);
+
+        // One subscriber has a whole /64 of IPv6.
+        for (var i = 1; i <= 11; i++)
+        {
+            (await _central.Service.PairAsync(null, IPAddress.Parse($"2001:db8:1:2::{i}"), Ct)).Error.ShouldBe(i <= 10 ? FedErrors.InvitationInvalidCode : FedErrors.RateLimitedCode);
+        }
     }
 
     [Fact]
@@ -291,7 +305,7 @@ public sealed class PairingTests : IAsyncDisposable
         var invited = await third.InviteAsync(FederationRole.Child, Ct, _central);
         (await TryAcceptAsync(_central, invited.Text)).ShouldFailWith("fed.licence.central_required");
         third.Links.All.Single().Status.ShouldBe(FederationLinkStatus.Invited);
-        _central.Links.All.Single().Status.ShouldBe(FederationLinkStatus.Paired);
+        (await _central.Service.ConfirmAsync(first.Link.Id, _child.Fingerprint, _central.Admin, Ct)).ShouldBeSuccess().Status.ShouldBe(FederationLinkStatus.Paired);
         (await _child.Service.InviteAsync("x", FederationRole.Child, _child.Admin, Ct)).ShouldBeSuccess();
     }
 
@@ -318,6 +332,70 @@ public sealed class PairingTests : IAsyncDisposable
         await site.Listener.SyncAsync(Ct);
         site.Listener.Addresses.ShouldBeEmpty();
         (await site.Service.DeleteAsync(link.Id, site.Admin, Ct)).ShouldFailWith("fed.link.not_found");
+    }
+
+    [Fact]
+    public async Task FED_U_083_An_audit_that_fails_or_a_caller_who_goes_away_changes_nothing_about_what_was_done()
+    {
+        // The other site hangs up as soon as its request is stored: the entry is written all the same.
+        var (link, text) = await _central.InviteAsync(FederationRole.Central, Ct, _child);
+        var invitation = _child.Service.Read(text).ShouldBeSuccess();
+        using var gone = new CancellationTokenSource();
+        _central.Links.Changed += gone.Cancel;
+        var request = new PairRequest(link.Id.Value, invitation.Secret, _child.Id.Value, "plant", _child.Certificates.GetCaCertificate().RawData);
+        (await _central.Service.PairAsync(request, null, gone.Token)).Error.ShouldBeNull();
+        _central.Links.Changed -= gone.Cancel;
+        _central.Audit.Records.Select(r => r.Action.Value).ShouldBe(["federation.linkInvited", "federation.linkPaired"]);
+
+        // The audit is away: the link is ended, the identity too, and the entry comes later.
+        var child = await AcceptAsync(_child, text);
+        _child.AuditGate.Fails = true;
+        (await _child.Service.RevokeAsync(link.Id, _child.Admin, Ct)).ShouldBeSuccess().Status.ShouldBe(FederationLinkStatus.Revoked);
+        _child.Users.Get(child.Identity!.Value).ShouldBeSuccess().Enabled.ShouldBeFalse();
+        _child.Audit.Records.Count(r => r.Action.Value == "federation.linkRevoked").ShouldBe(0);
+        _child.AuditGate.Fails = false;
+        await Eventually.UntilAsync(() =>
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            return _child.Audit.Records.Any(r => r.Action.Value == "federation.linkRevoked");
+        }, ct: Ct);
+    }
+
+    [Fact]
+    public async Task FED_U_084_A_revoke_or_delete_that_broke_off_is_finished_by_asking_again()
+    {
+        var (link, text) = await _central.InviteAsync(FederationRole.Central, Ct, _child);
+        var identity = (await AcceptAsync(_child, text)).Identity!.Value;
+
+        // The trust ends first; then the caller is gone, and the identity cannot be written.
+        using var gone = new CancellationTokenSource();
+        _child.Links.Changed += gone.Cancel;
+        _child.Users.FailsOnce = true;
+        await Should.ThrowAsync<InvalidOperationException>(() => _child.Service.RevokeAsync(link.Id, _child.Admin, gone.Token));
+        _child.Links.Changed -= gone.Cancel;
+        (_child.Links.Find(link.Id)!.Link.Status, _child.Users.Get(identity).ShouldBeSuccess().Enabled).ShouldBe((FederationLinkStatus.Revoked, true));
+        (await _child.Service.RevokeAsync(link.Id, _child.Admin, Ct)).ShouldBeSuccess().Status.ShouldBe(FederationLinkStatus.Revoked);
+        _child.Users.Get(identity).ShouldBeSuccess().Enabled.ShouldBeFalse();
+        (await _child.Service.RevokeAsync(link.Id, _child.Admin, Ct)).ShouldFailWith("fed.link.status");
+        _child.Audit.Records.Count(r => r.Action.Value == "federation.linkRevoked").ShouldBe(1);
+
+        // The identity goes first: no account stays behind that no link names.
+        _child.Users.FailsOnce = true;
+        await Should.ThrowAsync<InvalidOperationException>(() => _child.Service.DeleteAsync(link.Id, _child.Admin, Ct));
+        _child.Links.Find(link.Id).ShouldNotBeNull();
+        (await _child.Service.DeleteAsync(link.Id, _child.Admin, Ct)).ShouldBeSuccess();
+        (_child.Links.All.Count, _child.Users.All.Count).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public async Task FED_U_086_A_cluster_invites_only_with_addresses_that_lead_to_each_node()
+    {
+        await using var site = new TestSite("cluster", _clock, options: new FederationOptions());
+        (await site.Service.InviteAsync("x", FederationRole.Child, site.Admin, Ct)).ShouldBeSuccess().Link.ShouldNotBeNull();
+        site.HasOtherNodes = true;
+        (await site.Service.InviteAsync("x", FederationRole.Child, site.Admin, Ct)).ShouldFailWith("fed.addresses.required");
+        _central.HasOtherNodes = true;
+        await _central.InviteAsync(FederationRole.Central, Ct);
     }
 
     private static async Task<FederationLink> AcceptAsync(TestSite site, string text) => (await TryAcceptAsync(site, text)).ShouldBeSuccess();

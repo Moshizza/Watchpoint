@@ -1,13 +1,16 @@
+using System.Collections.Concurrent;
 using System.Net;
-using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Connections;
+using Microsoft.AspNetCore.Connections.Features;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Session;
@@ -23,7 +26,7 @@ internal interface IFederationListener
 }
 
 /// <summary>
-/// The listener other sites connect to (spec FED §4): a port of its own, TLS 1.3, with a certificate of the site CA also when the main port uses one of the
+/// The listener other sites connect to (spec FED §4): a port of its own, with a certificate of the site CA also when the main port uses one of the
 /// customer, in memory and renewed after 2/3 of its validity. A site that shows a certificate must be the other end of a link; only the request to pair
 /// needs none. It is open only while this site has an open invitation or a link that the other site dials.
 /// </summary>
@@ -31,12 +34,19 @@ internal sealed class FederationListener(
     LinkStore links, LinkSessions sessions, LinkStates states, FederationOptions options, ISiteCertificateService certificates, Func<LinkService> service, TimeProvider time, ILoggerFactory loggers)
     : IFederationListener, IAsyncDisposable
 {
+    /// <summary>The most connections at the same time. It stands open to the internet at many sites: whoever opens more takes no memory of the node with them.</summary>
+    public const int MaxConnections = 1_000;
+
+    /// <summary>The most of them from one address (IPv6: one /64), so that one cannot take the places of all others.</summary>
+    public const int MaxConnectionsOfAddress = 50;
+
     private const int MaxRequestBytes = 32_768;
     private const int MaxMessageBytes = 4 * 1024 * 1024;
     private static readonly TimeSpan _validity = TimeSpan.FromDays(90);
 
     private readonly ILogger _logger = loggers.CreateLogger<FederationListener>();
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly ConcurrentDictionary<string, int> _connections = new(StringComparer.Ordinal);
     private WebApplication? _app;
     private X509Certificate2? _certificate;
     private ITimer? _timer;
@@ -44,6 +54,9 @@ internal sealed class FederationListener(
 
     /// <summary>Gets the addresses it is bound to (port 0 gets a free port).</summary>
     public IReadOnlyList<string> Addresses { get; private set; } = [];
+
+    /// <summary>Gets how many connections are open.</summary>
+    public int OpenConnections => _connections.Values.Sum();
 
     /// <summary>The addresses other sites are given: <c>Federation:PublicAddresses</c>, else this machine with the port of each listener.</summary>
     public static IReadOnlyList<string> PublicAddresses(FederationOptions options) => options.PublicAddresses.Count > 0
@@ -131,6 +144,15 @@ internal sealed class FederationListener(
             kestrel.Limits.MaxRequestBodySize = MaxRequestBytes;
             kestrel.Limits.Http2.KeepAlivePingDelay = TimeSpan.FromSeconds(20);
             kestrel.Limits.Http2.KeepAlivePingTimeout = TimeSpan.FromSeconds(20);
+            kestrel.Limits.MaxConcurrentConnections = MaxConnections;
+            kestrel.Limits.MaxConcurrentUpgradedConnections = 0;
+            kestrel.Limits.MaxRequestHeaderCount = 32;
+            kestrel.Limits.MaxRequestHeadersTotalSize = 8_192;
+            kestrel.Limits.MaxRequestLineSize = 2_048;
+            kestrel.Limits.RequestHeadersTimeout = TimeSpan.FromSeconds(10);
+            kestrel.Limits.KeepAliveTimeout = TimeSpan.FromSeconds(30);
+            kestrel.Limits.Http2.MaxStreamsPerConnection = 4;
+            kestrel.Limits.Http2.MaxRequestHeaderFieldSize = 4_096;
             foreach (var url in options.Urls)
             {
                 var uri = new Uri(url);
@@ -142,13 +164,26 @@ internal sealed class FederationListener(
                 kestrel.Listen(Bind(uri.Host), uri.Port, listen =>
                 {
                     listen.Protocols = HttpProtocols.Http1AndHttp2;
+                    listen.Use(next => connection => LimitAsync(next, connection));
                     listen.UseHttps(https =>
                     {
-                        https.SslProtocols = SslProtocols.Tls13;
+                        https.SslProtocols = FederationTls.Protocols;
+                        https.HandshakeTimeout = TimeSpan.FromSeconds(10);
+                        https.OnAuthenticate = (_, tls) => tls.CipherSuitesPolicy = FederationTls.Suites();
                         https.ServerCertificateSelector = (_, _) => Volatile.Read(ref _certificate);
                         https.ClientCertificateMode = ClientCertificateMode.AllowCertificate;
                         https.ClientCertificateValidation = (certificate, _, _) => LinkTrust.Authenticate(certificate, links, time.GetUtcNow()) is not null;
                         https.CheckCertificateRevocation = false;
+                    });
+                    listen.Use(next => connection =>
+                    {
+                        if (connection.Features.Get<ITlsHandshakeFeature>() is { } tls && FederationTls.IsStrong(tls.Protocol, tls.NegotiatedCipherSuite))
+                        {
+                            return next(connection);
+                        }
+
+                        connection.Abort();
+                        return Task.CompletedTask;
                     });
                 });
             }
@@ -180,6 +215,29 @@ internal sealed class FederationListener(
         foreach (var address in Addresses)
         {
             FederationLog.Listening(_logger, address);
+        }
+    }
+
+    private async Task LimitAsync(ConnectionDelegate next, ConnectionContext connection)
+    {
+        var address = AddressWindows.NameOf((connection.RemoteEndPoint as IPEndPoint)?.Address);
+        try
+        {
+            if (_connections.AddOrUpdate(address, 1, (_, n) => n + 1) > MaxConnectionsOfAddress)
+            {
+                connection.Abort();
+                return;
+            }
+
+            await next(connection).ConfigureAwait(false);
+        }
+        finally
+        {
+            // Gone with its last connection: only what is open is remembered, and that has its limit.
+            while (_connections.TryGetValue(address, out var open)
+                && !(open == 1 ? _connections.TryRemove(new KeyValuePair<string, int>(address, 1)) : _connections.TryUpdate(address, open - 1, open)))
+            {
+            }
         }
     }
 

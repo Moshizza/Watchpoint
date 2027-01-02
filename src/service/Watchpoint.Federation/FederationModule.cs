@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal;
 using Watchpoint.Federation.Internal.Links;
@@ -22,11 +23,12 @@ public static class FederationModule
     /// <param name="services">The service collection.</param>
     /// <param name="options">The settings.</param>
     /// <param name="site">Reads the id and the name of this site.</param>
+    /// <param name="hasOtherNodes">Whether this site has several nodes now.</param>
     /// <param name="node">The name of this node.</param>
     /// <param name="version">The product version of this node.</param>
     /// <returns>The same collection.</returns>
-    public static IServiceCollection AddWatchpointFederation(
-        this IServiceCollection services, FederationOptions options, Func<IServiceProvider, (SiteId Id, string Name)> site, string node, string version)
+    public static IServiceCollection AddWatchpointFederation(this IServiceCollection services, FederationOptions options, Func<IServiceProvider, (SiteId Id, string Name)> site,
+        Func<IServiceProvider, bool> hasOtherNodes, string node, string version)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(options);
@@ -34,7 +36,7 @@ public static class FederationModule
         services.AddModuleStorage<FederationDbContext>(FederationDbContext.ModuleName, providers => providers.Add<FederationPostgresDbContext>("postgres"));
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(options);
-        services.AddSingleton(sp => new LocalSite(() => site(sp), node, version));
+        services.AddSingleton(sp => new LocalSite(() => site(sp), () => hasOtherNodes(sp), node, version));
         services.AddSingleton<LinkStore>();
         services.AddSingleton<IFederationLinks>(sp => sp.GetRequiredService<LinkStore>());
         services.AddSingleton<LinkStates>();
@@ -43,6 +45,9 @@ public static class FederationModule
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
         services.AddSingleton<LinkDialer>();
         services.AddSingleton<IPairingClient, PairingClient>();
+        services.AddSingleton(sp => new LinkAudit(sp.GetRequiredService<IAuditSink>(), sp.GetService<IAuditActors>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<LinkAudit>>()));
+        services.AddSingleton<IAuditQueueStatistics>(sp => sp.GetRequiredService<LinkAudit>());
         services.AddSingleton<LinkService>();
         services.AddSingleton(sp => new FederationListener(sp.GetRequiredService<LinkStore>(), sp.GetRequiredService<LinkSessions>(), sp.GetRequiredService<LinkStates>(), options, sp.GetRequiredService<ISiteCertificateService>(),
             sp.GetRequiredService<LinkService>, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILoggerFactory>()));

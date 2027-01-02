@@ -4083,7 +4083,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirm the central site that used an invitation of this site */
+        /** Confirm the site that used an invitation of this one */
         post: operations["Federation_Confirm"];
         delete?: never;
         options?: never;

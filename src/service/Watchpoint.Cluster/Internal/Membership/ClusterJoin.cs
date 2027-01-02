@@ -1,8 +1,8 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Identity.Contracts;
@@ -50,12 +50,10 @@ internal sealed class ClusterJoin(
     /// <summary>The validity of the certificates, as of those a node makes for itself (SEC §7).</summary>
     public static readonly TimeSpan CertificateValidity = TimeSpan.FromDays(730);
 
-    internal const int MaxTrackedAddresses = 10_000;
     private const int MaxNames = 16;
     private const int MaxNameLength = 100;
     private static readonly JsonSerializerOptions _json = JsonSerializerOptions.Web;
-    private readonly ConcurrentDictionary<string, Window> _windows = new(StringComparer.Ordinal);
-    private long _cleaned;
+    private readonly AddressWindows _windows = new(RequestsPerMinute, time);
 
     /// <summary>Creates a token for an administrator.</summary>
     /// <param name="actor">The administrator.</param>
@@ -90,8 +88,8 @@ internal sealed class ClusterJoin(
     /// <returns>The encrypted bundle, or the refusal.</returns>
     public async Task<Result<WrappedJoinBundle>> JoinAsync(Guid tokenId, ReadOnlyMemory<byte> payload, ReadOnlyMemory<byte> proof, IPAddress? client, CancellationToken ct)
     {
-        var address = ClientOf(client);
-        if (!Admit(address, out var retryAfter))
+        var address = AddressWindows.NameOf(client);
+        if (!_windows.Admit(address, out var retryAfter))
         {
             ClusterLog.JoinRefused(logger, address, ClusterErrors.JoinRateLimitedCode);
             return ClusterErrors.JoinRateLimited((int)Math.Ceiling(retryAfter.TotalSeconds));
@@ -237,29 +235,6 @@ internal sealed class ClusterJoin(
     internal static string KeyOf(System.Security.Cryptography.X509Certificates.X509Certificate2 certificate) =>
         Convert.ToHexStringLower(SHA256.HashData(certificate.PublicKey.ExportSubjectPublicKeyInfo()));
 
-    /// <summary>One subscriber, one count: with IPv6 that is a /64, not an address.</summary>
-    internal static string ClientOf(IPAddress? client)
-    {
-        if (client is null)
-        {
-            return "unknown";
-        }
-
-        if (client.IsIPv4MappedToIPv6)
-        {
-            return client.MapToIPv4().ToString();
-        }
-
-        if (client.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
-        {
-            return client.ToString();
-        }
-
-        var bytes = client.GetAddressBytes();
-        Array.Clear(bytes, 8, 8);
-        return new IPAddress(bytes) + "/64";
-    }
-
     private Error? CannotServe() => site.LocalDatabase is { } database ? ClusterErrors.DatabaseLocal(database)
         : !peers.CanLetIn ? ClusterErrors.LogAlone()
         : members().FirstOrDefault(m => m.State != NodeState.Left && m.StandbyUntil < time.GetUtcNow()) is { } unlicensed ? ClusterErrors.NotLicensed(unlicensed.Name)
@@ -277,49 +252,4 @@ internal sealed class ClusterJoin(
 
     private static JsonElement Details(params (string Name, object? Value)[] values) =>
         JsonSerializer.SerializeToElement(values.ToDictionary(v => v.Name, v => v.Value, StringComparer.Ordinal));
-
-    /// <summary>A fixed one-minute window per client address.</summary>
-    private bool Admit(string address, out TimeSpan retryAfter)
-    {
-        var now = time.GetUtcNow();
-        if (_windows.Count >= MaxTrackedAddresses && !_windows.ContainsKey(address))
-        {
-            // Full. It is looked through once a minute at most; until there is room, the addresses that are new share one count.
-            var last = Interlocked.Read(ref _cleaned);
-            if (now.UtcTicks - last < TimeSpan.TicksPerMinute || Interlocked.CompareExchange(ref _cleaned, now.UtcTicks, last) != last)
-            {
-                return Count("others", now, out retryAfter);
-            }
-
-            foreach (var stale in _windows.Where(w => now - w.Value.Start >= TimeSpan.FromMinutes(1)).Select(w => w.Key).ToList())
-            {
-                _windows.TryRemove(stale, out _);
-            }
-        }
-
-        return Count(_windows.Count >= MaxTrackedAddresses ? "others" : address, now, out retryAfter);
-    }
-
-    private bool Count(string address, DateTimeOffset now, out TimeSpan retryAfter)
-    {
-        var window = _windows.GetOrAdd(address, _ => new Window(now));
-        lock (window)
-        {
-            if (now - window.Start >= TimeSpan.FromMinutes(1))
-            {
-                window.Start = now;
-                window.Count = 0;
-            }
-
-            retryAfter = window.Start + TimeSpan.FromMinutes(1) - now;
-            return ++window.Count <= RequestsPerMinute;
-        }
-    }
-
-    private sealed class Window(DateTimeOffset start)
-    {
-        public DateTimeOffset Start { get; set; } = start;
-
-        public int Count { get; set; }
-    }
 }

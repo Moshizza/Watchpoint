@@ -46,4 +46,13 @@ internal static partial class FederationLog
 
     [LoggerMessage(EventId = 3637, Level = LogLevel.Warning, Message = "{Address} did not answer the request to pair: {Reason}")]
     public static partial void PairingFailed(ILogger logger, string address, string reason);
+
+    [LoggerMessage(EventId = 3638, Level = LogLevel.Warning, Message = "The audit did not take a record about a federation link; it is tried again")]
+    public static partial void AuditWaits(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3639, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
+    public static partial void AuditLost(ILogger logger, string action, long lost);
+
+    [LoggerMessage(EventId = 3640, Level = LogLevel.Warning, Message = "Federation link {LinkId} was changed, but the links could not be read again; the next change does it")]
+    public static partial void NotReadAgain(ILogger logger, Exception exception, Guid linkId);
 }

@@ -1429,13 +1429,16 @@
     }
   },
   "fed": {
+    "addresses": {
+      "required": "Ce site a plusieurs nœuds. Indiquez d’abord les adresses par lesquelles les autres sites les atteignent : {setting}."
+    },
     "link": {
       "not_found": "Cette liaison avec un autre site n’existe pas.",
       "status": "Ce n’est pas possible tant que la liaison est dans l’état {status}.",
       "exists": "Il existe déjà une liaison avec {site}.",
       "suspended": "La liaison est suspendue sur l’autre site.",
       "revoked": "Il a été mis fin à la liaison.",
-      "unconfirmed": "Le site enfant n’a pas encore confirmé la liaison.",
+      "unconfirmed": "Le site qui a invité n’a pas encore confirmé la liaison.",
       "unreachable": "Aucune adresse de l’autre site ne répond.",
       "lost": "La connexion avec l’autre site a été perdue.",
       "silent": "L’autre site n’envoie plus rien.",

@@ -27,7 +27,7 @@ public static class FedErrors
     /// <summary>The link was ended at the site that says so.</summary>
     public const string LinkRevokedCode = "fed.link.revoked";
 
-    /// <summary>The administrator of the child has not confirmed the central site yet.</summary>
+    /// <summary>The administrator of the site that invited has not confirmed the other one yet.</summary>
     public const string LinkUnconfirmedCode = "fed.link.unconfirmed";
 
     /// <summary>No address of the other site answers, or it does not know this one.</summary>
@@ -56,6 +56,10 @@ public static class FedErrors
 
     /// <summary>The child does not know this kind of request.</summary>
     public const string RequestUnsupportedCode = "fed.request.unsupported";
+
+    /// <summary>A cluster does not know by which addresses other sites reach its nodes.</summary>
+    /// <returns>The error.</returns>
+    public static Error AddressesRequired() => Error.Conflict("fed.addresses.required", ("setting", "Federation:PublicAddresses"));
 
     /// <summary>There is no such link.</summary>
     /// <param name="id">The link.</param>

@@ -71,7 +71,7 @@ public static class FederationEndpoints
                 ? Versioned(await service.ConfirmAsync(FederationLinkId.From(id), body.Fingerprint, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false))
                 : HttpResults.Problem(error))
             .RequirePermission(Edit).ConfigurationEndpoint().Produces<LinkDto>().WithName("Federation_Confirm")
-            .WithSummary("Confirm the central site that used an invitation of this site");
+            .WithSummary("Confirm the site that used an invitation of this one");
 
         api.MapPost("/links/{id:guid}/suspend", async (Guid id, HttpContext http, [FromServices] LinkService service) =>
                 Versioned(await service.SuspendAsync(FederationLinkId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)))

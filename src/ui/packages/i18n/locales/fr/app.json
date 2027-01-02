@@ -102,7 +102,6 @@
         "providerTested": "Annuaire ou fournisseur de connexion testé",
         "userCreated": "Utilisateur créé",
         "userUpdated": "Utilisateur modifié",
-        "userDisabled": "Utilisateur désactivé",
         "userDeleted": "Utilisateur supprimé",
         "workstationCodeCreated": "Code d’enrôlement de poste créé",
         "workstationEnrolled": "Poste enrôlé",
@@ -153,11 +152,11 @@
         "commented": "Alarme commentée par un script"
       },
       "secrets": {
-        "created": "Secret créé",
-        "replaced": "Secret remplacé",
-        "deleted": "Secret supprimé",
-        "readDenied": "Lecture de secret refusée",
-        "readAggregate": "Lectures de secret"
+        "create": "Secret créé",
+        "replace": "Secret remplacé",
+        "delete": "Secret supprimé",
+        "denied": "Accès au secret refusé",
+        "read": "Lectures de secret"
       },
       "maintenance": {
         "started": "Maintenance démarrée",
@@ -5483,7 +5482,7 @@
       "configurationOtherSite": "Ce nœud est configuré pour le site {node}, mais la base de données appartient au site {database}. Indiquez {database} comme Site:Id dans les paramètres de ce nœud, puis redémarrez-le. Pour un nouveau site, utilisez une base de données vide.",
       "connectionFlooding": "La connexion submerge le pipeline.",
       "connectionReportsLost": "{count, plural, one {# message} other {# messages}} de la connexion {count, plural, one {a été perdu} other {ont été perdus}} depuis le démarrage du nœud, car ils arrivaient plus vite que le nœud ne les traite. Le dernier : {last}.",
-      "federationLinkDown": "Non connectée depuis {since}. {reason, select, unreachable {Aucune adresse de l’autre site ne répond.} lost {La connexion a été perdue.} silent {L’autre site n’envoie plus rien.} suspended {La liaison est suspendue sur l’autre site.} unconfirmed {Le site enfant n’a pas encore confirmé la liaison.} revoked {L’autre site a mis fin à la liaison.} detected {La liaison ramènerait les données d’un site à lui-même.} peer_mismatch {L’autre site n’est pas celui avec lequel la liaison a été créée.} unsupported {Les versions des deux sites sont trop éloignées.} other {Une nouvelle tentative est en cours.}}",
+      "federationLinkDown": "Non connectée depuis {since}. {reason, select, unreachable {Aucune adresse de l’autre site ne répond.} lost {La connexion a été perdue.} silent {L’autre site n’envoie plus rien.} suspended {La liaison est suspendue sur l’autre site.} unconfirmed {Le site qui a invité n’a pas encore confirmé la liaison.} revoked {L’autre site a mis fin à la liaison.} detected {La liaison ramènerait les données d’un site à lui-même.} peer_mismatch {L’autre site n’est pas celui avec lequel la liaison a été créée.} unsupported {Les versions des deux sites sont trop éloignées.} other {Une nouvelle tentative est en cours.}}",
       "federationLinkClock": "L’horloge de l’autre site diffère de {seconds} s de celle de ce site. Vérifiez les réglages de l’heure des deux sites.",
       "connectionSilent": "La connexion n’a rien envoyé depuis longtemps.",
       "connectionState": "La connexion est {state, select, connected {connectée} degraded {dégradée} reconnecting {en reconnexion} faulted {en défaut} other {arrêtée}} depuis {since}.",

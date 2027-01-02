@@ -1,7 +1,5 @@
 using System.Net.Http.Json;
-using System.Net.Security;
 using System.Security.Authentication;
-using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Federation.Contracts;
@@ -25,16 +23,7 @@ internal sealed class PairingClient(TimeProvider time, ILogger<PairingClient> lo
     public async Task<Result<PairAnswer>> PairAsync(Invitation invitation, PairRequest request, CancellationToken ct)
     {
         string? wrong = null;
-        using var handler = new SocketsHttpHandler
-        {
-            AllowAutoRedirect = false,
-            ConnectTimeout = _timeout,
-            SslOptions = new SslClientAuthenticationOptions
-            {
-                EnabledSslProtocols = SslProtocols.Tls13,
-                RemoteCertificateValidationCallback = (_, certificate, _, _) => certificate is X509Certificate2 server && LinkTrust.IsListener(server, invitation.Ca, time.GetUtcNow()),
-            },
-        };
+        using var handler = FederationTls.Handler(server => LinkTrust.IsListener(server, invitation.Ca, time.GetUtcNow()), _timeout);
         using var client = new HttpClient(handler) { Timeout = _timeout, MaxResponseContentBufferSize = 65_536 };
         foreach (var address in invitation.Addresses)
         {

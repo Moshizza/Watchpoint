@@ -1,4 +1,5 @@
 using System.Reflection;
+using Watchpoint.Cluster.Contracts;
 using Watchpoint.Federation;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Hosting;
@@ -22,7 +23,8 @@ public sealed class FederationModule : IWatchpointModule
         {
             var site = sp.GetRequiredService<IRegistryReader>().Site;
             return (site.Id, site.Name.Default);
-        }, context.Node.Node.Name, Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0");
+        }, sp => sp.GetService<IClusterMembership>()?.Members.Count(m => m.State != NodeState.Left) > 1,
+            context.Node.Node.Name, Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0");
         services.AddSingleton<IFederationLicence>(sp => new Licence(sp.GetService<ILicenceGate>()));
         services.AddStartupTask<LoadTask>();
         services.AddStartupTask<ListenTask>();

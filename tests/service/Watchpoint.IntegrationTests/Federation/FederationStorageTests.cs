@@ -24,7 +24,7 @@ public sealed class FederationStorageTests(PostgresContainerFixture postgres) : 
         await using var node = await StartAsync("fed009", new StateModule(), new SchedulingModule(), new HistoryModule(), new EventsModule(), new AuditModule(), new IdentityModule(), new FederationModule());
         var databases = node.Services.GetRequiredService<IDbContextFactory<FederationDbContext>>();
         var links = node.Services.GetRequiredService<LinkStore>();
-        using var other = new LinkStore(databases);
+        using var other = new LinkStore(databases, Microsoft.Extensions.Logging.Abstractions.NullLogger<LinkStore>.Instance);
         var ca = node.Services.GetRequiredService<ISiteCertificateService>().GetCaCertificate().RawData;
         var site = Guid.CreateVersion7();
         LinkRecord Link(Guid peer) => new()

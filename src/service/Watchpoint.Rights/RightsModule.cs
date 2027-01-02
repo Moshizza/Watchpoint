@@ -8,6 +8,7 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal;
 using Watchpoint.Rights.Internal.Adapters;
 using Watchpoint.Rights.Internal.Catalogue;
 using Watchpoint.Audit.Contracts;
@@ -63,13 +64,16 @@ public static class RightsModule
         services.TryAddSingleton(sp => new EscalationGuard(sp.GetRequiredService<IGrantStore>(), sp.GetRequiredService<IRightsUserLookup>(),
             sp.GetRequiredService<IPermissionCatalogue>(), sp.GetRequiredService<RightsEvaluator>(), sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EscalationGuard>>()));
+        services.TryAddSingleton(sp => new RightsAudit(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RightsAudit>>(),
+            sp.GetService<IAuditSink>(), sp.GetService<IAuditActors>()));
+        services.AddSingleton<IAuditQueueStatistics>(sp => sp.GetRequiredService<RightsAudit>());
         services.TryAddSingleton<IRightsDelegation, RightsDelegation>();
         services.TryAddSingleton<BeyondGiver>();
         services.TryAddSingleton(sp => new RightsCopyService(sp.GetRequiredService<IGrantStore>(), sp.GetRequiredService<ICopyDirectory>(),
             sp.GetRequiredService<IUserGroupService>(), sp.GetRequiredService<IPermissionCatalogue>(), sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(),
             sp.GetRequiredService<EscalationGuard>(), sp.GetRequiredService<IRightsPersistence>(), sp.GetService<IQuickEdit>, sp.GetService<IVersionService>,
             sp.GetService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RightsCopyService>>(),
-            sp.GetService<Watchpoint.Configuration.Contracts.IConfigObjectTypeRegistry>()));
+            sp.GetService<Watchpoint.Configuration.Contracts.IConfigObjectTypeRegistry>(), sp.GetRequiredService<RightsAudit>()));
         services.TryAddSingleton<IRightsCopyService>(sp => sp.GetRequiredService<RightsCopyService>());
         services.TryAddSingleton<IDirectoryRightsMapping>(sp => sp.GetRequiredService<RightsCopyService>());
         services.TryAddSingleton<Watchpoint.Identity.Contracts.IDirectoryMappingTarget>(sp =>
@@ -83,7 +87,7 @@ public static class RightsModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, RightsConfigApplier>(sp => new RightsConfigApplier(
             sp.GetRequiredService<GrantStore>(), sp.GetRequiredService<UserGroupService>(), sp.GetRequiredService<IRightsPersistence>(),
             sp.GetRequiredService<EscalationGuard>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<IVersionService>, sp.GetRequiredService<GrantCalendars>(),
-            sp.GetRequiredService<RightsSync>())));
+            sp.GetRequiredService<RightsSync>(), sp.GetRequiredService<RightsAudit>())));
         services.TryAddSingleton(sp => new GrantCalendars(sp.GetRequiredService<GrantStore>(), sp.GetRequiredService<ICopyDirectory>(), sp.GetService<ICalendarUsage>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, GrantCalendars>(sp => sp.GetRequiredService<GrantCalendars>()));
         services.TryAddSingleton(sp => new GrantsObjectType(sp.GetRequiredService<GrantStore>(), sp.GetRequiredService<IPermissionCatalogue>(),

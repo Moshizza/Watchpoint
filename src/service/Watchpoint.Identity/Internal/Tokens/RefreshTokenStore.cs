@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Identity.Internal.Audit;
+using Watchpoint.Identity.Internal.Sessions;
 using Watchpoint.Identity.Internal.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -16,22 +18,25 @@ internal sealed class RefreshTokenStore : IDisposable
     internal static readonly TimeSpan SameMoment = TimeSpan.FromSeconds(10);
 
     private readonly IDbContextFactory<IdentityDbContext> _dbFactory;
-    private readonly ISessionRegistry _sessionRegistry;
+    private readonly SessionRegistry _sessionRegistry;
     private readonly TimeProvider _clock;
     private readonly RefreshTokenOptions _options;
     private readonly ILogger<RefreshTokenStore>? _logger;
+    private readonly IdentityAuditor? _auditor;
 
     // One rotation at a time per presented token in this process; the rotated_at concurrency token covers other nodes.
     private readonly SemaphoreSlim[] _rotationLocks = [.. Enumerable.Range(0, 32).Select(_ => new SemaphoreSlim(1, 1))];
 
     public RefreshTokenStore(
         IDbContextFactory<IdentityDbContext> dbFactory,
-        ISessionRegistry sessionRegistry,
+        SessionRegistry sessionRegistry,
         TimeProvider clock,
         RefreshTokenOptions? options = null,
-        ILogger<RefreshTokenStore>? logger = null)
+        ILogger<RefreshTokenStore>? logger = null,
+        IdentityAuditor? auditor = null)
     {
         _logger = logger;
+        _auditor = auditor;
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
         _sessionRegistry = sessionRegistry ?? throw new ArgumentNullException(nameof(sessionRegistry));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
@@ -136,7 +141,7 @@ internal sealed class RefreshTokenStore : IDisposable
         {
             if (!await IsOpenSessionOfAsync(db, tokenEntity.SessionId, client, ct).ConfigureAwait(false))
             {
-                return await ReuseDetectedAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
+                return await ReuseDetectedAsync(tokenEntity.SessionId, client).ConfigureAwait(false);
             }
 
             // The tabs of a browser share one cookie, so there the new token may even have been used by then.
@@ -148,7 +153,7 @@ internal sealed class RefreshTokenStore : IDisposable
 
             if (lost is null || now > tokenEntity.ExpiresAt)
             {
-                return await ReuseDetectedAsync(tokenEntity.SessionId, ct).ConfigureAwait(false);
+                return await ReuseDetectedAsync(tokenEntity.SessionId, client).ConfigureAwait(false);
             }
         }
 
@@ -241,9 +246,12 @@ internal sealed class RefreshTokenStore : IDisposable
         && session.RevokedAt is null && !_sessionRegistry.IsRevoked(id)
         && !await db.Sessions.AnyAsync(s => s.Id == id && s.RevokedAt != null, ct).ConfigureAwait(false);
 
-    private async Task<Error> ReuseDetectedAsync(SessionId sessionId, CancellationToken ct)
+    private async Task<Error> ReuseDetectedAsync(SessionId sessionId, ClientContext client)
     {
-        await _sessionRegistry.RevokeAsync(sessionId, "Refresh token reuse detected", null, ct).ConfigureAwait(false);
+        // The same token presented again and again is one entry: who has it needs no account to send it.
+        await _sessionRegistry.EndAsync(sessionId, "Refresh token reuse detected",
+            ended => _auditor?.SessionEndedAsync("identity.tokenTheftDetected", IdentityAuditOutcome.Failure, IdentityAuditSeverity.Sensitive, null, ended, client.Kind.ToString(),
+                client.RemoteIp?.ToString()) ?? ValueTask.CompletedTask, CancellationToken.None).ConfigureAwait(false);
         if (_logger is not null)
         {
             IdentityLog.RefreshTokenReuse(_logger, sessionId.ToString());

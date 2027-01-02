@@ -1429,13 +1429,16 @@
     }
   },
   "fed": {
+    "addresses": {
+      "required": "This site has several nodes. Set the addresses by which other sites reach them first: {setting}."
+    },
     "link": {
       "not_found": "There is no such link to another site.",
       "status": "This is not possible while the link is {status}.",
       "exists": "There is already a link with {site}.",
       "suspended": "The link is switched off at the other site.",
       "revoked": "The link has been ended.",
-      "unconfirmed": "The child site has not confirmed the link yet.",
+      "unconfirmed": "The site that invited has not confirmed the link yet.",
       "unreachable": "No address of the other site answers.",
       "lost": "The connection to the other site was lost.",
       "silent": "The other site sent nothing any more.",

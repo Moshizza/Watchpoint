@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
@@ -42,12 +43,13 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
     private readonly Func<IVersionService?> _versions;
     private readonly CopyDocuments? _documents;
     private readonly IAuditSink? _audit;
+    private readonly RightsAudit _changes;
     private readonly TimeProvider _time;
     private readonly ILogger<RightsCopyService> _logger;
 
     public RightsCopyService(IGrantStore grants, ICopyDirectory users, IUserGroupService groups, IPermissionCatalogue catalogue, IRegistryReader registry,
         EscalationGuard guard, IRightsPersistence persistence, Func<IQuickEdit?> quickEdit, Func<IVersionService?> versions, IAuditSink? audit, TimeProvider time,
-        ILogger<RightsCopyService> logger, IConfigObjectTypeRegistry? types = null)
+        ILogger<RightsCopyService> logger, IConfigObjectTypeRegistry? types = null, RightsAudit? changes = null)
     {
         _grants = grants;
         _users = users;
@@ -60,6 +62,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
         _versions = versions;
         _documents = types is null ? null : new CopyDocuments(types);
         _audit = audit;
+        _changes = changes ?? new RightsAudit(time, NullLogger<RightsAudit>.Instance);
         _time = time;
         _logger = logger;
     }
@@ -127,6 +130,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
             var allowed = _guard.RequireEditRights(actor);
             if (!allowed.IsSuccess)
             {
+                await _changes.RefusedAsync(actor, null, allowed.Error, "copy").ConfigureAwait(false);
                 return allowed.Error;
             }
 
@@ -186,6 +190,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
                 var edit = _guard.CanEdit(actor, user);
                 if (!edit.IsSuccess)
                 {
+                    await _changes.RefusedAsync(actor, user, edit.Error, "copy").ConfigureAwait(false);
                     return edit.Error;
                 }
             }
@@ -325,6 +330,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
             var changed = existing.Count - kept.Count + (merged.Count - kept.Count);
             if (changed == 0 || await _grants.TryReplaceAsync(user, merged, basedOn, ct).ConfigureAwait(false))
             {
+                await _changes.GrantsChangedAsync(null, user, existing, merged, "directory").ConfigureAwait(false);
                 return unknown is null ? changed : unknown;
             }
         }

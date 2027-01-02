@@ -39,6 +39,7 @@ public enum IdentityAuditSeverity
 /// <param name="Severity">The severity.</param>
 /// <param name="Details">Action-specific details (client kind, method, session id, remote IP…); values are plain text, never secrets.</param>
 /// <param name="At">When it happened.</param>
+/// <param name="RecordId">For what two nodes may see at the same time: a record with an id is stored once.</param>
 public sealed record IdentityAuditRecord(
     string Action,
     IdentityAuditOutcome Outcome,
@@ -47,7 +48,8 @@ public sealed record IdentityAuditRecord(
     string? Reason,
     IdentityAuditSeverity Severity,
     IReadOnlyDictionary<string, string?> Details,
-    DateTimeOffset At);
+    DateTimeOffset At,
+    Guid? RecordId = null);
 
 /// <summary>
 /// Receives the audit records of the identity module. The audit module (AUD, T3.06) replaces the default implementation,

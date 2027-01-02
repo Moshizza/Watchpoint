@@ -9,7 +9,8 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Rights.Internal.Groups;
 
 /// <summary>User groups: organisation only, no rights (spec RGT §7).</summary>
-internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEvaluator evaluator, IUserBulkActions bulk, TimeProvider time, IRightsChangedSink? sink = null)
+internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEvaluator evaluator, IUserBulkActions bulk, TimeProvider time, IRightsChangedSink? sink = null,
+    RightsAudit? audit = null)
     : IUserGroupService, IDisposable
 {
     private static readonly PermissionCode EditUsers = PermissionCode.FromTrusted("config.users.edit");
@@ -90,6 +91,7 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
         var group = new UserGroup(UserGroupId.New(), name, description, [.. members.Distinct()], [.. managers.Distinct()], 1);
         await persistence.SaveGroupAsync(group, ct).ConfigureAwait(false);
         SetCommitted([group], []);
+        await RecordAsync(actor, null, group).ConfigureAwait(false);
         return group;
     }
 
@@ -127,6 +129,7 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
             return CommonErrors.VersionConflict(expectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), now.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
 
+        await RecordAsync(actor, group, updated).ConfigureAwait(false);
         return updated;
     }
 
@@ -167,7 +170,10 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
                 Version = group.Version + 1,
             };
             // When another node changed the group meanwhile, it was read again: once more on top of that.
-            await TrySaveAsync(updated, ct).ConfigureAwait(false);
+            if (await TrySaveAsync(updated, ct).ConfigureAwait(false))
+            {
+                await RecordAsync(null, group, updated).ConfigureAwait(false);
+            }
         }
 
         return missing;
@@ -181,13 +187,14 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
         }
 
         using var lease = await LockAsync(ct).ConfigureAwait(false);
-        if (!_groups.ContainsKey(id))
+        if (!_groups.TryGetValue(id, out var group))
         {
             return RightsErrors.GroupNotFound(id);
         }
 
         await persistence.DeleteGroupAsync(id, ct).ConfigureAwait(false);
         SetCommitted([], [id]);
+        await RecordAsync(actor, group, null).ConfigureAwait(false);
         return Result.Success();
     }
 
@@ -232,6 +239,9 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
         SetCommitted([group], []);
         return true;
     }
+
+    private ValueTask RecordAsync(UserId? actor, UserGroup? before, UserGroup? after) =>
+        audit?.GroupChangedAsync(actor, before, after, actor is null ? "directory" : "api") ?? ValueTask.CompletedTask;
 
     private bool CanEdit(UserId actor) => evaluator.HasPermission(actor, EditUsers, time.GetUtcNow());
 

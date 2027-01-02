@@ -1,5 +1,3 @@
-using System.Net.Security;
-using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Grpc.Core;
@@ -135,19 +133,9 @@ internal sealed class LinkDialer(LinkStore links, LinkSessions sessions, LinkSta
         var reason = FedErrors.LinkUnreachableCode;
         foreach (var address in entry.Link.Addresses)
         {
-            using var handler = new SocketsHttpHandler
-            {
-                ConnectTimeout = TimeSpan.FromSeconds(10),
-                KeepAlivePingDelay = TimeSpan.FromSeconds(20),
-                KeepAlivePingTimeout = TimeSpan.FromSeconds(20),
-                SslOptions = new SslClientAuthenticationOptions
-                {
-                    EnabledSslProtocols = SslProtocols.Tls13,
-                    ClientCertificates = [certificate],
-                    LocalCertificateSelectionCallback = (_, _, _, _, _) => certificate,
-                    RemoteCertificateValidationCallback = (_, server, _, _) => server is X509Certificate2 s && LinkTrust.IsListener(s, entry.PeerCa!, time.GetUtcNow()),
-                },
-            };
+            using var handler = FederationTls.Handler(server => LinkTrust.IsListener(server, entry.PeerCa!, time.GetUtcNow()), TimeSpan.FromSeconds(10), certificate);
+            handler.KeepAlivePingDelay = TimeSpan.FromSeconds(20);
+            handler.KeepAlivePingTimeout = TimeSpan.FromSeconds(20);
             using var channel = GrpcChannel.ForAddress(address, new GrpcChannelOptions { HttpHandler = handler, MaxReceiveMessageSize = MaxMessageBytes, MaxSendMessageSize = MaxMessageBytes });
             try
             {

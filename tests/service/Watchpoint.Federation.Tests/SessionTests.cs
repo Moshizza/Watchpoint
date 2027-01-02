@@ -300,11 +300,8 @@ public sealed class SessionTests
         var reachable = (invitation with { Addresses = [.. before ?? [], .. inviting.Listener.Addresses] }).Write();
         invited.First.Dialer.Start();
         (await invited.Service.AcceptAsync(reachable, "a link", LinkTrust.Fingerprint(invitation.Ca), invited.Admin, Ct)).ShouldBeSuccess();
-        if (role == FederationRole.Child)
-        {
-            await DisconnectedAsync(invited, FedErrors.LinkUnconfirmedCode);
-            (await inviting.Service.ConfirmAsync(link.Id, invited.Fingerprint, inviting.Admin, Ct)).ShouldBeSuccess();
-        }
+        await DisconnectedAsync(invited, FedErrors.LinkUnconfirmedCode);
+        (await inviting.Service.ConfirmAsync(link.Id, invited.Fingerprint, inviting.Admin, Ct)).ShouldBeSuccess();
 
         return link.Id;
     }
@@ -314,6 +311,7 @@ public sealed class SessionTests
         var (central, child) = (new TestSite("head-office", _clock), new TestSite("plant", _clock));
         var (link, text) = await central.InviteAsync(FederationRole.Central, Ct, child);
         (await child.Service.AcceptAsync(text, "a link", central.Fingerprint, child.Admin, Ct)).ShouldBeSuccess();
+        (await central.Service.ConfirmAsync(link.Id, child.Fingerprint, central.Admin, Ct)).ShouldBeSuccess();
         return new Pair(central, child, link.Id);
     }
 

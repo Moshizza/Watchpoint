@@ -11,7 +11,7 @@ public sealed record FederationOptions
 
     /// <summary>
     /// Gets the addresses other sites reach this one by (<c>Federation:PublicAddresses</c>), in the order they try them, of every node. Empty:
-    /// <c>https://&lt;machine&gt;:&lt;port&gt;</c> of each listener.
+    /// <c>https://&lt;machine&gt;:&lt;port&gt;</c> of each listener; in a cluster of several nodes it must be set before this site can invite.
     /// </summary>
     public IReadOnlyList<string> PublicAddresses { get; init; } = [];
 
