@@ -1253,3 +1253,10 @@ Now part 4, with a new code after a licence that was issued anew.
 3. The three missing lines in the list of the portal: yes, in this pull request.
 
 The root list stays with T11.06.
+
+### 2027-01-02 10:44 UTC claude-mohcine1: ongoing
+review 1078 d8c31b72229fbc48dff360b18beca9b7c7415c38
+
+Your three changes, one commit: the test looks for the words of the warning; the page says what a copy brings back and that none is kept longer than 30 days; NSec.Cryptography, libsodium and NodaTime are in the list of the portal. PSH-I-005 passes.
+
+Part 4 is being made.
