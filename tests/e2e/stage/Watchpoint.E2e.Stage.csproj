@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- Stages what an end-to-end node needs and the build does not produce (Architecture/tests/e2e-scenarios.md §1):
-       the simulator as a builtin package signed with a fresh development key, and that key's public half.
+       the connectors of the scenarios as builtin packages signed with a fresh development key, and that key's public half.
        Run once per harness run by tests/e2e/harness/global-setup.ts. With "secret" it does what the set-up of a site does with
        the password of the database (tests/e2e/harness/cluster.ts). -->
   <PropertyGroup>
@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Simulator/Watchpoint.Integration.Simulator.csproj" />
+    <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Snmp/Watchpoint.Integration.Snmp.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
     <ProjectReference Include="../../service/Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
   </ItemGroup>

@@ -40,6 +40,7 @@ export { clearMail, mailServer, mailTo, testMailChannel, type Mail } from './mai
 export { mediaPrograms, videoSettings } from './media.ts';
 export { Authenticator } from './mfa.ts';
 export { commonAllowedErrors, nodeUrl, startNode, type RunningNode, type StartNodeOptions } from './node.ts';
+export { remoteDevice, RemoteSite, remoteSettings } from './remote.ts';
 export { SmsProvider, type Sms } from './sms.ts';
 export { Wpsim, wpsimUrl } from './wpsim.ts';
 

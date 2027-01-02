@@ -57,3 +57,40 @@ services:
       interval: 1s
       timeout: 3s
       retries: 60
+  # The other site of E-034 (harness/remote.ts). Toxiproxy is the way from it to the node, whose ports are on loopback: so it
+  # runs in the network of the machine. Its two listeners are open to the containers; behind them the node asks who comes.
+  remote-link:
+    image: ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa
+    profiles: [remote]
+    network_mode: host
+    command: ['-host=127.0.0.1', '-port=18474']
+  remote-host:
+    # Another machine: the host program as it was built, on the .NET runtime.
+    image: mcr.microsoft.com/dotnet/runtime:10.0-noble@sha256:5248d1fe87c7a74753b99db96a1509850cd22329285e614a2b58a21956ab785d
+    profiles: [remote]
+    networks: [remote-site]
+    extra_hosts: ['host.docker.internal:host-gateway']
+    entrypoint: [dotnet, /opt/integration-host/Watchpoint.IntegrationHost.dll]
+    command: [run, --data, /data]
+    volumes:
+      - ../../../src/service/Watchpoint.Host/bin/Release/net10.0/integration-host:/opt/integration-host:ro
+      - remote-host:/data
+  remote-device:
+    # A net-snmp agent with a second port, which a scenario takes down (NET_ADMIN, in its own network only).
+    image: python:3.12-alpine@sha256:e064671ca452259bab50e8e2c7bd896e39e9a343bb06ca25234adf6fe18d0fc7
+    profiles: [remote]
+    networks: [remote-site, remote-lan]
+    cap_add: [NET_ADMIN]
+    entrypoint: [sh, -c]
+    command: ['apk add --no-cache net-snmp net-snmp-tools >/dev/null && exec snmpd -f -Lo -C -c /etc/snmp/snmpd.conf']
+    volumes: ['../fixtures/snmp/snmpd.conf:/etc/snmp/snmpd.conf:ro']
+    healthcheck:
+      test: ['CMD-SHELL', 'snmpget -v2c -c public 127.0.0.1 1.3.6.1.2.1.1.5.0']
+      interval: 1s
+      timeout: 3s
+      retries: 60
+networks:
+  remote-site:
+  remote-lan:
+volumes:
+  remote-host:

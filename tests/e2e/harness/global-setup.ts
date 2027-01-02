@@ -28,7 +28,7 @@ function pnpm(args: string[]): [string, string[]] {
 
 /**
  * Once per run (e2e-scenarios §1): compose stack up; node, staging tool and wpsim built from source (Release);
- * the simulator staged as a builtin package signed with a fresh development key; desktop UI bundle and shell
+ * the connectors of the scenarios staged as builtin packages signed with a fresh development key; desktop UI bundle and shell
  * built. `E2E_SKIP_BUILD=1` reuses existing build outputs (local iterations; CI always builds).
  */
 export default async function globalSetup(config: FullConfig): Promise<void> {
@@ -63,7 +63,7 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     await step('install Electron binary', process.execPath, ['node_modules/electron/install.js'], desktopShell);
   }
 
-  await step('stage simulator package', 'dotnet', [stageDll, stageDir]);
+  await step('stage connector packages', 'dotnet', [stageDll, stageDir, join(repoRoot, 'src/integrations')]);
   await rm(uiRootDir, { recursive: true, force: true });
   await mkdir(uiRootDir, { recursive: true });
   await symlink(desktopUiDist, join(uiRootDir, 'desktop'), 'dir');
