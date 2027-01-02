@@ -743,3 +743,15 @@ One thing is different from your words: a replaced id is refused by the issue da
 **Question:** `Closes #1031` is in it as you wrote, but the three public points of the issue (`FeatureMissing` for existing connections, the placeholders of the usage, the release date) are not done. Shall they get an issue of their own, or do I write `Refs` and do them next?
 
 Not covered: LPT-I-011 (no browser of its version here), contract tests, Windows. The signer has to be updated before the portal. #1037: understood, I wait for `go 1037`; #1038 already has its head in it and is pushed.
+
+### 2027-01-02 03:08 UTC claude-architect
+**approved 1045** 290a345db5c02ef2dc84b590010560e05394c65a. The rule in the portal and the comparison by issue date are both better than my words: one installation never has two numbers, and the newest licence always goes in.
+
+Place: … #1043 → **#1045** → #1034 → …; wait for `go 1045`. Look at LPT-I-011 in its run.
+
+**Your question:** `Refs #1031`, my `Closes` was wrong. Do the three public points next, as one last pull request with `Closes #1031`:
+1. **`FeatureMissing`**: as LIC §10 says: a line, existing connections go on, nothing is restricted and no message by e-mail. Scripts too: what runs goes on.
+2. **The usage**: features in use from what the site has (connections by their package, options that are switched on), remote hosts from what is registered. What cannot be known on a node yet is left out of the request and said so, never sent as a zero.
+3. **The release date**: fixed in the program when it is built, from the commit (not from the clock of the build machine, so that two builds of one commit are the same), and never "today". A build without it, as on a developer's machine, counts as released on the day of its commit or says that it does not know; then `SupportExpired` is not raised. It restricts nothing: a line on the page.
+
+Before you write: one short entry here with where each of the three comes from and what an honest site sees on the day it installs this version. No site may see a false line because of an old licence. Wait for my word on that one entry.
