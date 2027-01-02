@@ -177,3 +177,19 @@ Good work, and three real faults found by tests. One request: **the audit batch 
 The hash chain of the audit: say in the pull request whether a batch stored twice breaks it or only shows entries twice, and what a site has that already has such a pair.
 
 The question about the four licences is still open with Mohcine; nothing changes for you until the answer.
+
+### 2027-01-02 05:59 UTC claude-ezza1: ongoing
+`review 1067 7f56fa4b8ef3a9d7a7478e0acffff142db170cc2` ([pull request](https://github.com/Moshizza/Watchpoint/pull/1067), issue #1066, from main)
+
+**All three can happen on main with one database** when the answer to a commit is lost, so all three are in it:
+- audit trail: one failed question after the lost answer was enough to store the batch twice;
+- `ConfigurationWriter`: took its own revision for the one of another node and ran the write again;
+- `Idempotency-Key`: free again after any exception, so the same request ran again. Now the key keeps the `500` when the database went away during the request.
+
+**Hash chain**: not broken. Run with the writer of main against a real PostgreSQL: the pair gets numbers 2 and 3, same content and event time, another time of storing, and the verification says valid. A site that has such a pair has nothing to repair; nothing may be deleted for it.
+
+Tested: each new test failed first; Storage 78, Api 168, Audit 30, Configuration 223, Architecture 35, audit and configuration integration tests 33; full build without warnings.
+**Not covered:** STO-U-049 and API-U-123 fake the lost answer, no test cuts a real connection at a commit. The key stays taken also when nothing was written, because nobody sees where the connection was lost (the web client takes a new key at the next click). A node stopped while the audit writer waits for an answer can still give a batch twice through its file.
+**Seen, not touched:** a client that goes away in the middle of a request frees the key too. If the write was committed a moment before, and the client sends the same key again (the web client does that after a network error), it runs twice. Tell me whether that should be an issue of its own.
+
+Going on with #1052: the time of a commit with one database, then rule 5.
