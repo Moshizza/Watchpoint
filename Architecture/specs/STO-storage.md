@@ -449,6 +449,7 @@ There is one mechanism for all of them, in the configuration database.
 | `Synoptics` | `wp_synoptics`: `documents` | |
 | `Automations` | `wp_automations`: `definitions` | |
 | `Scripts` | `wp_scripting`: `scripts`, `http_endpoints` | |
+| `Federation` | `wp_federation`: `links` | |
 | `Identity` | `wp_identity`: `users` | `last_sign_in_at`, `row_version`, `updated_at`: a sign-in writes them |
 
 **Not in the list** (STO-I-020 fails for a table that is in neither):

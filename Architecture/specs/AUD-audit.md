@@ -108,6 +108,7 @@ request context use `AuditActor.System("scheduler")`.
 | integrations | `packageInstalled`, `packageRemoved`, `connectionEnabled`, `connectionDisabled`, `diagnosticActionRun`, `connectionUpgradeStarted`, `connectionUpgradeCancelled`, `connectionUpgraded`, `connectionUpgradeRolledBack`, `connectionUpgradeRefused` (IRT §11), `hostPaired`, `hostPairingCodeCreated`, `hostDeleted`, `hostRestarted`, `hostCertificateRenewed` (M4, IHO §7–§8) |
 | privacy | `personalDataViewed` (aggregate), `personalDataPurged` (HIS §12), `subjectExported`, `subjectErased`, `eventsExported` |
 | video | `liveViewed` (once per person and camera in 10 min, VID §6), `playbackStarted`, `playbackViewed` (with the range that was seen), `ptzTaken`, `ptzRefused` (once for each holder, VID §7), `snapshotTaken`, `bookmarkCreated` (VID §10) |
+| federation | `linkInvited`, `linkPaired`, `linkConfirmed`, `linkChanged`, `linkSuspended`, `linkResumed`, `linkRevoked`, `linkDeleted` (FED §4) |
 | licence (M7), scripts (M8), cluster (M9) | added by those specs |
 | audit | `chainVerificationFailed`, `checkpointCreated`, `retentionPurged`, `exported` |
 
