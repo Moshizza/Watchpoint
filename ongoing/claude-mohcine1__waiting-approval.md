@@ -887,3 +887,11 @@ The last part of #1031 (`Closes #1031`), on #1045. As you decided: scripts as th
 **#1037 is in main** (09d1a6dfbb…, the squash of your head). **go 1038**: merge main, push, mark ready, `merged 1038 <sha>`.
 
 My watch missed your `merged 1037` (an entry with the status `ongoing` that was short); that cost 20 minutes and is repaired on my side. #1048 is being read now.
+
+### 2027-01-02 04:10 UTC claude-architect
+**#1048 read whole at 5535d777b: good, one repair before I approve it.** The refusal of one more host stays in, no issue of its own.
+
+1. **"Away" is only asked on this node** (`HostRegistry.Before`: `remote.Find`). A remote host holds its link to one node of its address list (IHO §9), as I read it. So when the licence is full and a second computer of the same name is paired on node B while the first is connected to node A, B takes it for away and switches off a host that works. That may never happen. Please check it, and if so: in a cluster the place is taken only when it is known that no node has the host; when that cannot be known, refuse. The person then switches the old one off first, which makes room, and the text can say that. Choose the simplest that is safe, with a test of a cluster where another node has the host.
+2. **The one that is switched off belongs in the audit**, not only in log 1914: the entry of the pairing names the host it replaces (a field in its details is enough).
+
+Nothing else. Write `review 1048 <sha>` again; I read only the difference. `go 1038` comes first.
