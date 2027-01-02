@@ -11,6 +11,7 @@ using Shouldly;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Requests;
+using Watchpoint.Portal.Review;
 using Watchpoint.Portal.Storage;
 using Xunit;
 
@@ -78,6 +79,26 @@ public sealed class IntakeTests(PortalDatabase database)
         SiteDocuments.Request(stored.Document).Nodes[0].Footprint.Get(FootprintComponentKind.Cpu).ShouldBe(good.Nodes[0].Footprint.Get(FootprintComponentKind.Cpu));
         (await portal.WithDbAsync(db => db.Installations.SingleAsync(PortalHarness.Ct))).CustomerId.ShouldBe(bank.Id);
         (await portal.AuditAsync(good.RequestId)).ShouldBe(["request.received"]);
+    }
+
+    /// <summary>A site leaves out what it does not know yet; that is no zero, and nothing is above an order because of it.</summary>
+    [Fact]
+    public async Task LPT_U_138_A_request_and_a_check_in_may_leave_out_the_remote_hosts_and_the_features()
+    {
+        await using var portal = await PortalHarness.StartAsync(database);
+        using var site = new TestSite(portal);
+        var request = site.Request("code") with { Usage = TestSite.Usage with { RemoteHosts = null, Features = null } };
+        LicenceRequestFile.Canonical(request).ShouldNotContain("remoteHosts");
+        var read = SiteDocuments.ReadRequest(site.File(request))!.Value.Request;
+        (read.Usage.RemoteHosts, read.Usage.Features, read.Usage.DeviceUnits).ShouldBe((null, null, 12.5m));
+        new LicenceContent("essential", new LicenceQuotas(DeviceUnits: 100, RemoteHosts: 0), []).ExceededBy(read.Usage).ShouldBeEmpty();
+
+        var checkIn = site.CheckIn("L-1");
+        checkIn["usage"]!.AsObject().Remove("remoteHosts");
+        checkIn["usage"]!.AsObject().Remove("features");
+        SiteDocuments.ReadCheckIn(site.Sign(checkIn)).ShouldNotBeNull();
+        checkIn["usage"]!.AsObject().Remove("nodes");
+        SiteDocuments.ReadCheckIn(site.Sign(checkIn)).ShouldBeNull();
     }
 
     [Fact]

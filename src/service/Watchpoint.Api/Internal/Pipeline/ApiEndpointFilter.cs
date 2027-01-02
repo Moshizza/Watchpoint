@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Internal.Idempotency;
 using Watchpoint.Kernel.Results;
@@ -148,7 +149,36 @@ internal static partial class ApiEndpointFilter
         context.Request.Body.Position = 0;
         var route = RouteOf(context);
         var request = new IdempotencyRequest(user.UserId, key, context.Request.Method, route + " " + context.Request.Path.Value, hash);
-        var begin = await store.BeginAsync(request, context.RequestAborted).ConfigureAwait(false);
+
+        // The request is here as a whole. From now on a client that goes away ends nothing.
+        var client = context.RequestAborted;
+        client.ThrowIfCancellationRequested();
+        using var work = new WorkToken(client, context.RequestServices.GetService<IHostApplicationLifetime>()?.ApplicationStopping ?? CancellationToken.None);
+        context.RequestAborted = work.Token;
+        for (var i = 0; i < invocation.Arguments.Count; i++)
+        {
+            // The handler's token was bound before the filters ran.
+            if (invocation.Arguments[i] is CancellationToken bound && bound == client)
+            {
+                invocation.Arguments[i] = work.Token;
+            }
+        }
+
+        try
+        {
+            return await RunAsync(invocation, next, store, request, time, work.Token, client).ConfigureAwait(false);
+        }
+        finally
+        {
+            context.RequestAborted = client;
+        }
+    }
+
+    private static async ValueTask<object?> RunAsync(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next, IIdempotencyStore store, IdempotencyRequest request, TimeProvider time,
+        CancellationToken work, CancellationToken client)
+    {
+        var context = invocation.HttpContext;
+        var begin = await store.BeginAsync(request, work).ConfigureAwait(false);
         switch (begin.Kind)
         {
             case IdempotencyBeginKind.Mismatch:
@@ -159,9 +189,12 @@ internal static partial class ApiEndpointFilter
                 return new ReplayResult(begin.Response!);
         }
 
+        byte[] body;
+        var done = false;
         try
         {
             var result = await next(invocation).ConfigureAwait(false);
+            done = true;
             var original = context.Response.Body;
             using var buffer = new MemoryStream();
             context.Response.Body = buffer;
@@ -174,7 +207,7 @@ internal static partial class ApiEndpointFilter
                 context.Response.Body = original;
             }
 
-            var body = buffer.ToArray();
+            body = buffer.ToArray();
 
             // A write that met another one wrote nothing and may be sent again, with its key too.
             if (context.Response.StatusCode < 500 && !(result is ProblemResult refused && WriteCollision.IsAnswer(refused.Error)))
@@ -194,13 +227,10 @@ internal static partial class ApiEndpointFilter
             {
                 await store.AbandonAsync(request, CancellationToken.None).ConfigureAwait(false);
             }
-
-            await original.WriteAsync(body, context.RequestAborted).ConfigureAwait(false);
-            return Results.Empty;
         }
-        catch (Exception ex) when (LostConnection.Is(ex))
+        catch (Exception ex) when (done || work.IsCancellationRequested || LostConnection.Is(ex))
         {
-            // It may be written: the same key must not run it again. It gets this answer again, or "in progress" when not even that can be stored.
+            // It may be written (also when the node stopped in the middle of it): the same key must not run it again. It gets this answer again, or "in progress" when not even that can be stored.
             await KeepAsync(store, request, context, Error.Internal(ex.GetType().Name), time).ConfigureAwait(false);
             throw;
         }
@@ -209,6 +239,48 @@ internal static partial class ApiEndpointFilter
             await store.AbandonAsync(request, CancellationToken.None).ConfigureAwait(false);
             throw;
         }
+
+        if (!client.IsCancellationRequested)
+        {
+            await context.Response.Body.WriteAsync(body, client).ConfigureAwait(false);
+        }
+
+        return Results.Empty;
+    }
+
+    /// <summary>
+    /// What ends the work of a request with a key: not that its client went away, but that the connection is gone <em>and</em> the node stops. A stopping node lets its
+    /// requests finish and drops their connections only when its time is over.
+    /// </summary>
+    private sealed class WorkToken : IDisposable
+    {
+        private readonly CancellationTokenSource _source = new();
+        private readonly CancellationTokenRegistration _gone;
+        private readonly CancellationTokenRegistration _stopping;
+
+        public WorkToken(CancellationToken client, CancellationToken stopping)
+        {
+            void End()
+            {
+                if (client.IsCancellationRequested && stopping.IsCancellationRequested)
+                {
+                    _source.Cancel();
+                }
+            }
+
+            _gone = client.Register(End);
+            _stopping = stopping.Register(End);
+        }
+
+        public CancellationToken Token => _source.Token;
+
+        public void Dispose()
+        {
+            // Waits for a callback that runs, so that it does not meet a disposed source.
+            _gone.Dispose();
+            _stopping.Dispose();
+            _source.Dispose();
+        }
     }
 
     private static async Task KeepAsync(IIdempotencyStore store, IdempotencyRequest request, HttpContext context, Error error, TimeProvider time)
@@ -216,6 +288,10 @@ internal static partial class ApiEndpointFilter
         var original = context.Response.Body;
         using var buffer = new MemoryStream();
         context.Response.Body = buffer;
+
+        // The answer is written although the work was ended.
+        var ended = context.RequestAborted;
+        context.RequestAborted = CancellationToken.None;
         try
         {
             await ProblemDetailsWriter.WriteAsync(context, error).ConfigureAwait(false);
@@ -229,6 +305,7 @@ internal static partial class ApiEndpointFilter
         }
         finally
         {
+            context.RequestAborted = ended;
             context.Response.Body = original;
             context.Response.Clear();
         }

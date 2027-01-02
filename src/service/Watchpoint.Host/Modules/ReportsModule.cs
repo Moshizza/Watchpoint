@@ -27,6 +27,7 @@ public sealed class ReportsModule : IWatchpointModule
         }
 
         services.TryAddSingleton<ISchedulePause>(sp => new LicencePause(sp.GetService<ILicenceGate>()));
+        services.AddSingleton<IOptionUsage, Use>();
         services.AddWatchpointReports(NodeId.From(context.Node.Node.Id));
         services.AddStartupTask<ReportsStartupTask>();
         services.AddStartupTask<ReportSchedulesStartupTask>();
@@ -61,6 +62,14 @@ public sealed class ReportsModule : IWatchpointModule
     private sealed class LicencePause(ILicenceGate? licence) : ISchedulePause
     {
         public bool Paused => licence?.ReportSchedulesPaused == true;
+    }
+
+    /// <summary>What the licence counts as a use of schedules (spec LIC §6).</summary>
+    private sealed class Use(IReportSchedules schedules) : IOptionUsage
+    {
+        public string OptionKey => "opt.reports.scheduled";
+
+        public async Task<OptionUse?> LookAsync(CancellationToken ct) => new(await schedules.AnyEnabledAsync(ct));
     }
 
     /// <summary>The schedules as triggers of SCH.</summary>

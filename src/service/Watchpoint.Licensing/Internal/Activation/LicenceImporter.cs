@@ -103,6 +103,14 @@ internal sealed class LicenceImporter(
                 return Error.Create(ErrorKind.Conflict, LicensingErrors.Superseded, ("version", highest));
             }
 
+            // A version that did not know the field accepted a licence without keeping what it replaces; its document still says so.
+            var replaced = accepted.Aggregate(record.Replaced, (known, row) => LicenceDocument.Parse(row.Document, keys).TryGetValue(out var earlier, out _)
+                ? SiteRecord.Later(known, SiteRecord.ReplacedBy(earlier.Payload)) : known);
+            if (replaced.TryGetValue(payload.LicenceId, out var replacement) && replacement.IssuedAt >= payload.IssuedAt)
+            {
+                return Error.Create(ErrorKind.Conflict, LicensingErrors.Replaced, ("by", replacement.By));
+            }
+
             var newlyIssued = record.IsNew(payload);
 
             // Nobody imports a licence before it was issued. A newly issued one puts right a time of the licence that is ahead of the system clock.

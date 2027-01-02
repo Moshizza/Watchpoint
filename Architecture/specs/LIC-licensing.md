@@ -68,7 +68,8 @@ Watchpoint.Licensing/
     "edition": "professional",
     "quotas": { "deviceUnits": 500, "desktopSeats": 8, "webSeats": 5, "mobileUsers": 10, "nodes": 2, "remoteHosts": 5 },
     "features": ["int.salto", "int.milestone", "int.spc", "opt.scripting", "opt.reports.scheduled"],
-    "constraints": { "maxVersion": null, "countries": null }
+    "constraints": { "maxVersion": null, "countries": null },
+    "replaces": ["LIC-2025-000045"]                // optional: the ids of the licences that this one replaces (§9)
   },
   "signature": { "alg": "Ed25519", "keyId": "lic-2027-1", "value": "base64…" }
 }
@@ -170,8 +171,8 @@ A physical server with a TPM 2.0 chip has a key in it that never leaves it ([ADR
 | `desktopSeats` / `webSeats` | Concurrent sessions by client kind (IDN registry; a desktop session counts once even with several windows) |
 | `mobileUsers` | Distinct users with a mobile session or registered device in the last 30 days of the time of the licence (named-user licensing). An account that is switched off or deleted frees its place at once |
 | `nodes` | Cluster members that have not left (1 without a cluster) |
-| `remoteHosts` | Paired remote hosts (IHO) that are enabled |
-| features | Package `licence.class`: `included` → always allowed; `standard`/`advanced` → requires `int.<key>` feature in the licence (`licence.featureKey` from the manifest); options `opt.*` checked by modules through `ILicenceGate.IsAllowed("opt.scripting")` |
+| `remoteHosts` | Remote hosts (IHO §8) that are paired, switched on and not deleted, connected or not |
+| features | `int.<key>` of each connection that is switched on, from the manifest of the package version it runs (`licence.featureKey`); `opt.scripting` when a published script is switched on; `opt.reports.scheduled` when a schedule is. A package of the class `included`, or without a key, needs no feature |
 
 ```csharp
 public interface ILicenceGate
@@ -182,6 +183,10 @@ public interface ILicenceGate
     event Action<LicenceStatus>? Changed;
 }
 ```
+
+**What is not known is never a zero** (#1031). The remote hosts and the connections are loaded in phase `Connections`, after the licence is looked at for the first time;
+a package can be missing on a node, and a module can fail to answer (3438). Then `remoteHosts` is null or `featuresKnown` is false: the page and the preview of a request say "not known", a
+request and a check-in leave the field out (§8, §9), and no line is opened because of it. What is known of the features is still shown and held against the licence.
 
 **Forecast**: CFG publish hook computes projected units = current − units of devices
 disabled/deleted in the draft + units of devices created/enabled → `CheckQuota`.
@@ -205,11 +210,12 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
 2. Signature, format, key validity at `issuedAt`.
 3. Footprint: the local node's footprint must match one entry in `nodes` (`onlineValidated`: the
    installation id must equal `site.installationId` instead).
-4. Dates, held against the time of the licence (step 6): model expiry/term; `supportUntil` vs the running version's release date (perpetual
-   without SUP can run versions released before `supportUntil`; newer versions →
-   `licensing.support.expired_for_version` → treated like expiry with grace, and DEP refuses
-   to install such versions in M11).
-5. Quotas vs usage: device units and remote hosts above their limit have a time of grace, seats and mobile users are only shown (§10).
+4. Dates, held against the time of the licence (step 6): model expiry/term; `supportUntil` of a perpetual licence vs the **release date** of the running version: a version released before
+   it runs without an end, a newer one has the issue `SupportExpired`, which is shown and restricts nothing (§10); DEP refuses to install such versions in M11.
+   The release date is the day (UTC) of the commit the version was built from. The build writes it into the program; sources without a git folder (the build of an image or an installer) get it
+   handed in (`-p:WatchpointCommitDate=`), and a release build in CI fails without one. A build that does not know it has no such issue, and the licence page says "not known".
+5. Quotas vs usage: device units above their limit have a time of grace; seats, mobile users and remote hosts are only shown (§10).
+   Features in use that the licence does not include are one line (`FeatureMissing`, §10), looked at only with a signed licence: not in the trial, and not without a licence.
 6. **The time of the licence** (`LicenceClock`): everything about the licence (its term, the trial, times of grace, the days since the last check-in) goes by
    a time of its own, which never goes back. It is the latest of the time already reached, the running time that the service measures itself (the counter of
    the machine, not its clock), what another node of the site wrote, the issue date of a licence that is imported, the time of a check-in that the
@@ -228,12 +234,12 @@ At start (phase `Edge`, before connections start in phase `Connections`, HST §5
    As long as the system clock is behind the time of the licence the issue is `ClockRollback`, and while a step forward does not count yet `ClockAhead`.
    **Both are told and restrict nothing** (§10).
 7. **The record of the site** (`SiteRecord`, kept by `LicenceRecords`): the time of the licence, the start of the trial, the last check-in, every licence accepted
-   with its highest version and the latest issue date, which of them is the current one, the open findings and those closed in the last seven days (§10), and when each node last wrote. It is signed (HMAC-SHA256) with a **key from the
+   with its highest version and the latest issue date, what they replace (§9), which of them is the current one, the open findings and those closed in the last seven days (§10), and when each node last wrote. It is signed (HMAC-SHA256) with a **key from the
    secrets vault**, one per site, and names the installation (`Site:Id`). It is in three places: one row in the DB that the nodes share (`record`), a file of each
    node (`licensing/record.json`, with the clock and the last evaluation of that node), and a copy of that file in the bootstrap secrets of each node (SEC), written when it
    changed and once a day. Once a day each node also looks whether the key is still in both of its places. The key is in the vault and in those bootstrap secrets, sealed like every other secret: in no row, no file, no diagnostics package
    and no backup in clear. Every write reads all copies, merges them and writes them again; the row goes up by one each time, and a writer that read an
-   earlier one reads again. What counts of two copies: the newer one, and of the time the later, of the start of the trial the earlier, of the licences all.
+   earlier one reads again. What counts of two copies: the newer one, and of the time the later, of the start of the trial the earlier, of the licences and of what they replace all.
    - **A copy that is missing or older** is made good from the others and is no finding: a restored database, a replaced disk, a node that was off, a damaged file,
      a file that was written for another node (a machine made from an image, a node that joined again under a new id), a stop between two writes, a vault that was restored or has a new master key.
    - **A copy that does not verify** (its signature no longer fits) is not used. While another copy is right it is made good from that, as an older one is, and is no finding: a
@@ -287,6 +293,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 
 - The types are in `Licensing.Format`. No field is added to the document without being named here (LIC-U-046 lists them).
   The country is what the user typed (two letters, optional): the product holds none.
+  `usage.remoteHosts` and `usage.features` are left out while the site does not know them (§6); the portal reads a request with and without them.
 - The **preview** (`POST …/requests`) makes the canonical JSON (RFC 8785) once and stores it; what is saved or sent are
   these very bytes, whose SHA-256 the preview shows. An activation code has at most 100 characters, a message 2,000. A preview
   that was neither saved nor sent is replaced by the next one of the same person.
@@ -318,7 +325,9 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 - A person imports with `config.licence` and a step-up proof, used once as for a critical command (CMD §5) (body `{ licence: <text of the file>, stepUpToken }`); every
   accepted and refused import is audited (`licence.activated`, `licence.importRefused`). A version earlier than the
   highest ever accepted of the same licence id is refused (`licensing.licence.superseded`), also when another licence was
-  imported since; that highest version may be imported again. One row is current (unique index). Every node looks every 15 s
+  imported since; that highest version may be imported again. **A licence that another one replaces** (`replaces`, §4) is refused (`licensing.licence.replaced`) once that one was accepted, also when
+  it is no longer in the database and over several renewals: the record of the site keeps it. What counts is the issue date: a licence that is issued later under the old id is not replaced, so the
+  newest licence can always be imported, also after a backup was put back. A version that does not know the field ignores it; what it imported counts from the next import on. One row is current (unique index). Every node looks every 15 s
   whether the current row is the one it evaluated, and evaluates again when not.
 - A clock that was ahead for more than a day, so that it counted (§7), and was corrected: an imported licence issued after every one accepted so far, and
   not after the server's time, starts the time of the licence again from now, and its term is held against that; a time of grace that is open has as much left as before. The record counts its resets, so the older copies of the
@@ -333,7 +342,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
   (`accepted_installation_id`) so that nodes without that file agree.
 - **Online-validated**: `CheckInService` every 24 h (an hour, then up to 6, after a failure) →
   `POST …/api/v1/checkin { installationId, licenceId, version, sentAt (UTC), nonce, usage, nodePublicKey, signature }` (signature
-  over the canonical JSON of the rest; `sentAt` lets the portal refuse an old or repeated one); a newer licence in the answer is imported.
+  over the canonical JSON of the rest; `sentAt` lets the portal refuse an old or repeated one; `usage` as in a request, §8); a newer licence in the answer is imported.
   **The answer of the portal is signed and belongs to one question**: `{ format: "watchpoint-check-in-answer/1", keyId, installationId, licenceId, version, sentAt, nonce, licence, revoked,
   duplicate, signature }`, signed over the canonical JSON of the rest with a key of `AnswerKeys` (§4). It repeats the question, whose `nonce` (16 random bytes, hex) is new each time
   and is not kept. An answer that is not signed, lacks a field or belongs to another question is `unexpected` and no check-in.
@@ -365,9 +374,9 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 
 | Issue | Grace | Effect during grace | Effect after grace (Restricted) |
 |---|---|---|---|
-| QuotaExceeded (more seats or mobile users than the licence has) | — | A line on the licence page: nothing is refused but one more sign-in of that kind (see *Gates*), and no change of the configuration. The one seat more of an administrator and the break-glass account are no overuse. The publish that would raise the device units above the limit is refused by itself (`config.licence.quota_exceeded`) and is no finding | — |
-| TemporaryOveruse (device units or remote hosts > quota without publish, e.g. failover in M9, devices re-enabled by import) | 30 days | Banner | Restricted |
-| SupportExpired | — | Info banner; newer versions refused by DEP | — |
+| QuotaExceeded (more seats, mobile users or remote hosts than the licence has) | — | A line on the licence page: nothing is refused but one more sign-in or remote host of that kind (see *Gates*), and no change of the configuration. The one seat more of an administrator and the break-glass account are no overuse. The publish that would raise the device units above the limit is refused by itself (`config.licence.quota_exceeded`) and is no finding | — |
+| TemporaryOveruse (device units > quota without publish, e.g. failover in M9, devices re-enabled by import) | 30 days | Banner | Restricted |
+| SupportExpired (the version is newer than the support of a perpetual licence, §7) | — | A line on the licence page; newer versions refused by DEP | — |
 | TermEnding (#963: the licence ends within 30 days) | — | A line on the licence page, banner with the date (§11), in the last 7 days a health warning: nothing is refused; gone with a renewed licence | — |
 | TrialEnding (the trial, or an imported trial or demo, ends within 7 days) | — | The same as in the last 7 days | — |
 | TermExpired / trial / demo expired | 30 days | Daily banner + notification | Restricted |
@@ -386,7 +395,11 @@ public enum LicenceIssueKind { QuotaExceeded, TemporaryOveruse, SupportExpired, 
 | Unverifiable (a key or a format that this build does not know) | 14 days | Banner; the limits last known | Restricted |
 | ClockRollback (the system clock of a node is behind the time of the licence, §7) | — | Health warning, system event, audit entry, a line on the licence page: nothing depends on that clock | — |
 | ClockAhead (a step forward of the system clock that does not count yet, §7) | — | The same | — |
-| FeatureMissing (package/option) | — | New connections of the package and option use refused (`licensing.feature.missing`); existing connections keep running with a banner (they were licensed before or under trial) | — |
+| FeatureMissing (something in use that the licence does not include) | — | One line with all of it, and no message: new connections of the package are refused (`licensing.feature.missing`), and what is set up goes on. Scripts stop at the next start (see *Gates*), and the line says so | — |
+
+**FeatureMissing** (#1031): **a line only for what the program also refuses when it is new**: the integrations (`int.*`) and `opt.scripting`. Scheduled reports are not refused, so
+`opt.reports.scheduled` is named in the request of a site that uses them and has no line. Details: `features`, and `scripts` when scripts are among them: `running` ("scripts are not
+included; they run until the next start of this server"), `stopped`, or `unknown` on a node that does not run them in a cluster. The line goes when the licence includes what is used, or it is used no longer.
 
 **NodeNotLicensed** (T9.01b): the current licence names another member of the cluster (by the footprint it wrote, §8) and not this one; or the cluster has more
 members than `quotas.nodes`: those the licence names come first, then the older ones (by node id). When it names no member at all, the issue is
@@ -482,6 +495,9 @@ LIC knows `ILicenceWarningPort`, which the host connects to NOT: no server and n
 - **New connections** (`IConnectionAdmission`, create only): refused while restricted (`licensing.restricted.connection`) or without
   the package's feature (`licensing.feature.missing`; the trial includes any two). Starts, restores, updates and
   upgrades never ask.
+- **Remote hosts** (`IRemoteHostAdmission`, IHO §8): one more than `remoteHosts` is refused (`licensing.quota.exceeded`): when its pairing code is made, when it is paired, and when one that was
+  switched off is switched on. What is paired goes on above a smaller limit, also after a start and while restricted, and a repaired computer may be paired again in its own place once the one before is known to be gone (IHO §8). No limit in the trial.
+  Counted without a lock over nodes: two at once may let one too many in.
 - **Seats** (`ISessionAdmission`, sign-in only, never a refresh; no seat limit in the trial, seats in use are shown without one): a new client instance over the desktop or web limit is
   refused (`licensing.seats.exhausted`, args kind and since when full, no names). Administrators have one seat more of
   each kind; break-glass is never refused. Counted without a lock over nodes: two at once may let one too many in.
@@ -509,7 +525,7 @@ banner is a line of the page: it makes no sound and covers no alarm.
 
 - Status card (state, issues with remaining grace days, licence id/version, model, dates,
   edition), nodes table (footprint match x/5 per node, and its chip where the licence names a key; §5.4), features list, usage vs quotas (device units, seats by
-  kind, mobile users, nodes, remote hosts) with a draft forecast
+  kind, mobile users, nodes, remote hosts; "not known" for what is not known yet, §6), for a perpetual licence the release date of the running version, with a draft forecast
   line ("publishing the current draft adds 12.4 units → 503.4 / 500"); devices and device units by licence class and by category of the type, counted in the same
   pass as the total (`usage.unitsByClass`, `usage.unitsByCategory`).
 - Actions: request activation/modification/rehost/renewal (form: kind, activation code,
@@ -563,7 +579,7 @@ Only read since the record: `trial`, `licence_findings`, `clock_guard`; they go 
 Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
 `licensing.licence.format_unsupported`, `licensing.licence.no_release_key`, `licensing.licence.footprint_mismatch` (args node,
 matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
-`licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.import_conflict`,
+`licensing.licence.too_large`, `licensing.licence.superseded` (args version), `licensing.licence.replaced` (args by), `licensing.licence.import_conflict`,
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`, `licensing.mobile_users.exhausted`,
 `licensing.feature.missing` (args feature), `licensing.restricted.connection`, `licensing.restricted.history`,
 `licensing.trial.already_used`, `licensing.footprint.container_without_hostid`,
@@ -596,6 +612,7 @@ matched), `licensing.licence.chip_key_mismatch` (args node), `licensing.licence.
 | 3435 | Warning | The mobile users could not be counted; the sign-in is allowed |
 | 3436 | Information | Parts of the hardware that node {Node} cannot name for the licence: {Parts} |
 | 3437 | Warning | The check-in of licence {LicenceId} with the portal failed: {Reason}; it is tried again |
+| 3438 | Warning | Whether {Option} is used could not be looked at; the licence goes on without it |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).

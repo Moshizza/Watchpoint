@@ -114,6 +114,26 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
     private async Task<JsonObject> BodyAsync(CheckInAnswer asked, CancellationToken ct)
     {
         var used = await usage.ComputeAsync(ct).ConfigureAwait(false);
+        var said = new JsonObject
+        {
+            ["deviceUnits"] = used.DeviceUnits,
+            ["desktopSeats"] = used.DesktopSeats,
+            ["webSeats"] = used.WebSeats,
+            ["mobileUsers"] = used.MobileUsers,
+            ["nodes"] = used.Nodes,
+        };
+
+        // What is not known yet is left out, never sent as none.
+        if (used.RemoteHosts is { } remote)
+        {
+            said["remoteHosts"] = remote;
+        }
+
+        if (used.FeaturesKnown)
+        {
+            said["features"] = new JsonArray([.. used.Features.Order(StringComparer.Ordinal).Select(f => (JsonNode)f)]);
+        }
+
         return new JsonObject
         {
             ["installationId"] = asked.InstallationId,
@@ -121,16 +141,7 @@ internal sealed class CheckInService(IDbContextFactory<LicensingDbContext> dbFac
             ["version"] = asked.Version,
             ["sentAt"] = asked.SentAt,
             ["nonce"] = asked.Nonce,
-            ["usage"] = new JsonObject
-            {
-                ["deviceUnits"] = used.DeviceUnits,
-                ["desktopSeats"] = used.DesktopSeats,
-                ["webSeats"] = used.WebSeats,
-                ["mobileUsers"] = used.MobileUsers,
-                ["nodes"] = used.Nodes,
-                ["remoteHosts"] = used.RemoteHosts,
-                ["features"] = new JsonArray([.. used.Features.Order(StringComparer.Ordinal).Select(f => (JsonNode)f)]),
-            },
+            ["usage"] = said,
         };
     }
 }

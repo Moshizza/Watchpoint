@@ -96,6 +96,16 @@ public sealed class ScheduleTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task RPT_U_085_Schedules_are_used_when_one_is_switched_on()
+    {
+        (await _store.AnyEnabledAsync(R.Ct)).ShouldBeFalse();
+        await _store.AddAsync((await CreateAsync()) with { Id = Guid.NewGuid(), Enabled = false }, R.Ct);
+        (await _store.AnyEnabledAsync(R.Ct)).ShouldBeTrue();
+        await _db.CreateDbContext().Schedules.Where(s => s.Enabled).ExecuteDeleteAsync(R.Ct);
+        (await _store.AnyEnabledAsync(R.Ct)).ShouldBeFalse();
+    }
+
     [Theory]
     [InlineData("0 6 * * *", "Europe/Paris", "2026-12-25T05:00:00Z")]
     [InlineData("0 6 * * *", "UTC", "2026-12-25T06:00:00Z")]

@@ -34,6 +34,7 @@ const status = {
     nodes: 1,
     remoteHosts: 0,
     features: ['int.milestone'],
+    featuresKnown: true,
     unitsByClass: [
       { name: 'full', devices: 480, units: 480 },
       { name: 'light', devices: 110, units: 11 },
@@ -48,6 +49,7 @@ const status = {
   nodeNames: { 'node-1': 'Server room' },
   weakNodes: [] as { nodeId: string; name: string; missing: string[] }[],
   checkIn: null,
+  releasedOn: '2026-12-01',
   quotas: { deviceUnits: 500, desktopSeats: 5, webSeats: null, mobileUsers: 0, nodes: 1, remoteHosts: 0 },
 };
 
@@ -127,6 +129,43 @@ const verify = async (user: ReturnType<typeof userEvent.setup>) => {
 };
 
 describe('licence panel', () => {
+  it.each([
+    ['running', 'they run until the next start of this server, and then stop'],
+    ['stopped', 'they are stopped'],
+    ['unknown', 'no server starts them any more'],
+  ])('UIF-U-256 what is used and not included is said with what becomes of it: scripts %s', async (scripts, said) => {
+    const issue = { kind: 'featureMissing', since: '2026-12-20T00:00:00Z', graceUntil: null };
+    const withFeatures = (features: string[], more = {}) => ({
+      ...status,
+      issues: [{ ...issue, details: { features, ...more } }],
+    });
+    await open({
+      'GET /api/v1/licensing/status': () => withFeatures(['int.milestone', 'opt.scripting'], { scripts }),
+    });
+
+    const line = await screen.findByTestId('licence-issue-featureMissing');
+    expect(plain(line.textContent)).toContain('nothing is restricted');
+    expect(plain(line.textContent)).toContain('What is set up goes on');
+    expect(plain(line.textContent)).toContain(said);
+  });
+
+  it('UIF-U-257 what the server does not know yet is said and never shown as none', async () => {
+    await open({
+      'GET /api/v1/licensing/status': () => ({
+        ...status,
+        licence: { ...status.licence, modelKind: 'perpetual', validUntil: null },
+        usage: { ...status.usage, remoteHosts: null, features: [], featuresKnown: false },
+        licensedFeatures: [],
+        releasedOn: null,
+      }),
+    });
+
+    expect(plain((await screen.findByTestId('licence-usage-remoteHosts')).textContent)).toContain('not known of 0');
+    expect(plain(screen.getByTestId('licence-features').textContent)).toContain('not all known yet');
+    expect(plain(screen.getByTestId('licence-features').textContent)).not.toContain('No optional feature');
+    expect(plain(screen.getByTestId('licence-status').textContent)).toContain('This version was released onnot known');
+  });
+
   it('UIF-U-181 device units by class and by category', async () => {
     await open();
 

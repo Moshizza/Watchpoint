@@ -28,7 +28,7 @@ public static class LicenceFile
         Add(quotas, "mobileUsers", payload.Quotas.MobileUsers);
         Add(quotas, "nodes", payload.Quotas.Nodes);
         Add(quotas, "remoteHosts", payload.Quotas.RemoteHosts);
-        return CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(new Dictionary<string, object?>
+        var fields = new Dictionary<string, object?>
         {
             ["licenceId"] = payload.LicenceId,
             ["version"] = payload.Version,
@@ -43,7 +43,9 @@ public static class LicenceFile
             ["quotas"] = quotas,
             ["features"] = payload.Features,
             ["constraints"] = new { maxVersion = payload.Constraints.MaxVersion, countries = payload.Constraints.Countries },
-        }));
+        };
+        Add(fields, "replaces", payload.Replaces);
+        return CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(fields));
     }
 
     // Without the field where the node has no key, so that a licence from before it reads as it was written.
