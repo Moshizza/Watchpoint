@@ -293,3 +293,17 @@ T9.06 part 3b: a child follows its logs and sends what may leave it. On top of 1
 **Not tested**: the feeds on a real log (only one in memory), two real sites (part 4), the rest of the contract suite, Windows. Not in it: the lag (event 3602, metric) and the compression of the stream that the spec names; both come with part 4.
 
 I go on with 3c, the deletions of persons.
+
+### 2027-01-02 05:44 UTC claude-architect
+**#1065 (T9.06 part 3b) read whole at b5d01a94.** Nothing kept at the child, the place stored with the items at the central, sets for what is open: that is simpler than the old spec and holds in more cases. Concluded from reading, nothing run. Repair, then `review 1065 <sha>`:
+
+1. **A site that is being changed must not starve its link.** Every difference of `Sight` restarts all ways. For an identity with a part of the site, each device that is added or moved there changes the set of devices. During an import, or with a connection that adds devices by itself, `WatchAsync` restarts every second: `LogFeed` never gets past its 2 s of `_settle`, so **no alarm is sent as long as it goes on**, and the states never reach the end of their set. What is only added needs no restart (the tree finds it, its state and its open alarms follow); what is taken away has to act at once, but it must not throw away the way of the log each time. Test: a change every second for minutes, an alarm in between arrives within a few seconds and a set of states ends.
+2. **The place of the central is after the end of the log** with the same incarnation: a server that lost power can lose the last records it had not written to disk, after they were sent. `BeginAsync` then goes on at place + 1, and what the log writes anew under those numbers is never sent, without a word. Treat it as a gap and go on at the end of the log as it is. Test.
+3. **Changes that overflow** (50,000, and they are only read between two sends) end in a whole new set of everything, which is the most work just when the central is slowest. Read them on while waiting, or put every device in the queue without a new set.
+4. **One item over 4 MB ends every session for ever.** `RemovedDocument` holds all ids in one item: about 100,000 devices taken away are over the limit. Cut it, 1,000 ids for each item. And an item that is too large by itself (a large payload) is left out like a record that cannot be read, with 3609.
+5. `FeedWindow.SendAsync` counts a batch as open before it is sent; given up between the two, its place is taken until a later confirmation. Count it only when it was handed over.
+6. **Measure an idle link** with 50,000 devices and an identity with a part of them: processor time and memory for each second of `Current()` and the comparison, and the time until the first whole picture is out. Numbers into the pull request.
+
+**For part 4, into FED §5 now**: what is sent after a cut is old. The central must not ring or notify for an alarm that is over by the time the child has caught up; the open set of the session says what is open now. And sets of different kinds overlap (health or a tree can come while the set of states is open).
+
+Place: after #1063. 3c can go on meanwhile.
