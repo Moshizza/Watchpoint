@@ -1,9 +1,9 @@
-namespace Watchpoint.Hosting;
+namespace Watchpoint.Kernel.Shutdown;
 
 /// <summary>
-/// One data folder belongs to one running service (spec HST §4). <c>&lt;Data&gt;/node.lock</c> is held open until the process ends, and the system itself
+/// One data folder belongs to one running process: a node (spec HST §4) or a remote integration host (spec IHO §8). <c>&lt;Data&gt;/node.lock</c> is held open until the process ends, and the system itself
 /// releases it then, also after a crash or a power cut. The file stays behind, is empty and says nothing by itself: nobody has to delete it. The processes
-/// that the service starts do not inherit it.
+/// that the owner starts do not inherit it.
 /// </summary>
 /// <param name="folder">The data folder.</param>
 public sealed class DataFolderLock(string folder) : IDisposable

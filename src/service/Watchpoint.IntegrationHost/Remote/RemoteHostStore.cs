@@ -47,6 +47,10 @@ internal sealed class RemoteHostStore
     /// <summary>Gets the package cache's folder.</summary>
     public string PackagesDirectory => Path.Join(Directory, "packages");
 
+    /// <summary>Gets what is said when another process has the folder (IHO §8).</summary>
+    public string InUse => $"The data folder {Directory} is in use by another running integration host, or by a pairing. This one stops and changed nothing. "
+        + "One data folder belongs to one host: stop the other one, or give this one a folder of its own (--data).";
+
     /// <summary>Gets whether the host is paired (its configuration exists).</summary>
     public bool IsPaired => File.Exists(Path.Join(Directory, ConfigFile));
 
@@ -175,7 +179,8 @@ internal sealed class RemoteHostStore
         }
     }
 
-    private void CreateDirectory()
+    /// <summary>Creates the folder, for this account alone, if it is missing.</summary>
+    public void CreateDirectory()
     {
         if (OperatingSystem.IsWindows())
         {

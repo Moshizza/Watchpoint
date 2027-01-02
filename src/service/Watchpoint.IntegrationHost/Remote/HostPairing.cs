@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Watchpoint.Kernel.Shutdown;
 
 namespace Watchpoint.IntegrationHost.Remote;
 
@@ -44,6 +45,23 @@ internal sealed class HostPairing(Func<X509Certificate2?, HttpMessageHandler> ha
     {
         ArgumentNullException.ThrowIfNull(arguments);
         var store = new RemoteHostStore(arguments.DataDirectory);
+        using var folder = new DataFolderLock(store.Directory);
+        try
+        {
+            // Before the code is used: two pairings at once would each use one and keep the files of one.
+            store.CreateDirectory();
+            if (!folder.TryTake())
+            {
+                await output.WriteLineAsync(store.InUse).ConfigureAwait(false);
+                return HostExitCodes.FolderInUse;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await output.WriteLineAsync($"The data folder {store.Directory} cannot be used: {ex.Message}").ConfigureAwait(false);
+            return Failed;
+        }
+
         if (store.IsPaired)
         {
             await output.WriteLineAsync($"This machine is already paired (data in {store.Directory}). Delete the host on the node and its data folder to pair again.").ConfigureAwait(false);
