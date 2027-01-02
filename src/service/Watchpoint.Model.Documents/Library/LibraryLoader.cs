@@ -82,7 +82,7 @@ public static class LibraryLoader
             }
         }
 
-        var ruleTemplates = new HashSet<string>(StringComparer.Ordinal);
+        var ruleTemplates = new Dictionary<string, SourceDocument<JsonElement>>(StringComparer.Ordinal);
         foreach (var file in JsonFiles(Path.Join(root, "rules")))
         {
             try
@@ -90,7 +90,10 @@ public static class LibraryLoader
                 using var json = JsonDocument.Parse(File.ReadAllBytes(file));
                 if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String)
                 {
-                    ruleTemplates.Add(key.GetString()!);
+                    if (!ruleTemplates.TryAdd(key.GetString()!, new SourceDocument<JsonElement>(Relative(root, file), json.RootElement.Clone())))
+                    {
+                        problems.Add(Invalid(Relative(root, file), $"another rule template has the key {key.GetString()}"));
+                    }
                 }
                 else
                 {

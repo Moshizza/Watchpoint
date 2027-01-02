@@ -65,8 +65,8 @@ Watchpoint.Integration.Ping/
 
 Device **health connectivity** follows `status`: up → online, degraded → degraded, down →
 offline, unknown → unknown. Rule templates (`ruleTemplates`) shipped: `std.net.unreachable`
-(OnState status == down for ≥ `alarmAfter`, default priority 300), `std.net.degraded` (disabled
-by default), `std.net.certificateExpiring` (OnEvent certificateExpiring, priority 200).
+(OnHealth offline, priority 300, at once: how many bad rounds make a target `down` is `downAfter`, §5), `std.net.degraded` (OnHealth degraded for 5 min; off
+by default), `std.net.certificateExpiring` (OnEvent certificateExpiring, priority 200). They come with the first device of the types (ALM §4.4).
 
 ## 5. Settings (`settings/ping.settings.json`)
 

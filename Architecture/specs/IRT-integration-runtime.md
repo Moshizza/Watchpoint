@@ -131,7 +131,7 @@ public interface IPackageCatalog
 5. **Compatibility**: `contract` range satisfied by the runtime (`^1.0`), `minWatchpointVersion`
    ≤ product version, current platform in `platforms`.
 6. **Library validation**: SCM `ILibraryValidator` on the package documents together with the
-   standard library and other active packages.
+   standard library and other active packages; then its alarm rule templates, which the alarms module reads (`IPackageRuleCheck`, ALM §4.4).
 7. **Code check** (once per version, in a throw-away collectible load context): each
    connector class exists, is public, non-abstract, implements `IConnector`, has a public
    parameterless constructor and a `[Connector(serverType)]` attribute matching the

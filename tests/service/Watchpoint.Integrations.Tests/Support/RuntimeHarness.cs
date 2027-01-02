@@ -17,7 +17,8 @@ internal sealed class RuntimeHarness : IAsyncDisposable
     private readonly bool _sharedKey;
     private readonly List<IAsyncDisposable> _owned = [];
 
-    public RuntimeHarness(bool development = false, UnpackLimits? limits = null, bool trustReleaseKey = true, RuntimeHarness? otherNodeOf = null)
+    public RuntimeHarness(bool development = false, UnpackLimits? limits = null, bool trustReleaseKey = true, RuntimeHarness? otherNodeOf = null,
+        IPackageRuleCheck? rules = null)
     {
         // Another node of the same site: its own folders, the same store and release key.
         _sharedKey = otherNodeOf is not null;
@@ -36,7 +37,7 @@ internal sealed class RuntimeHarness : IAsyncDisposable
         _loggers = new LoggerFactory([Logs]);
         var keys = new TrustedKeys(Options, Clock, _loggers.CreateLogger<TrustedKeys>(),
             trustReleaseKey ? [new TrustedKey(ReleaseKey.KeyId, ReleaseKey.PublicKey, Development: false)] : []);
-        Verifier = new PackageVerifier(DocumentReaderFactory.FromEmbeddedSchemas(), new LibraryValidator(), new SignatureVerifier(keys), Options);
+        Verifier = new PackageVerifier(DocumentReaderFactory.FromEmbeddedSchemas(), new LibraryValidator(), new SignatureVerifier(keys), Options, rules);
         Pool = new PackageLoadContextPool(Clock, _loggers.CreateLogger<PackageLoadContextPool>());
         Catalog = new PackageCatalog(Options, Verifier, Types, new RepositoryStandardLibrary(), DocumentReaderFactory.FromEmbeddedSchemas(),
             Store, Connections, Pool, Clock, _loggers.CreateLogger<PackageCatalog>(), limits);

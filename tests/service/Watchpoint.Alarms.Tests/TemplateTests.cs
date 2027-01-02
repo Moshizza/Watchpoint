@@ -88,6 +88,24 @@ public sealed class TemplateTests
         h.Evaluator.Process(Harness.Event("sysevent:identity.accountLocked", null)).OfType<AlarmRequest.Raise>().ShouldBeEmpty();
     }
 
+    [Theory]
+    [Trait("layer", "U")]
+    [InlineData("""{ "key": "k", "scope": { "types": ["net.host"] }, "trigger": { "type": "health", "connectivity": ["offline"], "anyFaults": [] } }""", true)]
+    [InlineData("""{ "key": "k", "scope": { "types": ["net.host"] }, "trigger": { "kind": "onHealth", "connectivity": ["offline"], "anyFaults": [] } }""", false)]
+    [InlineData("""{ "key": "k", "scope": { "types": ["net.host"] }, "trigger": { "type": "event", "kinds": ["a.b"], "end": { "kind": "immediate" } } }""", false)]
+    [InlineData("""{ "key": "k", "scope": { "types": ["net.host"] }, "priorty": 100 }""", false)]
+    [InlineData("""{ "key": "k", "scope": { "types": ["net.host"] }, "priority": "high" }""", false)]
+    [InlineData("""{ "key": "k", "scope": { "system": true } }""", false)]
+    [InlineData("""{ "key": "k" }""", false)]
+    [InlineData("""[]""", false)]
+    public void ALM_U_338_A_rule_template_of_a_package_is_read_or_refused_with_the_reason(string json, bool usable)
+    {
+        var reason = AlarmRuleTemplates.WhyUnusableInPackage(json);
+
+        (reason is null).ShouldBe(usable, reason);
+        reason.ShouldNotBe("");
+    }
+
     private static AlarmRule Template(string key) => _templates.Single(t => t.Key == key);
 
     internal static ServiceProvider StandardLibrary()

@@ -252,7 +252,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
                 return false;
             }
 
-            var rule = template with { Id = id, Version = 1, TemplateKey = template.Key, Enabled = true };
+            var rule = template with { Id = id, Version = 1, TemplateKey = template.Key };
             var stored = await StoreAsync(rule, installed, commit, token).ConfigureAwait(false);
             return stored.IsSuccess ? true : stored.Error;
         }, ct);

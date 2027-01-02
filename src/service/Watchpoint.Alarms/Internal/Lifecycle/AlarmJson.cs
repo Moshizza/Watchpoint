@@ -43,6 +43,18 @@ internal static class AlarmJson
     /// </summary>
     public static JsonSerializerOptions Options { get; } = Create();
 
+    private static readonly JsonSerializerOptions _strict = CreateStrict();
+
+    /// <summary>As <see cref="Info{T}"/>, but a member that the type does not have is an error: for documents that people write.</summary>
+    public static JsonTypeInfo<T> StrictInfo<T>() => (JsonTypeInfo<T>)_strict.GetTypeInfo(typeof(T));
+
+    private static JsonSerializerOptions CreateStrict()
+    {
+        var options = new JsonSerializerOptions(Options) { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+        options.MakeReadOnly();
+        return options;
+    }
+
     private static JsonSerializerOptions Create()
     {
         var options = new JsonSerializerOptions(WatchpointJson.Create(JsonProfile.Log, AlarmJsonContext.Default)) { AllowOutOfOrderMetadataProperties = true };

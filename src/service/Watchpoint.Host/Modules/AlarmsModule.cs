@@ -3,6 +3,7 @@ using Watchpoint.Alarms;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Expressions;
 using Watchpoint.Hosting;
+using Watchpoint.Integrations.Contracts;
 using Watchpoint.Scheduling;
 
 namespace Watchpoint.Host.Modules;
@@ -23,6 +24,7 @@ public sealed class AlarmsModule : IWatchpointModule
         services.AddWatchpointExpressions();
         services.AddWatchpointAlarms(notifyMaxAge: context.Configuration.GetValue<TimeSpan?>("Alarms:NotifyMaxAge"));
         services.AddWatchpointAlarmsStorage();
+        services.AddSingleton<IAlarmRuleTemplateSource>(sp => new PackageRuleTemplates(sp.GetService<IPackageCatalog>()));
         services.AddStartupTask<AlarmsStartupTask>();
     }
 

@@ -16,7 +16,7 @@
     ]
   },
   "trigger": {
-    "kind": "onHealth",
+    "type": "health",
     "connectivity": [
       "offline"
     ],

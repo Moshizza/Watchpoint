@@ -42,6 +42,7 @@
     <ProjectReference Include="../../../tools/wpsim/Watchpoint.Wpsim.csproj" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Modbus/Watchpoint.Integration.Modbus.csproj" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Mqtt/Watchpoint.Integration.Mqtt.csproj" />
+    <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Ping/Watchpoint.Integration.Ping.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />

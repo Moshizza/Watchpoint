@@ -34,7 +34,8 @@ internal sealed record PackageVerification(
 /// Verification steps 2–7 of spec IRT §4.3 on an unpacked package: manifest, signature, file hashes, compatibility,
 /// library validation, code check. Steps run in order; the first failing step ends the verification.
 /// </summary>
-internal sealed class PackageVerifier(IDocumentReader reader, ILibraryValidator validator, SignatureVerifier signatures, IntegrationsOptions options)
+internal sealed class PackageVerifier(IDocumentReader reader, ILibraryValidator validator, SignatureVerifier signatures, IntegrationsOptions options,
+    IPackageRuleCheck? rules = null)
 {
     private const string FirstPartyPrefix = "watchpoint.";
     private static readonly IReadOnlyDictionary<string, bool> _noLocators = new Dictionary<string, bool>();
@@ -127,6 +128,7 @@ internal sealed class PackageVerifier(IDocumentReader reader, ILibraryValidator 
 
         // 6. Library validation, with the standard library and the other active packages.
         problems.AddRange(validator.Validate(new LibrarySet(folder, dependencies), new LibraryValidationOptions()).Problems);
+        CheckRules(folder, manifest, dependencies, problems);
         var schemas = ReadSchemas(packageDir, manifest, problems);
         if (HasErrors(problems))
         {
@@ -157,6 +159,20 @@ internal sealed class PackageVerifier(IDocumentReader reader, ILibraryValidator 
             problems.Add(problem == "unlisted"
                 ? PackageProblems.Error(IntegrationErrors.PackageFileUnlisted, file, ("file", file))
                 : PackageProblems.Error(IntegrationErrors.PackageHashMismatch, file, ("file", file), ("actual", actual)));
+        }
+    }
+
+    private void CheckRules(LibraryFolder folder, ManifestDocument manifest, IReadOnlyList<LibraryFolder> dependencies, List<DocumentProblem> problems)
+    {
+        foreach (var (key, template) in folder.RuleTemplates.OrderBy(t => t.Key, StringComparer.Ordinal))
+        {
+            var reason = dependencies.Any(d => d.Manifest?.Document.Id != manifest.Id && d.RuleTemplates.ContainsKey(key))
+                ? $"the key {key} belongs to the standard library or to another package"
+                : rules?.WhyUnusable(template.Document);
+            if (reason is not null)
+            {
+                problems.Add(PackageProblems.Error(ProblemCodes.DocumentInvalid, template.SourcePath, ("reason", reason)));
+            }
         }
     }
 

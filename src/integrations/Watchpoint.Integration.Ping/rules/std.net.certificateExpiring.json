@@ -14,12 +14,12 @@
     ]
   },
   "trigger": {
-    "kind": "onEvent",
+    "type": "event",
     "kinds": [
       "net.httpCheck.certificateExpiring"
     ],
     "end": {
-      "kind": "immediate"
+      "type": "immediate"
     }
   },
   "priority": 200,

@@ -130,6 +130,23 @@ public sealed class TemplateInstallerTests : IDisposable
             .ShouldBe(["std.system.accountLocked", "std.system.breakGlass", "std.system.connectionFaulted"]);
     }
 
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_339_A_template_that_is_off_is_installed_off()
+    {
+        // As the one for degraded network targets: an administrator finds it in the list and switches it on.
+        _templates.Rules.Add(Template("std.ac.door.forced") with { Key = "pkg.off", Enabled = false });
+        _demand.Keys.Add("pkg.off");
+
+        (await _installer.InstallAsync(Ct)).ShouldContain("pkg.off");
+
+        var rule = _service.List().Single(r => r.Key == "pkg.off");
+        rule.Enabled.ShouldBeFalse();
+        (await _service.SaveAsync(rule with { Enabled = true }, create: false, Ct)).IsSuccess.ShouldBeTrue();
+        await _installer.InstallAsync(Ct);
+        _service.List().Single(r => r.Key == "pkg.off").Enabled.ShouldBeTrue("what the administrator switched stays");
+    }
+
     private AlarmRule Template(string key) => _templates.Rules.Single(t => t.Key == key);
 
     private sealed class Demand : IDefaultRuleDemand

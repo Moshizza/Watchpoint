@@ -57,6 +57,10 @@ public interface IPackageCatalog
     /// <returns>The migrations (empty when it declares none), or <c>irt.package.not_found</c>.</returns>
     Result<IReadOnlyList<SettingsMigrationDoc>> GetSettingsMigrations(PackageId id, SemVersion version, string serverType);
 
+    /// <summary>Gets the alarm rule templates of the active packages, of each package those of its highest active version.</summary>
+    /// <returns>The templates, ordered by package.</returns>
+    IReadOnlyList<PackageRuleTemplate> ListRuleTemplates() => [];
+
     /// <summary>Raised after a package was added, changed state or was removed.</summary>
     event EventHandler<PackageChangedEventArgs>? Changed;
 

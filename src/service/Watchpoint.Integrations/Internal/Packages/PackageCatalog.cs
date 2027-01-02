@@ -109,6 +109,12 @@ internal sealed partial class PackageCatalog : IPackageCatalog, IDisposable
     }
 
     /// <inheritdoc/>
+    public IReadOnlyList<PackageRuleTemplate> ListRuleTemplates() =>
+        [.. Volatile.Read(ref _entries).Values.Where(e => e.Info.State == PackageState.Active && e.Folder is not null)
+            .GroupBy(e => e.Info.Id).OrderBy(g => g.Key.Value, StringComparer.Ordinal).Select(g => g.MaxBy(e => e.Info.Version)!)
+            .SelectMany(e => e.Folder!.RuleTemplates.Values.Select(t => new PackageRuleTemplate(e.Info.Id, e.Info.Version, t.Document)))];
+
+    /// <inheritdoc/>
     public Result<ConnectionSettingsSchema> GetSettingsSchema(PackageId id, SemVersion version, string serverType)
     {
         ArgumentNullException.ThrowIfNull(version);

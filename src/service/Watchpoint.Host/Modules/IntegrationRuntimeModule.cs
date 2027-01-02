@@ -39,6 +39,7 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
             options.RescanInterval = System.Xml.XmlConvert.ToTimeSpan(rescan);
         }
 
+        services.AddSingleton<IPackageRuleCheck, PackageRuleCheck>();
         services.AddWatchpointIntegrations(options);
         services.AddWatchpointConnections(BindUpgrade(BindConnections(context.Configuration.GetSection("Connections")), context.Configuration.GetSection("Upgrade")));
         var hosts = BindHosts(context.Configuration.GetSection("Hosts"));

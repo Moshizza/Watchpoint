@@ -160,13 +160,19 @@ internal sealed class TemplateInstaller(IDefaultRuleDemand demand, IEnumerable<I
 /// <param name="installer">The installer.</param>
 /// <param name="registry">The registry.</param>
 /// <param name="catalog">The type catalogue.</param>
-internal sealed class TemplateInstallTrigger(TemplateInstaller installer, IRegistryReader registry, ITypeCatalog catalog) : Microsoft.Extensions.Hosting.IHostedService
+/// <param name="sources">The template sources.</param>
+internal sealed class TemplateInstallTrigger(TemplateInstaller installer, IRegistryReader registry, ITypeCatalog catalog, IEnumerable<IAlarmRuleTemplateSource> sources) : Microsoft.Extensions.Hosting.IHostedService
 {
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
     {
         registry.Changed += OnRegistryChanged;
         catalog.Changed += OnCatalogChanged;
+        foreach (var source in sources)
+        {
+            source.Changed += OnTemplatesChanged;
+        }
+
         return Task.CompletedTask;
     }
 
@@ -175,8 +181,15 @@ internal sealed class TemplateInstallTrigger(TemplateInstaller installer, IRegis
     {
         registry.Changed -= OnRegistryChanged;
         catalog.Changed -= OnCatalogChanged;
+        foreach (var source in sources)
+        {
+            source.Changed -= OnTemplatesChanged;
+        }
+
         return Task.CompletedTask;
     }
+
+    private void OnTemplatesChanged(object? sender, EventArgs e) => installer.Request();
 
     private void OnRegistryChanged(object? sender, RegistryChangedEventArgs e) => installer.Request();
 

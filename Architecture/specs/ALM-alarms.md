@@ -184,19 +184,25 @@ device until rules/overrides/registry change.
   names only what differs from a new rule: absent members keep the `AlarmRule` defaults. The
   standard templates are embedded in the alarms module (`StandardRuleTemplates`); the library
   validator (SCM §7) resolves `defaultAlarmRules` against the `rules/` folders of the library and
-  its dependencies (unresolved ids stay warnings). Package templates: not loaded yet (later task).
+  its dependencies (unresolved ids stay warnings).
+- **Packages have the same format** (`AlarmRuleTemplates`, #77). The `rules/*.json` of the active packages are templates like the standard ones, of each package
+  those of its highest active version. A document the alarms cannot read, with a member a rule does not have, without `scope.types`, for the system, or with a key
+  of the standard library or of another package, **refuses the package** with the file and the reason (IRT §4.3, step 6). Its expressions and event kinds need the
+  types of the site: they are checked when its rule is made, and a rule that fails there is not made and logged (`TemplateInvalid`). For the packages of the
+  product ALM-I-040 checks both.
 - `TemplateInstaller` runs at start and whenever MOD registers types: for every template
   referenced by a type's `defaultAlarmRules` whose type has at least one device in REG (or always
-  for system templates), ensure **one site rule** exists with `TemplateKey` = template key (created
-  enabled). Existing rules are never modified by templates (users may have edited them); template
-  updates are shown as "template changed" in the configuration UI (UIF).
+  for system templates), ensure **one site rule** exists with `TemplateKey` = template key, switched on unless the
+  template has `"enabled": false`. Existing rules are never modified by templates (users may have edited them); template
+  updates are shown as "template changed" in the configuration UI (UIF). A site that runs already gets a template that is new to it in the same way, once: at the
+  start after the update, or when the package is installed. So what an administrator changed, switched off or deleted stays as it is.
 - **Template states** (alarm setting `templates`: key → `{ hash, dismissed }`): the SHA-256 of the
   template a site rule was installed from; `GET /api/v1/alarm-rule-templates` flags `changed`
   when the current template's hash differs (a user's edit of the rule is not a template change).
   Deleting a rule that has a `TemplateKey` **dismisses** the template: it is never installed
   again, system templates included. The rule and the state of its template are one write, and a template is installed only if the site
   has no rule of it and did not dismiss it at that moment, so that two nodes do not install it twice (T9.02m).
-- The installer also runs in the background on every registry or type-catalogue change
+- The installer also runs in the background on every registry, type-catalogue or package change
   (`TemplateInstallTrigger`; requests during a run make one more run), so the first device of a
   type installs its templates without a restart.
 

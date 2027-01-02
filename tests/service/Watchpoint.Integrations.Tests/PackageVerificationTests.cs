@@ -262,6 +262,32 @@ public sealed class PackageVerificationTests
         h.Types.IsRegistered(package.Id, package.Version).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("vendor.acme.hot", null, PackageState.Active)]
+    [InlineData("vendor.acme.hot", "unreadable", PackageState.Invalid)]
+    [InlineData("std.health.offline", null, PackageState.Invalid)]
+    public async Task IRT_U_214_A_rule_template_that_the_alarms_cannot_read_refuses_the_package(string key, string? problem, PackageState state)
+    {
+        await using var h = new RuntimeHarness(rules: new RuleCheck(problem));
+
+        var package = await h.InstallAsync(new TestPackage().WithConnector().WithFile("rules/hot.json", $$"""{ "key": "{{key}}" }"""));
+
+        package.State.ShouldBe(state, string.Join("; ", package.Problems));
+        h.Catalog.ListRuleTemplates().Count.ShouldBe(state == PackageState.Active ? 1 : 0);
+        if (state == PackageState.Invalid)
+        {
+            var found = package.Problems.ShouldHaveSingleItem();
+            found.Code.Value.ShouldBe(ProblemCodes.DocumentInvalid);
+            found.SourcePath.ShouldBe("rules/hot.json");
+            found.Args["reason"].ShouldBeOfType<string>().ShouldContain(problem ?? key);
+        }
+    }
+
+    private sealed class RuleCheck(string? problem) : IPackageRuleCheck
+    {
+        public string? WhyUnusable(System.Text.Json.JsonElement document) => problem;
+    }
+
     [Fact]
     public async Task IRT_U_015_Connector_class_checks()
     {
