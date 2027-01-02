@@ -78,6 +78,7 @@ public static class ReportsModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileAccessPolicy, OutputPolicy>());
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
         services.TryAddSingleton<ScheduleStore>();
+        services.TryAddSingleton<IReportSchedules>(sp => sp.GetRequiredService<ScheduleStore>());
         services.TryAddSingleton<ScheduleTimes>();
         services.TryAddSingleton<ScheduleSignal>();
         services.TryAddSingleton<ScheduleService>();

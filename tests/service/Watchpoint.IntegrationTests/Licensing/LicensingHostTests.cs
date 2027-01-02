@@ -330,7 +330,7 @@ public sealed class SeatTests(PostgresContainerFixture postgres)
                 var factory = sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>();
                 var time = sp.GetRequiredService<TimeProvider>();
                 return new LicenceValidator(factory, new FakeFootprintCollector(), LicenceDbFixtures.Records(factory, folder, time), sp.GetRequiredService<UsageCalculator>(),
-                    new InstallationIdProvider(LicenceDbFixtures.Site, Path.Combine(folder, "installation-id")), new TodayReleaseDateProvider(time), time,
+                    new InstallationIdProvider(LicenceDbFixtures.Site, Path.Combine(folder, "installation-id")), new CommitReleaseDate(), time,
                     NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted, trial: false);
             }));
         });

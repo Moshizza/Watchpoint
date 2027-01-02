@@ -33,6 +33,9 @@ internal sealed class LicenceGuard(LicenceValidator validator, TrustedKeys? keys
     /// <summary>Gets the limit of mobile users, or <see langword="null"/> when there is none or it is not known.</summary>
     public int? MobileUserLimit => Known is null ? null : Limits().Quotas?.MobileUsers;
 
+    /// <summary>Gets the limit of remote hosts, or <see langword="null"/> when there is none or it is not known.</summary>
+    public int? RemoteHostLimit => Known is null ? null : Limits().Quotas?.RemoteHosts;
+
     /// <summary>Gets the device unit limit, or <see langword="null"/> when there is none or it is not known. That of the trial holds after its end.</summary>
     public decimal? DeviceUnitLimit => Known is null ? null : Limits().Quotas?.DeviceUnits ?? (Known.State == LicenceState.Unlicensed ? TrialService.DeviceUnits : null);
 

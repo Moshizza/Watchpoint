@@ -8,7 +8,7 @@ export interface LicenceIssue {
   since: string;
   graceUntil: string | null;
   /** What the finding is about; only for who sees the details. */
-  details?: { first?: unknown; second?: unknown; reason?: unknown } | null;
+  details?: { first?: unknown; second?: unknown; reason?: unknown; features?: unknown; scripts?: unknown } | null;
 }
 
 /** `GET /licensing/status` (LIC §11); the last three only for a caller with `config.licence`. */
@@ -26,9 +26,19 @@ export interface LicenceStatus {
     nodeMatches: { nodeId: string; matchedCount: number; chipKey: boolean | null }[];
   } | null;
   usage:
-    | (Record<UsageName, number> & { features: string[]; unitsByClass: UnitShare[]; unitsByCategory: UnitShare[] })
+    | (Record<Exclude<UsageName, 'remoteHosts'>, number> & {
+        /** Null while the server does not know them. */
+        remoteHosts: number | null;
+        features: string[];
+        /** False while these may not be all features in use. */
+        featuresKnown?: boolean;
+        unitsByClass: UnitShare[];
+        unitsByCategory: UnitShare[];
+      })
     | null;
   quotas: Partial<Record<UsageName, number | null>> | null;
+  /** The day of the commit this version was built from; null when the build does not know it. */
+  releasedOn: string | null;
   licensedFeatures: string[] | null;
   /** Node id to name, for the nodes this site knows. */
   nodeNames: Record<string, string> | null;

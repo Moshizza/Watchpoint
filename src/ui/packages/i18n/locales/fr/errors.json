@@ -1046,7 +1046,7 @@
       "import_conflict": "Une autre licence a été importée au même moment. Réessayez."
     },
     "quota": {
-      "exceeded": "Un quota de licence est dépassé."
+      "exceeded": "La licence prévoit {limit, number} hôtes distants, et {used, number} sont utilisés. Désactivez-en un ou demandez une licence plus étendue. Pour remplacer un ordinateur réparé, désactivez d’abord son ancienne entrée."
     },
     "footprint": {
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."

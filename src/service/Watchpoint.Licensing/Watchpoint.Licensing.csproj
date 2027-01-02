@@ -33,4 +33,35 @@
     <InternalsVisibleTo Include="Watchpoint.ContractTests" />
   </ItemGroup>
 
+
+  <!--
+    The release date of this version (LIC §7.4): the time of the commit, never of the build, so that two builds of one commit are the same. Where the
+    sources have no git folder, as in the build of an image, hand in the property WatchpointCommitDate: the committer date of the commit, as git prints %cI.
+  -->
+  <Target Name="WatchpointCommitDate" BeforeTargets="GetAssemblyAttributes">
+    <PropertyGroup>
+      <_WpCommitDateFormat>%25cI</_WpCommitDateFormat>
+      <_WpCommitDateFormat Condition="'$(OS)' == 'Windows_NT'">%25%25cI</_WpCommitDateFormat>
+    </PropertyGroup>
+    <Exec Condition="'$(WatchpointCommitDate)' == ''" Command="git log -1 --format=$(_WpCommitDateFormat)" WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ExitCode" PropertyName="_WpCommitDateExit" />
+      <Output TaskParameter="ConsoleOutput" PropertyName="_WpCommitDateOutput" />
+    </Exec>
+    <PropertyGroup Condition="'$(WatchpointCommitDate)' == '' And '$(_WpCommitDateExit)' == '0'">
+      <WatchpointCommitDate>$(_WpCommitDateOutput)</WatchpointCommitDate>
+    </PropertyGroup>
+    <PropertyGroup>
+      <_WpCommitDateGood Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(WatchpointCommitDate)', '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d([+-]\d\d:\d\d|Z)$'))">true</_WpCommitDateGood>
+    </PropertyGroup>
+    <Error Condition="'$(CI)' == 'true' And '$(Configuration)' == 'Release' And '$(_WpCommitDateGood)' != 'true'"
+           Text="This release build does not know the date of its commit ('$(WatchpointCommitDate)'). Build from a git checkout, or hand it in with -p:WatchpointCommitDate=(git log -1 --format=%25cI)." />
+    <ItemGroup Condition="'$(_WpCommitDateGood)' == 'true'">
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>CommitDate</_Parameter1>
+        <_Parameter2>$(WatchpointCommitDate)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
 </Project>

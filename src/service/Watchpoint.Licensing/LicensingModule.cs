@@ -62,11 +62,13 @@ public static class LicensingModule
         services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceRecords>(sp, TrustedKeys.Embedded));
         services.TryAddSingleton(sp => new InstallationIdProvider(
             sp.GetRequiredService<LicensingOptions>().SiteId, sp.GetRequiredService<LicensingOptions>().InstallationIdFilePath));
-        services.TryAddSingleton<IReleaseDateProvider, TodayReleaseDateProvider>();
+        services.TryAddSingleton<IReleaseDateProvider>(_ => new CommitReleaseDate());
         services.TryAddSingleton<IDeviceLicenceClassResolver, TypeCatalogLicenceClassResolver>();
         services.TryAddSingleton<IMobileUserSightings, EfMobileUserSightings>();
-        services.TryAddSingleton<IRemoteHostsSource, NotYetAvailableRemoteHostsSource>();
-        services.TryAddSingleton<IFeatureUsageSource, NotYetAvailableFeatureUsageSource>();
+        // Resolved when asked: the connection manager itself asks the admission.
+        services.TryAddSingleton<IRemoteHostsSource>(sp => new RegisteredRemoteHosts(sp.GetService<IHostRegistryStartup>, sp.GetService<IHostRegistry>));
+        services.TryAddSingleton<IFeatureUsageSource>(sp => new FeatureUsage(sp.GetService<IConnectionsLifecycle>, sp.GetService<IConnectionManager>,
+            sp.GetService<IPackageCatalog>, sp.GetServices<IOptionUsage>, sp.GetRequiredService<ILogger<FeatureUsage>>()));
         services.TryAddSingleton<UsageCalculator>();
         services.TryAddSingleton<SecondCount>();
         services.TryAddSingleton<ClientAddresses>();
@@ -103,7 +105,8 @@ public static class LicensingModule
         services.AddSingleton<ILicenceProjection>(sp => new PublishGuard(sp.GetRequiredService<LicenceGuard>(), sp.GetRequiredService<UsageCalculator>(),
             sp.GetRequiredService<IDeviceLicenceClassResolver>(), () => sp.GetService<IVersionService>(), sp.GetRequiredService<SecondCount>()));
         services.Replace(ServiceDescriptor.Singleton<IConnectionAdmission>(sp => new ConnectionGuard(
-            sp.GetRequiredService<LicenceGuard>(), () => FeaturesInUse(sp))));
+            sp.GetRequiredService<LicenceGuard>(), () => FeatureUsage.OfConnections(sp.GetService<IConnectionManager>(), sp.GetService<IPackageCatalog>(), _ => true).Keys)));
+        services.Replace(ServiceDescriptor.Singleton<IRemoteHostAdmission>(sp => new RemoteHostGuard(sp.GetRequiredService<LicenceGuard>())));
         services.AddHostedService<LicenceBanner>();
         services.TryAddSingleton<WarningSettingsStore>();
         services.TryAddSingleton<LicenceWarnings>();
@@ -112,27 +115,6 @@ public static class LicensingModule
         services.TryAddSingleton<ILicenceStepUp>(sp => new OnceStepUp(
             (token, session) => sp.GetRequiredService<IAuthenticationService>().ValidateStepUp(token, session), sp.GetRequiredService<TimeProvider>()));
         return services;
-    }
-
-    // Resolved when asked: the connection manager itself asks the admission.
-    private static HashSet<string> FeaturesInUse(IServiceProvider services)
-    {
-        var used = new HashSet<string>(StringComparer.Ordinal);
-        if (services.GetService<IConnectionManager>() is not { } connections || services.GetService<IPackageCatalog>() is not { } packages)
-        {
-            return used;
-        }
-
-        foreach (var connection in connections.List())
-        {
-            if (packages.Get(connection.PackageId, connection.PackageVersion).TryGetValue(out var package, out _)
-                && ConnectionGuard.Feature(package) is { } feature)
-            {
-                used.Add(feature);
-            }
-        }
-
-        return used;
     }
 
     /// <summary>

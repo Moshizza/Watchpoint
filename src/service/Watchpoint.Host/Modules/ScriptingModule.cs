@@ -25,6 +25,7 @@ public sealed partial class ScriptingModule : IWatchpointModule
         services.AddWatchpointScripting(hosting: IntegrationRuntimeModule.BindHosts(context.Configuration.GetSection("Hosts"))).AddScriptApi().AddScriptObjects();
         services.AddSingleton<IScriptCalendars, Calendars>();
         services.TryAddSingleton<IScriptingLicence>(sp => new Licence(sp.GetService<ILicenceGate>()));
+        services.AddSingleton<IOptionUsage, Use>();
         services.AddSingleton<IScriptObserver, Reports>();
         services.AddSingleton<IScriptHttpTargets>(sp => new ScriptHttpTargets(context.Configuration, context.Node, sp.GetRequiredService<TimeProvider>(), sp.GetService<IClusterMembership>()));
         services.AddStartupTask<StartTask>();
@@ -35,6 +36,14 @@ public sealed partial class ScriptingModule : IWatchpointModule
         public bool Exists(string key) => calendars.Get(key).IsSuccess;
 
         public bool IsActive(string key, DateTimeOffset at) => calendars.IsActive(key, at);
+    }
+
+    /// <summary>What the licence counts as a use of scripts (LIC §6).</summary>
+    private sealed class Use(IPublishedScripts scripts) : IOptionUsage
+    {
+        public string OptionKey => "opt.scripting";
+
+        public async Task<OptionUse?> LookAsync(CancellationToken ct) => new(await scripts.AnyEnabledAsync(ct), scripts.RunHere);
     }
 
     private sealed class Licence(ILicenceGate? gate) : IScriptingLicence

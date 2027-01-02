@@ -190,6 +190,7 @@
     }
   },
   "requests": {
+    "notKnown": "غير معروف",
     "title": "طلبات الترخيص",
     "request": "طلب ترخيص",
     "titleOf": "{kind}: {site}",
