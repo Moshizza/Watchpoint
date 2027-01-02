@@ -624,7 +624,9 @@ of each `alarm.*` record, with its time and detail as in a replay, and the live 
   alarm goes back to what the log says and the open lists get a fresh snapshot (`UnloggedTransitions`; system alarms: when log 2645 drops the record).
   The same holds for an action of a person whose record the log refuses for good (PIP §8.3, #997): an alarm is not shown acknowledged when the log does not know
   it, and the person reads that the action could not be confirmed. A record of a system alarm that is refused for good is given up in the same way, so that those after it are
-  written, and the log of the node says so once (2661, #1013). What the alarm did itself stays as it is shown, for system alarms and for those of devices: one that came up stays visible. So does an action when
+  written, and the log of the node says so once (2661, #1013). What can be over a moment later (the list of PIP §8.3: no answer of the log, a stale fence, a partition
+  that moves) is no refusal: the record waits, and is dropped when the partition has gone to another node. An automation or a script whose system alarm is refused for good gets the
+  same answer as for an alarm on a device: it is raised; in a cluster log 2660 then says who raised it and that it has no record. What the alarm did itself stays as it is shown, for system alarms and for those of devices: one that came up stays visible. So does an action when
   a later transition of the same alarm already waits for the log: the record of that one holds the whole alarm, so the log then has the state the lists show, only the entry of the
   refused action is missing in the timeline. The person still reads that it could not be confirmed. While the log only does not answer, the node that runs the partition keeps showing the transition,
   because the record is written as soon as the log is back; other nodes show it from then on.

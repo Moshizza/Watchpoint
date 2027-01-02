@@ -442,6 +442,18 @@ public sealed class OperationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task PIP_U_183_What_may_not_wait_is_done_too_when_another_stream_refuses_its_record_for_good()
+    {
+        _handlerB.AtOnce = true;
+        _handlerB.Written = Task.FromResult(false);
+        await StartAsync();
+        await GainAsync(_b, _ownsB, 7);
+
+        (await DoneAsync(AskAsync("no device"))).ShouldBe(("ran no device", false), "the same answer as for a record of the partition");
+        (_handlerB.Runs, _handlerB.TakenBack).ShouldBe((1, 1), "the handler is told, and says it in the log");
+    }
+
+    [Fact]
     public async Task PIP_U_176_What_may_not_wait_for_the_log_is_late_but_never_lost_behind_a_record_that_waits_for_it()
     {
         await using var single = new IngestHarness();
