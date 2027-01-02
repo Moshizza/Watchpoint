@@ -201,7 +201,7 @@ device until rules/overrides/registry change.
   the installer made, that is on and that nobody saved since, looks once at the devices as they are, on the ticks after it is there: triggers `OnHealth` and
   `OnState`, each partition at its own devices, at most half of `Alarms:TickBudget` per tick, not during a recovery. What holds is raised as a record would have
   raised it, as of the time since when it is so (the connectivity: since it changed; anything else: since the device last changed), and the start delay counts
-  from there. Devices that are disabled, in maintenance or whose server is unavailable are passed over, as for a record. That a partition has looked is in its
+  from there. So do escalation steps: of a device that is down for long, several can be due at once. Devices that are disabled, in maintenance or whose server is unavailable are passed over, as for a record. That a partition has looked is in its
   evaluation snapshot (`looked`); a node that stops before looks again, which raises nothing twice, since what is active is in the snapshot or the log. Rules
   that people make, change or switch on do not look. A site that is updated to the version with this look does it once for the installed rules it has: an alarm
   that was missing until then comes.
