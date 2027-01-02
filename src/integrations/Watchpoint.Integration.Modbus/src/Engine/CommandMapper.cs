@@ -7,10 +7,14 @@ using Watchpoint.Kernel.Values;
 
 namespace Watchpoint.Integration.Modbus.Engine;
 
-/// <summary>Translates platform commands to Modbus writes, handles pulses and verification.</summary>
+/// <summary>Translates platform commands to Modbus writes and verifies them.</summary>
 public static class CommandMapper
 {
-    /// <summary>Executes a mapped command against the transport.</summary>
+    /// <summary>The shortest and the longest pulse (capability <c>pulse</c>).</summary>
+    private static readonly TimeSpan _shortestPulse = TimeSpan.FromSeconds(0.1);
+    private static readonly TimeSpan _longestPulse = TimeSpan.FromSeconds(60);
+
+    /// <summary>Executes the writes of a command against the transport and verifies them; the end of a pulse is <see cref="EndPulseAsync"/>.</summary>
     public static async Task ExecuteCommandAsync(
         ITransport transport,
         byte unitId,
@@ -18,30 +22,22 @@ public static class CommandMapper
         ConnectorCommand command,
         Func<ModbusTable, ushort, ushort, Task<ReadOnlyMemory<byte>>> readBack,
         TimeProvider? timeProvider = null,
+        Action? firstWritten = null,
         CancellationToken cancellationToken = default)
     {
         var time = timeProvider ?? TimeProvider.System;
 
         foreach (var write in commandDef.Write)
         {
-            await ExecuteWriteActionAsync(transport, unitId, write, command.Arguments, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (commandDef.Pulse is not null)
-        {
-            var delay = TimeSpan.FromMilliseconds(commandDef.Pulse.ThenAfterMs);
-            await Task.Delay(delay, time, cancellationToken).ConfigureAwait(false);
-
-            foreach (var pulseWrite in commandDef.Pulse.ThenWrite)
-            {
-                await ExecuteWriteActionAsync(transport, unitId, pulseWrite, command.Arguments, cancellationToken).ConfigureAwait(false);
-            }
+            await ExecuteWriteActionAsync(transport, unitId, commandDef, write, command.Arguments, cancellationToken).ConfigureAwait(false);
+            firstWritten?.Invoke();
+            firstWritten = null;
         }
 
         if (commandDef.Verify is not null)
         {
             var verify = commandDef.Verify;
-            var (vTable, vAddr) = TemplateLoader.ResolveAddress(verify.Table, verify.Address);
+            var (vTable, vAddr) = Resolve(commandDef, verify.Table, verify.Address);
 
             // A template's "expected" comes from JSON deserialized into an `object` field, so a JSON boolean
             // literal arrives as a JsonElement, not a native bool (same as the write actions handle above).
@@ -81,14 +77,44 @@ public static class CommandMapper
         }
     }
 
+    /// <summary>Writes the end of a pulse.</summary>
+    public static async Task EndPulseAsync(ITransport transport, byte unitId, CommandDefinition commandDef, ConnectorCommand command, CancellationToken cancellationToken)
+    {
+        foreach (var write in commandDef.Pulse?.ThenWrite ?? [])
+        {
+            await ExecuteWriteActionAsync(transport, unitId, commandDef, write, command.Arguments, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>How long a pulse lasts.</summary>
+    /// <param name="pulse">The definition.</param>
+    /// <param name="args">The arguments of the command.</param>
+    /// <param name="length">The length.</param>
+    /// <returns>False when the argument is no duration, or not one that the capability allows.</returns>
+    public static bool TryPulseLength(PulseDefinition pulse, IReadOnlyDictionary<string, WpValue> args, out TimeSpan length)
+    {
+        length = TimeSpan.FromMilliseconds(pulse.ThenAfterMs);
+        if (pulse.ThenAfter?.Trim('{', '}', ' ') is { } name && args.TryGetValue(name, out var given) && given.Kind != WpValueKind.Null
+            && !given.TryAsDuration(out length))
+        {
+            return false;
+        }
+
+        return length >= _shortestPulse && length <= _longestPulse;
+    }
+
+    private static (ModbusTable Table, ushort Address) Resolve(CommandDefinition command, string tableName, object written) =>
+        TemplateLoader.ResolveAddress(tableName, written, command.Index, command.AddressOffset);
+
     private static async Task ExecuteWriteActionAsync(
         ITransport transport,
         byte unitId,
+        CommandDefinition commandDef,
         WriteActionDefinition write,
         IReadOnlyDictionary<string, WpValue> args,
         CancellationToken cancellationToken)
     {
-        var (table, addr) = TemplateLoader.ResolveAddress(write.Table, write.Address);
+        var (table, addr) = Resolve(commandDef, write.Table, write.Address);
         var rawVal = write.Value;
 
         if (rawVal is string strVal && args is not null)

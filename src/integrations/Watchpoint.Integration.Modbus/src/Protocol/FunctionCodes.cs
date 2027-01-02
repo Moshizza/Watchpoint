@@ -20,3 +20,14 @@ public static class FunctionCodes
     /// <summary>Write Multiple Registers (FC 16).</summary>
     public const byte WriteMultipleRegisters = 0x10;
 }
+
+/// <summary>Exception codes of Modbus answers that the connector tells apart.</summary>
+public static class ModbusExceptionCodes
+{
+    /// <summary>The unit does not have the function.</summary>
+    public const byte IllegalFunction = 0x01;
+    /// <summary>The unit does not have one of the addresses.</summary>
+    public const byte IllegalAddress = 0x02;
+    /// <summary>The request itself is refused, e.g. too many registers at once.</summary>
+    public const byte IllegalValue = 0x03;
+}
