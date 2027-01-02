@@ -166,8 +166,12 @@ test('E-030 network checks with the ping connector', async () => {
   const endsSoon = `portal ${certificateExpiring} false`;
   await expect.poll(alarms, { timeout: 10_000 }).toEqual([`gone ${unreachable} true`, endsSoon]);
   expect(Number(await admin.property(ids.get('portal')!, 'net.httpCheck.certificateExpiresInDays'))).toBe(9);
+  // That something is heard (for the first time, or again) is no news here.
   const kinds = async (name: string) =>
-    (await admin.events(ids.get(name)!, started, new Date(Date.now() + 1_000))).map((event) => event.kind);
+    (await admin.events(ids.get(name)!, started, new Date(Date.now() + 1_000)))
+      .map((event) => event.kind)
+      .filter((kind) => kind !== 'health.cameOnline')
+      .sort();
   expect(await kinds('portal')).toEqual(['net.httpCheck.certificateExpiring']);
 
   // Step 3: the switch fails with what is behind it. One alarm, and nobody is told that the cameras are down.
@@ -186,7 +190,7 @@ test('E-030 network checks with the ping connector', async () => {
   await expect
     .poll(alarms, { timeout: 10_000 })
     .toEqual([`gone ${unreachable} true`, endsSoon, `switch ${unreachable} false`]);
-  expect(await kinds('switch')).toEqual(['net.tcpCheck.wentDown', 'net.tcpCheck.cameUp']);
+  expect(await kinds('switch')).toEqual(['health.wentOffline', 'net.tcpCheck.cameUp', 'net.tcpCheck.wentDown']);
   for (const camera of behind) {
     expect(await kinds(camera)).toEqual([]);
   }
