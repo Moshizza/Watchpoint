@@ -1,5 +1,7 @@
+using Watchpoint.Licensing.Format;
 using Watchpoint.Portal;
 using Watchpoint.Portal.CheckIn;
+using Watchpoint.Portal.Push;
 using Watchpoint.Portal.Storage;
 
 // "migrate" creates or updates the database as its owner and ends; without it the portal serves requests.
@@ -14,6 +16,14 @@ if (args is ["answer-key"])
 {
     await using var configured = PortalApp.Build([]);
     await Console.Out.WriteLineAsync(configured.Services.GetRequiredService<AnswerKey>().PublicHalf());
+    return;
+}
+
+// "push-key" prints the public half of the key for the push relay: it goes into the relay's settings.
+if (args is ["push-key"])
+{
+    await using var configured = PortalApp.Build([]);
+    await Console.Out.WriteLineAsync(Convert.ToBase64String(Signatures.PublicKeyOf(configured.Services.GetRequiredService<PushKey>().Value)));
     return;
 }
 
@@ -37,4 +47,5 @@ if (args is ["ready"])
 await using var app = PortalApp.Build(args);
 await DatabaseSetup.VerifyAsync(app.Services, CancellationToken.None);
 _ = app.Services.GetRequiredService<AnswerKey>().IsReady; // What is wrong with it is in the log from the start on.
+_ = app.Services.GetRequiredService<PushKey>(); // A key that is none stops the start.
 await app.RunAsync();

@@ -19,5 +19,8 @@ internal sealed class Site
     /// <summary>When the staff switched the site off: then nothing of it is taken.</summary>
     public DateTimeOffset? DisabledAt { get; set; }
 
+    /// <summary>When its licence was taken back. A code for a later licence ends that.</summary>
+    public DateTimeOffset? RevokedAt { get; set; }
+
     public DateTimeOffset RegisteredAt { get; init; }
 }

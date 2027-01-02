@@ -140,6 +140,16 @@
     "never": "Jamais",
     "duplicate": "Cette installation fonctionne en double. Une seule peut utiliser la licence ; contactez notre équipe des licences s’il vous en faut une autre."
   },
+  "push": {
+    "title": "Messages vers les téléphones",
+    "about": "Avec ce code, le site s’inscrit aux messages vers l’application Watchpoint. Collez-le dans Watchpoint sous Système, Notifications, Push mobile. Il ne fonctionne que pour cette installation.",
+    "create": "Créer un code",
+    "again": "Créer un nouveau code",
+    "code": "Code pour les messages vers les téléphones",
+    "until": "Valable jusqu’au {time}",
+    "copy": "Copier",
+    "copied": "Copié."
+  },
   "licence": {
     "title": "Licence",
     "none": "Ce site n’a pas encore de licence.",

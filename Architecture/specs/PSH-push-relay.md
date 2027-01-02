@@ -48,9 +48,12 @@ the relay's own login cannot change the structure.
 | `POST /v1/tokens/renew` | site signature | `{ relayTokens }` (1 to 500) → `{ unknown }`: those the site has to register again |
 | `POST /v1/tokens/remove` | site signature | `{ relayTokens }` (1 to 500) → 204, also for those that are gone already |
 | `POST /v1/push` | site signature | `{ messages }` (1 to 500) → `{ results: [{ result, reason? }] }`, in the order of the messages. §3.6 |
+| `POST /v1/licences/revoked` | signature of the portal | `{ licenceId, revokedAt }` → 204. §3.9 |
 | `GET /v1/health` | none | 200 when the database answers |
 
 A relay token is never in an address: proxies write addresses down.
+
+**The relay is always updated before the nodes and the portal**: a field that it does not know refuses the call.
 
 ### 3.1 Registration
 
@@ -118,7 +121,7 @@ A file in `/run/secrets` is a setting too.
 
 ### 3.5 Refusals
 
-Problem details with `code`: `relay.invalid` (400), `relay.signature.refused`, `relay.signature.clock` (401), `relay.site.disabled` (403),
+Problem details with `code`: `relay.invalid` (400), `relay.signature.refused`, `relay.signature.clock` (401), `relay.site.disabled`, `relay.licence.revoked` (403),
 `relay.token.too_many` (409),
 `relay.too_long` (413, more than 2 MB), `relay.code.refused` (422), `relay.too_many_requests` (429).
 
@@ -179,6 +182,15 @@ answer for each message, and one that fails does not hold up the others:
   message is in it, and no error text of somebody else, because that can have an address with a token.
 - There are no traces: an address of Apple has the token of the phone in it.
 
+### 3.9 A licence that was taken back
+
+- The portal says which one and since when. The request is signed as in §3.2 with the portal's key for registrations; the sender is the id of this key.
+- The phones of its sites are removed at once. A site of it gets `relay.licence.revoked` for everything but removing phones, so that its health can say
+  why there is no push. After 90 days the site is forgotten, except when the staff switched it off.
+- A code that the portal made before that time is refused with the same answer. **A newer one belongs to a licence that came after it** (an installation
+  keeps its number, LPT §7) and lets the site in again; the phones register again.
+- The portal says it again when it heard no answer. That changes nothing for a site that is in again.
+
 ## 4. Node push channel
 
 - `PushChannel : INotificationChannel` (`ChannelKind.Push`), enabled when the site registered
@@ -199,8 +211,8 @@ answer for each message, and one that fails does not hold up the others:
 - Relay secrets (APNs key, FCM service account) in a cloud secret manager; rotated yearly.
 - Logs contain no token and nothing of a message (§3.8).
 - Deleting a person or switching a user off removes the phones, at the node and at the relay.
-- Data retention: token mappings deleted after 90 days without a renewal; site registrations removed
-  when the licence is revoked (portal webhook).
+- Data retention: token mappings deleted after 90 days without a renewal, and at once when the licence is taken back; the registration of such a
+  site 90 days later (§3.9).
 
 ## 6. Tests
 
@@ -234,3 +246,6 @@ PSH-I-002 and PSH-I-003 send through Google and Apple for real and need the app:
 - a Firebase project for tests, with a service account that may send messages;
 - a membership in the Apple Developer Program, a key for push notifications (`.p8`, with its key id and team id) and the bundle id of the app;
 - these as secrets in CI, a runner with an Android emulator and one with macOS; for a real iPhone a device or a device farm.
+
+Known, for T10.01 and the user manual: on Android an app that the person stopped by force gets no message until it is opened again. The manual says:
+"Do not stop the app by force; otherwise no alarm reaches this phone until you open the app again."

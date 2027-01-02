@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Watchpoint.PushRelay.Sites;
 using Watchpoint.PushRelay.Storage;
 using Watchpoint.PushRelay.Tokens;
 
@@ -18,6 +19,9 @@ internal sealed partial class Cleaning(IServiceScopeFactory scopes, TimeProvider
         await db.TakenRequests.Where(t => t.ExpiresAt < now).ExecuteDeleteAsync(ct);
         var counted = now.AddDays(-QuotaDays);
         await db.QuotaUses.Where(u => u.Since < (u.Daily ? counted : now.AddMinutes(-2))).ExecuteDeleteAsync(ct);
+        var revoked = now - LicenceRevocation.Kept;
+        await db.RevokedLicences.Where(l => l.RevokedAt < revoked).ExecuteDeleteAsync(ct);
+        await db.Sites.Where(s => s.RevokedAt < revoked && s.DisabledAt == null).ExecuteDeleteAsync(ct); // One that is switched off stays known as that.
         var unused = now - TokenService.Kept;
         var removed = await db.Tokens.Where(t => t.UsedAt < unused).ExecuteDeleteAsync(ct);
         if (removed > 0)

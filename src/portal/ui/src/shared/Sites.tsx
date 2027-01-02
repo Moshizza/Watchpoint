@@ -8,6 +8,7 @@ import { useFormat } from './format.ts';
 import { Problem } from './forms.tsx';
 import { Loading, Title } from './Frame.tsx';
 import { type LicenceState, licenceState, quotaNames } from './licence.ts';
+import { PushCode } from './PushCode.tsx';
 import { RequestTable } from './Requests.tsx';
 import { manyCustomers, may, useApi, useMe } from './session.tsx';
 import { Facts, More, Row, Table, usePages } from './Table.tsx';
@@ -167,6 +168,7 @@ function SiteDetails({ site, more }: { site: Site; more: ReactNode }) {
         )}
       </section>
       {more}
+      {site.pushCode && may(me, 'readLicences') && <PushCode site={site} />}
       {may(me, 'readLicences') && <History site={site} />}
       {may(me, 'readRequests') && (
         <section className="flex flex-col gap-3" aria-labelledby="requests">

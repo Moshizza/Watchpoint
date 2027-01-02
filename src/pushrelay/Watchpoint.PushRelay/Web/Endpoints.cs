@@ -15,6 +15,7 @@ internal static class Endpoints
         v1.MapPost("tokens/renew", async (HttpContext http, TokenService tokens, CancellationToken ct) => (await tokens.RenewAsync(http, ct)).ToResult());
         v1.MapPost("tokens/remove", async (HttpContext http, TokenService tokens, CancellationToken ct) => (await tokens.RemoveAsync(http, ct)).ToResult());
         v1.MapPost("push", async (HttpContext http, PushService push, CancellationToken ct) => (await push.PushAsync(http, ct)).ToResult());
+        v1.MapPost("licences/revoked", async (HttpContext http, LicenceRevocation revocation, CancellationToken ct) => (await revocation.RevokeAsync(http, ct)).ToResult());
         v1.MapHealthChecks("health");
     }
 }

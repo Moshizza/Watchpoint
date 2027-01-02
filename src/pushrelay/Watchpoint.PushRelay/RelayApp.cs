@@ -69,6 +69,7 @@ internal static class RelayApp
         services.AddScoped<RequestSignatures>();
         services.AddScoped<SiteRegistration>();
         services.AddScoped<TokenService>();
+        services.AddScoped<LicenceRevocation>();
         services.AddScoped<Quotas>();
         services.AddScoped<PushService>();
         services.AddSingleton<IPushProvider, AppleProvider>();

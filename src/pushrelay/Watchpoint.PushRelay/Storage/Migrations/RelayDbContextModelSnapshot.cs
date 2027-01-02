@@ -73,6 +73,23 @@ namespace Watchpoint.PushRelay.Storage.Migrations
                     b.ToTable("taken_requests", "relay");
                 });
 
+            modelBuilder.Entity("Watchpoint.PushRelay.Sites.RevokedLicence", b =>
+                {
+                    b.Property<string>("LicenceId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("licence_id");
+
+                    b.Property<DateTimeOffset>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.HasKey("LicenceId")
+                        .HasName("pk_revoked_licences");
+
+                    b.ToTable("revoked_licences", "relay");
+                });
+
             modelBuilder.Entity("Watchpoint.PushRelay.Sites.Site", b =>
                 {
                     b.Property<Guid>("Id")
@@ -108,6 +125,10 @@ namespace Watchpoint.PushRelay.Storage.Migrations
                     b.Property<DateTimeOffset>("RegisteredAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("registered_at");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
 
                     b.HasKey("Id")
                         .HasName("pk_sites");

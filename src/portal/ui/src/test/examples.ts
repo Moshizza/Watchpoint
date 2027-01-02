@@ -10,6 +10,7 @@ export const site: Schema['InstallationView'] = {
   lastCheckInAt: '2026-12-20T08:00:00Z',
   duplicate: false,
   openFlags: null,
+  pushCode: false,
   licence: {
     licenceId: 'LIC-2026-1',
     version: 2,

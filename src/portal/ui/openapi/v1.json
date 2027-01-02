@@ -1679,6 +1679,36 @@
         }
       }
     },
+    "/api/v1/installations/{id}/push-code": {
+      "post": {
+        "tags": [
+          "Watchpoint.Portal.Tests"
+        ],
+        "operationId": "createPushCode",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushCode"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/licences/{id}/revoke": {
       "post": {
         "tags": [
@@ -2257,6 +2287,10 @@
                 "$ref": "#/components/schemas/SiteLicence"
               }
             ]
+          },
+          "pushCode": {
+            "type": "boolean",
+            "default": false
           }
         },
         "additionalProperties": false
@@ -3056,6 +3090,23 @@
           },
           "disabled": {
             "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PushCode": {
+        "required": [
+          "code",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "additionalProperties": false

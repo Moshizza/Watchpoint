@@ -800,6 +800,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/installations/{id}/push-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPushCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/licences/{id}/revoke": {
         parameters: {
             query?: never;
@@ -972,6 +988,8 @@ export interface components {
             /** Format: int32 */
             openFlags: null | number;
             licence?: null | components["schemas"]["SiteLicence"];
+            /** @default false */
+            pushCode: boolean;
         };
         /** @enum {unknown} */
         ItemKind: "edition" | "deviceUnits" | "desktopSeats" | "webSeats" | "mobileUsers" | "nodes" | "remoteHosts" | "feature";
@@ -1186,6 +1204,11 @@ export interface components {
             /** Format: int32 */
             amount: number;
             disabled: boolean;
+        };
+        PushCode: {
+            code: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         RecoveryCodes: {
             codes: string[];
@@ -2515,6 +2538,28 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LicenceRow"][];
+                };
+            };
+        };
+    };
+    createPushCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PushCode"];
                 };
             };
         };

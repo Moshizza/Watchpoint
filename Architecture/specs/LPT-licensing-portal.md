@@ -316,6 +316,18 @@ and the portal hands the file out no more. A site that never checks in is not re
   same licence that comes within 12 hours of its last check-in three times in 7 days is the flag `CheckInsTooOften`. A site checks in every 24
   hours, a cluster once (one node at a time holds the lease, LIC §9), and sooner only when an answer was lost.
 
+### 8.1 Push relay (T10.02)
+
+- `POST /api/v1/installations/{id}/push-code` (`ReadLicences`) → `{ code, expiresAt }`: the code with which the site registers with the push relay
+  (PSH §3.1), good for 7 days and for this installation only, because it names its key. `portal.push.no_licence` without a licence that is
+  valid, `portal.push.unavailable` without a key. The audit has who made one for which installation, not the code.
+- The site's page offers the code only where there can be one (`pushCode` of the installation). Without `Portal:PushRelay:Key` nobody sees anything of it.
+- **The key** is used for nothing else: it makes no licence and answers no check-in. `Watchpoint.Portal push-key` prints its public half for the
+  settings of the relay (`PushRelay:RegistrationKeys`). Rotation: the new public half beside the old one first, then the portal, and the old
+  one goes after 7 days.
+- **A licence that was taken back** is told to the relay at once (PSH §3.9), and every ten minutes again until the relay has answered, also after a
+  restart. Taking it back does not wait for that.
+
 ## 9. Portal UI (T7.04)
 
 ### 9.1 Frame
@@ -412,6 +424,7 @@ proxy. How to run it: `docs/operations/licensing-portal.md`.
 | 6011 | Information | Request {RequestId} rejected or returned by {UserId} |
 | 6012 | Information | Request {RequestId}: licence {LicenceId} v{Version} issued |
 | 6013 | Information | Licence {LicenceId} revoked by {UserId} |
+| 6014 | Information | The push relay knows that licence {LicenceId} was taken back |
 | 6020 | Warning | Anomaly {Anomaly} on request {RequestId} |
 | 6030 | Warning | Flag {Kind} on installation {InstallationId} |
 | 6031 | Warning | No check-in is answered: no key for answers is set (Portal:CheckIn) |
@@ -429,6 +442,7 @@ proxy. How to run it: `docs/operations/licensing-portal.md`.
 | 6051 | Critical | Signer refused another content for {LicenceId} v{Version}, which it signed before |
 | 6052 | Critical | Signer refused to sign: more than {Limit} signatures in an hour |
 | 6053 | Warning | Signer started with a new signature file. After the first start this means that the old one is missing: stop and put it back |
+| 6054 | Warning | The push relay was not told which licences were taken back; it is tried again: {Error} |
 
 Health: `/health/live`, `/health/ready` (the database answers).
 
@@ -497,6 +511,8 @@ signer sends nothing.
 | `Portal:Signer:Address`, `KeyId` | None: approved requests wait. The key that signs now |
 | `Portal:Signer:ServerFingerprint`, `Certificate`, `CertificateKey` | The SHA-256 fingerprint of the signer's certificate (hex); the portal's own certificate and key (PEM files) |
 | `Portal:CheckIn:KeyId`, `Key` | None: no check-in is answered (§8). The id under which the product knows the key, and the private key (base64, 32 bytes; a secret) |
+| `Portal:PushRelay:KeyId`, `Key` | None: no site gets a code for messages to phones (§8.1). The id under which the relay knows the key, and the private key (base64, 32 bytes; a secret) |
+| `Portal:PushRelay:Address` | None: the relay is not told of licences that were taken back. Its address, `https` |
 | `Portal:StaffSignIn:Authority`, `ClientId`, `ClientSecret` | None: no staff sign-in |
 | `Portal:StaffSignIn:SecondFactorMethods` | `mfa` (values of `amr`) |
 | `Portal:StaffSignIn:FirstAdministrator` | None (the `sub` of a person) |
@@ -524,4 +540,4 @@ Problem details with `code`; the portal's pages translate them (en, fr, ar; T7.0
 `portal.conflict`, `portal.request.invalid`, `portal.request.refused`, `portal.request.too_many`, `portal.request.lines_invalid`,
 `portal.request.own_order`, `portal.request.key_not_confirmed`, `portal.request.models_differ`, `portal.request.waiting`, `portal.request.term_over`,
 `portal.signer.unavailable`, `portal.signer.refused`, `portal.signer.not_verified`, `portal.forbidden`, `portal.checkIn.invalid`,
-`portal.checkIn.clock`, `portal.checkIn.refused`, `portal.order.invalid`, `portal.order.csv_invalid` (the last two with `lines`: `line` and `what`).
+`portal.checkIn.clock`, `portal.checkIn.refused`, `portal.push.unavailable`, `portal.push.no_licence`, `portal.order.invalid`, `portal.order.csv_invalid` (the last two with `lines`: `line` and `what`).

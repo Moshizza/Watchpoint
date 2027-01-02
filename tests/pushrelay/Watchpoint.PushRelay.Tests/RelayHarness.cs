@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using Npgsql;
 using Serilog.Core;
 using Serilog.Events;
 using Watchpoint.Licensing.Format;
@@ -22,6 +23,7 @@ internal sealed class RelayHarness : IAsyncDisposable
     public const string Address = "https://push.example.com";
     public const string App = "com.example.watchpoint";
     public const string PortalKeyId = "push-test";
+    public const string Licence = "WP-2027-0001";
     private readonly WebApplication _app;
     private readonly (byte[] PublicKey, byte[] PrivateKey) _portal = Signatures.NewKeyPair();
 
@@ -81,11 +83,14 @@ internal sealed class RelayHarness : IAsyncDisposable
         return PushRegistrationCode.Sign(new PushRegistration(site.LicenceId, site.InstallationId, site.PublicKey, issued, issued + (valid ?? TimeSpan.FromDays(7))), keyId, portalKey ?? _portal.PrivateKey);
     }
 
+    /// <summary>The licensing portal, which signs with its key for registrations.</summary>
+    public TestSite Portal() => new(this, _portal) { Id = PortalKeyId };
+
     /// <summary>A site that registered.</summary>
     public async Task<TestSite> RegisteredAsync()
     {
         var site = new TestSite(this);
-        (await site.RegisterAsync(Code(site))).EnsureSuccessStatusCode();
+        await site.RegisteredAsync(Code(site));
         return site;
     }
 
@@ -96,6 +101,8 @@ internal sealed class RelayHarness : IAsyncDisposable
     {
         await _app.StopAsync(CancellationToken.None);
         await _app.DisposeAsync();
+        await using var connection = new NpgsqlConnection(Connection);
+        NpgsqlConnection.ClearPool(connection); // the server has a hundred for all tests
     }
 
     private static async Task<RelayHarness> StartAsync(RelayHarness harness)
@@ -107,9 +114,9 @@ internal sealed class RelayHarness : IAsyncDisposable
 }
 
 /// <summary>An installation with its key, which signs what it sends.</summary>
-internal sealed class TestSite(RelayHarness relay)
+internal sealed class TestSite(RelayHarness relay, (byte[] PublicKey, byte[] PrivateKey)? key = null)
 {
-    private readonly (byte[] PublicKey, byte[] PrivateKey) _key = Signatures.NewKeyPair();
+    private readonly (byte[] PublicKey, byte[] PrivateKey) _key = key ?? Signatures.NewKeyPair();
 
     /// <summary>A token as Apple makes them, and one as Google does.</summary>
     public static readonly string Apple = string.Concat(Enumerable.Repeat("1a", 32));
@@ -118,7 +125,7 @@ internal sealed class TestSite(RelayHarness relay)
 
     public string InstallationId { get; init; } = Guid.NewGuid().ToString();
 
-    public string LicenceId { get; init; } = "WP-2027-0001";
+    public string LicenceId { get; init; } = RelayHarness.Licence;
 
     public byte[] PublicKey => _key.PublicKey;
 
@@ -129,6 +136,12 @@ internal sealed class TestSite(RelayHarness relay)
 
     /// <summary>The instance that it asks.</summary>
     public RelayHarness Relay { get; set; } = relay;
+
+    public async Task RegisteredAsync(string code) => (await RegisterAsync(code)).EnsureSuccessStatusCode();
+
+    /// <summary>Says that a licence was taken back, as only the portal may.</summary>
+    public Task<HttpResponseMessage> RevokeAsync(string licence, DateTimeOffset? at = null) =>
+        SendAsync(HttpMethod.Post, PushLicenceRevocation.Path, new PushLicenceRevocation(licence, at ?? Relay.Time.GetUtcNow()));
 
     public async Task<HttpResponseMessage> RegisterAsync(string code)
     {

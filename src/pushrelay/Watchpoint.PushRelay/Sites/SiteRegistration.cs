@@ -56,6 +56,13 @@ internal sealed partial class SiteRegistration(RelayDbContext db, RelayKeys keys
 
         // Two nodes of a site may register at the same moment.
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(6100, hashtext({code.InstallationId}))", ct);
+        await LicenceRevocation.LockAsync(db, code.LicenceId, ct);
+        if (await db.RevokedLicences.AnyAsync(l => l.LicenceId == code.LicenceId && l.RevokedAt >= code.IssuedAt, ct))
+        {
+            LogRefused();
+            return Problems.LicenceRevoked;
+        }
+
         var site = await db.Sites.SingleOrDefaultAsync(s => s.InstallationId == code.InstallationId, ct);
         if (site is null)
         {
@@ -69,7 +76,7 @@ internal sealed partial class SiteRegistration(RelayDbContext db, RelayKeys keys
         }
         else
         {
-            (site.LicenceId, site.PublicKey, site.CodeIssuedAt) = (code.LicenceId, code.PublicKey, code.IssuedAt);
+            (site.LicenceId, site.PublicKey, site.CodeIssuedAt, site.RevokedAt) = (code.LicenceId, code.PublicKey, code.IssuedAt, null);
         }
 
         // A new code does not switch it on again.

@@ -29,7 +29,7 @@ internal sealed class RequestSignatures(RelayDbContext db, RequestLimits limits,
 
     /// <param name="http">The request.</param>
     /// <param name="ct">The cancellation token.</param>
-    /// <param name="alsoDisabled">Whether a site may do it that the staff switched off.</param>
+    /// <param name="alsoDisabled">Whether a site may do it that the staff switched off, or whose licence was taken back.</param>
     /// <returns>The site that sent the request, and the request.</returns>
     public async Task<Outcome<(Site Site, ReceivedRequest Request)>> FromSiteAsync(HttpContext http, CancellationToken ct, bool alsoDisabled = false)
     {
@@ -47,7 +47,12 @@ internal sealed class RequestSignatures(RelayDbContext db, RequestLimits limits,
             return problem;
         }
 
-        return site!.DisabledAt is not null && !alsoDisabled ? Problems.SiteDisabled : limits.MayAsk(site.Id) ? (site, request!) : Problems.TooManyRequests;
+        if (!alsoDisabled && (site!.DisabledAt ?? site.RevokedAt) is not null)
+        {
+            return site.DisabledAt is null ? Problems.LicenceRevoked : Problems.SiteDisabled;
+        }
+
+        return limits.MayAsk(site!.Id) ? (site, request!) : Problems.TooManyRequests;
     }
 
     /// <summary>Checks the signature and notes the request, in the caller's transaction when there is one.</summary>

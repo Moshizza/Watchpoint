@@ -16,6 +16,8 @@ internal sealed class RelayDbContext(DbContextOptions<RelayDbContext> options) :
 
     public DbSet<PhoneToken> Tokens => Set<PhoneToken>();
 
+    public DbSet<RevokedLicence> RevokedLicences => Set<RevokedLicence>();
+
     public DbSet<QuotaUse> QuotaUses => Set<QuotaUse>();
 
     public DbSet<TakenRequest> TakenRequests => Set<TakenRequest>();
@@ -45,6 +47,12 @@ internal sealed class RelayDbContext(DbContextOptions<RelayDbContext> options) :
             token.HasIndex(t => new { t.SiteId, t.Lookup }).IsUnique();
             token.HasIndex(t => t.UsedAt);
             token.HasOne<Site>().WithMany().HasForeignKey(t => t.SiteId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<RevokedLicence>(licence =>
+        {
+            licence.ToTable("revoked_licences");
+            licence.HasKey(l => l.LicenceId);
+            licence.Property(l => l.LicenceId).HasMaxLength(100);
         });
         modelBuilder.Entity<QuotaUse>(use =>
         {
