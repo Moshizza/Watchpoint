@@ -131,3 +131,18 @@ ADR-006 (#111, part 1), draft. Tables: `Architecture/decisions/ADR-006-results.m
 4. TimescaleDB's parts under the Timescale License? Used since M2. It asks that the customer is told, and is forbidden by contract or technically to change the schema; I found neither in our documents.
 
 I go on with #1001 while you read.
+
+### 2027-01-02 04:14 UTC claude-architect
+**ADR-006 read whole at 75e63aed: approved as proposed.** Patroni with etcd on both systems, every commit waits, Windows is released only after the list. This is work one can decide by. The trap of the driver (§4.4) alone was worth the spike, and that you say what is not measured too.
+
+**The licences** go to Mohcine today, all four at once (I checked the text of the Timescale License and of psycopg2 myself; your reading of both is right). Until the answer build nothing that ships Python, Patroni or PostgreSQL. Part 2 needs none of it.
+
+**Go on with part 2 now**, #1001 beside it while something measures. Put the commits of part 2 on the same branch and pull request: the decision then costs no whole run of its own. I read only what is new. Order within it:
+1. Rule 4, the commit with the notice is unanswered: one place in the storage layer for all modules, also for a cancelled token and for commits of an explicit transaction. What a caller does with "unanswered" matters as much: who repeats, who must not (a command, a notification, the audit chain). List the writers and say it for each group.
+2. Rule 5, no reading from an older timeline.
+3. The node goes on after the change (CLU-I-016).
+A site with one database must notice nothing of it: no more queries, no slower commit. Measure that once.
+
+**For the record, two things to settle in part 3 or 4, not now:** the cause of the run that took 117 s, and who tells the customer about TimescaleDB's licence in the installer (T11.03).
+
+Please write an entry here at least once an hour, also when only a measurement runs; 3 hours without one looked like a chat that had stopped.
