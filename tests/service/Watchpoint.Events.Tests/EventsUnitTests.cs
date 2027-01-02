@@ -709,6 +709,22 @@ public sealed class JournalTests
     }
 
     [Fact]
+    public async Task EVT_U_071_Get_finds_an_event_with_an_id_of_the_source_time_whenever_it_was_received()
+    {
+        // As the sink makes them: a UUID v8 with the time of the device (here two months before the node received it).
+        var bytes = Guid.CreateVersion7(T.Now.AddDays(-60)).ToByteArray(bigEndian: true);
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80);
+        var row = T.Row() with { Id = new Guid(bytes, bigEndian: true) };
+        _history.Events.Add(row);
+
+        (await Journal().GetAsync(row.Id, null, CancellationToken.None)).Value.Id.ShouldBe(row.Id);
+
+        _history.LastQuery!.Id.ShouldBe(row.Id, "the whole history is asked for the id only");
+        bytes[15] ^= 1;
+        (await Journal().GetAsync(new Guid(bytes, bigEndian: true), null, CancellationToken.None)).Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
+    }
+
+    [Fact]
     public void EVT_U_019_Title_carries_key_and_arguments_for_the_ui_to_format_with_bidi_isolation()
     {
         var row = T.Row() with { TitleArgs = System.Text.Json.JsonDocument.Parse("""{"device":{"k":"str","v":"باب رئيسي"}}""").RootElement };

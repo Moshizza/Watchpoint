@@ -144,6 +144,16 @@ internal sealed class ConnectionNode : IAsyncDisposable
         await StartAsync(ct);
     }
 
+    /// <summary>Ends the node without its shutdown tasks, so that nothing is finished or stored on the way out, and starts it again.</summary>
+    public async Task CrashAsync(Func<Task> whileDown, CancellationToken ct)
+    {
+        var app = _app!;
+        _app = null;
+        await app.DisposeAsync();
+        await whileDown();
+        await StartAsync(ct);
+    }
+
     public HttpClient Http() => new HttpClient { BaseAddress = BaseAddress }.WithAdminToken();
 
     /// <summary>The node's warnings and errors so far (diagnostics for a failed wait).</summary>
@@ -351,7 +361,7 @@ internal sealed record NodeOptions(IReadOnlyList<IWatchpointModule> Modules, IRe
 /// <summary>
 /// A test package whose connector (compiled at test time) exercises the runtime: it describes one server and one door,
 /// counts its starts in its store (<c>failStarts</c> first starts throw), reports five numbered events per start from a
-/// stored cursor (source time = epoch + n s; flush before the cursor is saved, INT S4), registers a webhook
+/// stored cursor (key n, source time = epoch + n s; flush before the cursor is saved, INT S4), registers a webhook
 /// authenticated with its <c>password</c> secret (traced, with the secret, at trace level), and its test checks that the stored secret equals <c>expectedPassword</c>.
 /// A second webhook, <c>discover</c>, creates <c>door-2</c> the way a dynamic mapping does (C-MQTT §6.1): it reports a
 /// property, an event and the health of the new door once, and only then the inventory that contains it.
@@ -465,7 +475,7 @@ internal static class RelayPackage
                         var cursor = bytes is null ? 0L : BitConverter.ToInt64(bytes);
                         for (var n = cursor + 1; n <= cursor + 5; n++)
                         {
-                            _ctx.Sink.ReportEvent(Door, "doorPosition.forced", null, DateTimeOffset.UnixEpoch.AddSeconds(n));
+                            _ctx.Sink.ReportKeyedEvent(Door, "doorPosition.forced", n.ToString(), DateTimeOffset.UnixEpoch.AddSeconds(n));
                         }
 
                         await _ctx.Sink.FlushAsync(ct);

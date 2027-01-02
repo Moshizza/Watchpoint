@@ -860,7 +860,7 @@ Live stream topic `connections` (API §8): status changes.
   of the secrets to delete stay until they are deleted, and the next start of the node finishes what was cut short.
 - **Store** (cursors): a rollback puts the copy back only when it is certain the new version never reached `Connected`: the
   record does not say so and the trial was started once. That it connected is stored before any store write it makes after
-  reporting it, so before a cursor can move. Re-read events are not deduplicated, so otherwise the store stays as it is:
+  reporting it, so before a cursor can move. Of the events read again only those with a key are dropped, and only for 2 minutes (INT S7), so otherwise the store stays as it is:
   nothing is lost (INT S4) and nothing recorded twice.
 - **Cursor the older version cannot read**: the package author's duty (INT §7.3). The connector starts from now and reports
   `cursorGap`; the upgrade gets `eventsMissingSince` (the start of the upgrade) and log 1885 says events may be missing.

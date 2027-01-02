@@ -40,7 +40,8 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
     public Task<Result<Page<JournalEvent>>> QueryEventsAsync(EventQuery query, PageRequest page, CancellationToken ct) => GuardedAsync<Page<JournalEvent>>(
         async () =>
         {
-            if (Check(page, query.From, query.To, MaxEventDays) is { } invalid)
+            // An id has an index of its own, whatever the range.
+            if (Check(page, query.From, query.To, query.Id is null ? MaxEventDays : TimeSpan.MaxValue.Days) is { } invalid)
             {
                 return invalid;
             }
@@ -296,7 +297,8 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             query.Text,
             scope,
             query.Descending,
-            after));
+            after,
+            query.Id));
     }
 
     private static Error? CheckStats(string? period, string timeZone, int limit)

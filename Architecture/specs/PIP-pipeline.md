@@ -176,7 +176,7 @@ Every record is a NATS message with headers and a JSON body:
 
 | Header | Value |
 |---|---|
-| `Nats-Msg-Id` | record id (UUID v7; for `registry.changed` a UUID v8 derived from the revision, §5.5) — dedup |
+| `Nats-Msg-Id` | record id (UUID v7; for an event with a key a UUID v8 derived from it, INT S7; for `registry.changed` a UUID v8 derived from the revision, §5.5) — dedup |
 | `Wp-Kind` | record kind, e.g. `property`, `event`, `health`, `alarm.raised` |
 | `Wp-Schema` | body schema version, integer (`1`) |
 | `Wp-Envelope` | envelope format version, integer (`1`) |

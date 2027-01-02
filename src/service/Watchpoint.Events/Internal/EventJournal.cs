@@ -43,18 +43,24 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
 
     public async Task<Result<JournalEvent>> GetAsync(Guid eventId, Watchpoint.Api.Contracts.IVisibleScope? scope, CancellationToken ct)
     {
-        // Envelope ids are UUID v7: the time part bounds the search to a small window around the append time.
-        var created = eventId.Version == 7 ? TimeOf(eventId) : (DateTimeOffset?)null;
-        if (created is null)
+        if (eventId.Version is not (7 or 8))
         {
             return EventErrors.NotFound(eventId);
         }
 
-        var window = new Contracts.EventQuery(created.Value - TimeSpan.FromMinutes(10), created.Value + TimeSpan.FromMinutes(10), Scope: scope)
-        {
-            CanViewSystemEvents = true,
-        };
-        var mapped = Map(window) with { IncludeAlarmActivity = true, IncludeCommandActivity = true };
+        // The time part of an id bounds the search to a small window: the append time of a UUID v7. That of a v8 is the time of the
+        // integrated system (INT S7), which the node may have received much later: then the id alone has to find it.
+        var time = TimeOf(eventId);
+        var near = await GetAsync(eventId, time - TimeSpan.FromMinutes(10), time + TimeSpan.FromMinutes(10), scope, ct).ConfigureAwait(false);
+        return near.IsSuccess || eventId.Version == 7 || near.Error.Code.Value != EventErrors.NotFoundCode
+            ? near
+            : await GetAsync(eventId, DateTimeOffset.UnixEpoch, DateTimeOffset.MaxValue, scope, ct).ConfigureAwait(false);
+    }
+
+    private async Task<Result<JournalEvent>> GetAsync(Guid eventId, DateTimeOffset from, DateTimeOffset to, Watchpoint.Api.Contracts.IVisibleScope? scope, CancellationToken ct)
+    {
+        var window = new Contracts.EventQuery(from, to, Scope: scope) { CanViewSystemEvents = true };
+        var mapped = Map(window) with { IncludeAlarmActivity = true, IncludeCommandActivity = true, Id = eventId };
         string? cursor = null;
         while (true)
         {
@@ -111,7 +117,7 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
     private static IReadOnlySet<DeviceId>? DevicesOf(Watchpoint.Api.Contracts.IVisibleScope? scope) =>
         scope is { IsEverything: false } ? scope.Devices ?? new HashSet<DeviceId>() : null;
 
-    private static DateTimeOffset? TimeOf(Guid id)
+    private static DateTimeOffset TimeOf(Guid id)
     {
         Span<byte> bytes = stackalloc byte[16];
         id.TryWriteBytes(bytes, bigEndian: true, out _);

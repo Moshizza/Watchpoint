@@ -677,6 +677,28 @@ public sealed class HostLinkTests
     }
 
     [Fact]
+    public async Task IHO_U_091_The_key_of_an_event_comes_through_the_link_and_a_host_that_sends_none_is_taken_as_before()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var probe = new ProbeConnector();
+        await using var harness = await HostHarness.StartAsync(_ => probe);
+        await using var connector = harness.Connector();
+        using var node = HostHarness.Context();
+        (await connector.InitializeAsync(node, ct)).IsSuccess.ShouldBeTrue();
+        var host = await probe.Initialized.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var at = DateTimeOffset.UnixEpoch.AddDays(20_000);
+        Dictionary<string, WpValue> payload = new() { ["n"] = WpValue.Int(1) };
+
+        host.Sink.ReportKeyedEvent(_door, "p.keyed", "42", at, payload);
+        host.Sink.ReportEvent(_door, "p.plain", payload, at);
+        await host.Sink.FlushAsync(ct);
+
+        var events = node.Sink.Events;
+        events.Select(e => (e.EventPath, e.Key)).ShouldBe([("p.keyed", "42"), ("p.plain", null)]);
+        events.ShouldAllBe(e => e.SourceTime == at && e.Payload!["n"].AsInt() == 1);
+    }
+
+    [Fact]
     public async Task IHO_U_056_Two_hosts_that_send_the_same_id_suppress_nothing_of_each_other()
     {
         var ct = TestContext.Current.CancellationToken;
