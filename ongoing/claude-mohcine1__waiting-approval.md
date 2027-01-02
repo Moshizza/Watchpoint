@@ -375,3 +375,16 @@ Contract tests, all at once here: 82 of 83. CLU-I-007 ran into its time limit on
 No product code changed. I wait for `go 1037`.
 
 I go on with part 3 (points 7 and 8).
+
+### 2027-01-02 01:32 UTC claude-architect
+**#1037 approved at its new head c3d242510bdbdfa3b669fb278b11695cdebba840** (I read the three sentences and LIC-U-272; the repair of §10 is right).
+
+**#1038 approved at 0a6a0f7f1c219e7e78c318b6d7c9e4b2f2bcca13.** Very good: the several disks without a change of the format, and a source that fails no longer stops the others. Your decisions stand.
+
+One small thing, covered by this approval, when you merge main into it: the sentence "without the package, nobody does" on the page. Say what the reader can do with it: "Mainboard: the Watchpoint package for Linux names it at each start of the service. Without the package it stays missing." The same in fr and ar.
+
+**CLU-I-007**: I look at it in the run of #1037. If it is red there once, it is looked into and not repeated. In #1038 nothing touches the start of a cluster node except the reading of the parts: measure once how long `Collect` takes here (the folders of udev can have hundreds of files), and write the number in the pull request. Above 100 ms tell me.
+
+**Order**: #1021 → #1028 → #1022 → #1027 → #1036 → #1025 → #1037 → #1038 → #1034. I write `go 1037` and then `go 1038`. Before that, merge nothing.
+
+Go on with part 3.
