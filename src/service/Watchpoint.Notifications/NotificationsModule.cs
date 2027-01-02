@@ -184,6 +184,7 @@ public static class NotificationsModule
         services.TryAddSingleton(sp => new SystemEventNotifier(sp.GetRequiredService<INotificationService>(), sp.GetRequiredService<IOptions<SystemEventOptions>>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<SystemEventNotifier>>(), sp.GetService<ISystemEventCatalogue>(), sp.GetService<IMaintenanceStatus>()));
         Decorate<ISystemEventPublisher>(services, (sp, inner) => new NotifyingSystemEventPublisher(inner, () => sp.GetRequiredService<SystemEventNotifier>()));
+        Decorate<IScriptEvents>(services, (sp, inner) => new NotifyingScriptEvents(inner, () => sp.GetRequiredService<SystemEventNotifier>()));
 
         // CFG object types and applier.
         services.TryAddSingleton<ChannelObjectType>();

@@ -7046,6 +7046,7 @@ export interface components {
             severity: string;
             titleKey: string;
             typeId: null | string;
+            title?: null | string;
         };
         ExchangeBody: {
             exchangeCode: null | string;

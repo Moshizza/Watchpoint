@@ -139,6 +139,8 @@ public static class AlarmsModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Watchpoint.Scheduling.Contracts.ICalendarReferenceProvider, Internal.Rules.RuleCalendars>());
         services.TryAddSingleton<IAlarmNotifyActions, Internal.Rules.RuleNotifyActions>();
         services.AddSingleton<IHostedService, RuleCalendarTrigger>();
+        services.TryAddSingleton<IEventKindUses, Internal.Rules.RuleEventKinds>();
+        services.AddSingleton<IHostedService, RuleEventKindTrigger>();
         services.AddSingleton<IHostedService, RulePlacesTrigger>();
         services.TryAddSingleton<AlarmRuleLoader>();
 

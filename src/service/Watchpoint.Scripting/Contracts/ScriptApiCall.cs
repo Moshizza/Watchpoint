@@ -1,3 +1,4 @@
+using Watchpoint.Events.Contracts;
 using Watchpoint.Kernel.Ids;
 
 namespace Watchpoint.Scripting.Contracts;
@@ -20,4 +21,7 @@ public sealed record ScriptApiCall(Guid ScriptId, string ScriptKey, long Version
 
     /// <summary>Gets the HTTP entries that the version may use (SCR §9).</summary>
     public IReadOnlyList<Guid> HttpEndpoints { get; init; } = [];
+
+    /// <summary>Gets the events that the version declares (SCR §7 <c>events</c>).</summary>
+    public IReadOnlyList<SystemEventDefinition> EventTypes { get; init; } = [];
 }

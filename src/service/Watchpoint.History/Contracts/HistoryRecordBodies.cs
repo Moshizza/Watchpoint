@@ -52,11 +52,18 @@ public sealed record AlarmNotificationStatusBody(Guid AlarmId, string RecipientL
 /// <param name="Payload">The event fields.</param>
 /// <param name="Severity">The severity from the system event catalogue; <see cref="Severity.Normal"/> when absent.</param>
 /// <param name="PersonalFields">The payload fields that hold personal data (catalogue <c>PersonalDataFields</c>).</param>
+/// <param name="Title">The title of an event that a script of the site declares, as its author wrote it; the texts of the product have all others.</param>
 public sealed record SysEventBody(
     string Kind,
     IReadOnlyDictionary<string, WpValue> Payload,
     Severity? Severity = null,
-    IReadOnlyList<string>? PersonalFields = null);
+    IReadOnlyList<string>? PersonalFields = null,
+    string? Title = null)
+{
+    /// <summary>Gets the translation key of the title; with a <see cref="Title"/> its text is the argument <c>title</c>.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string TitleKey => Title is null ? $"events.{Kind}.title" : "events.script.title";
+}
 
 /// <summary>Body of a <see cref="HistoryRecordKinds.OperatorNote"/> record (EVT §7).</summary>
 /// <param name="Text">The note.</param>

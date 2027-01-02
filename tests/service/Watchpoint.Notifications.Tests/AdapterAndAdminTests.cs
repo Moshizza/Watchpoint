@@ -386,6 +386,52 @@ public sealed partial class AdapterAndAdminTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_139_An_event_of_a_script_is_written_and_then_notified_with_the_title_of_its_author()
+    {
+        await _h.AddChannelsAsync();
+        var group = _h.Groups.Add(await _h.VerifiedUserAsync("Ops"));
+        var definition = SystemEventDefinition.Create("script.doors.roomFull", Severity.Warning, ["guest"], ("guest", "string")) with { Title = "Room is full" };
+        var catalogue = new FakeCatalogue();
+        catalogue.Definitions[definition.Kind] = definition;
+        var rules = new SystemEventOptions { Rules = [new SystemEventRule { Kinds = ["script.*"], MinSeverity = Severity.Normal, Groups = [group.Value] }] };
+        var notifier = new SystemEventNotifier(_h.Router, Microsoft.Extensions.Options.Options.Create(rules), _h.Clock, NullLogger<SystemEventNotifier>.Instance, catalogue, _h.Maintenance);
+        var inner = new RecordingScriptEvents();
+        var events = new NotifyingScriptEvents(inner, () => notifier);
+        var cause = new ScriptCause(ScriptId.New(), null, 1);
+        Task Emit(Guid id) => events.EmitAsync(id, definition, new Dictionary<string, WpValue> { ["guest"] = WpValue.String("Ana") }, cause, Ct).AsTask();
+
+        inner.Refuses = true;
+        var id = Guid.NewGuid();
+        await Should.ThrowAsync<InvalidOperationException>(() => Emit(id));
+        (await _h.MessagesAsync()).ShouldBeEmpty("it is not in the log");
+        inner.Refuses = false;
+        await Emit(id);
+
+        inner.Ids.ShouldBe([id]);
+        var message = (await _h.MessagesAsync()).ShouldHaveSingleItem();
+        message.Subject.ShouldBe("[warning] Room is full");
+        message.Body.ShouldNotContain("Ana");
+    }
+
+    private sealed class RecordingScriptEvents : IScriptEvents
+    {
+        public List<Guid> Ids { get; } = [];
+
+        public bool Refuses { get; set; }
+
+        public ValueTask EmitAsync(Guid eventId, SystemEventDefinition definition, IReadOnlyDictionary<string, WpValue> payload, ScriptCause cause, CancellationToken ct)
+        {
+            if (Refuses)
+            {
+                throw new InvalidOperationException("the log is full");
+            }
+
+            Ids.Add(eventId);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    [Fact]
     public async Task NOT_U_130_A_message_about_a_system_event_leaves_personal_data_out()
     {
         var group = _h.Groups.Add(await _h.VerifiedUserAsync("Ops"));

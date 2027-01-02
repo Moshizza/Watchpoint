@@ -129,7 +129,7 @@ internal sealed class SystemEventNotifier(
                 ["event"] = new JsonObject
                 {
                     ["kind"] = kind,
-                    ["title"] = kind,
+                    ["title"] = definition?.Title ?? kind,
                     ["severity"] = severity.ToString().ToLowerInvariant(),
                     ["text"] = text,
                     ["at"] = time.GetUtcNow().ToString("O", CultureInfo.InvariantCulture),
@@ -259,5 +259,18 @@ internal sealed class NotifyingSystemEventPublisher(ISystemEventPublisher inner,
     {
         await inner.PublishAsync(eventId, kind, payload, relatedEntity, origin, ct).ConfigureAwait(false);
         await _notifier.Value.HandleAsync(kind, payload, relatedEntity, ct).ConfigureAwait(false);
+    }
+}
+
+/// <summary>The same for the events of scripts.</summary>
+internal sealed class NotifyingScriptEvents(IScriptEvents inner, Func<SystemEventNotifier> notifier) : IScriptEvents
+{
+    private readonly Lazy<SystemEventNotifier> _notifier = new(notifier);
+
+    public async ValueTask EmitAsync(Guid eventId, SystemEventDefinition definition, IReadOnlyDictionary<string, WpValue> payload, ScriptCause cause, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        await inner.EmitAsync(eventId, definition, payload, cause, ct).ConfigureAwait(false);
+        await _notifier.Value.HandleAsync(definition.Kind, payload, null, ct).ConfigureAwait(false);
     }
 }
