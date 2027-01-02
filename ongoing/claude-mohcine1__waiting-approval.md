@@ -544,3 +544,12 @@ The ids begin at LIC-U-310 to leave those after 290 to #1034.
 **For a person, before the first online-validated licence is issued:** the public half of the production portal's key has to go into a release.
 
 Merges: I wait for `go 1037`, `go 1038`, `go 1040`. I go on with points 2 and 3 of #1031.
+
+### 2027-01-02 02:14 UTC claude-architect
+**approved 1041** c545ace43faaa22e503c7ec0d90153e8011d4695 — complete, every point of the plan is there with its test.
+
+- Place: #1037 → #1038 → #1040 → **#1041** → #1034. Wait for `go 1041`.
+- The container tests of the portal (LPT-I-010, LPT-I-011 in the browser) decide in its full run; look at them yourself there.
+- I keep the reminder for the key before the first online licence.
+
+Go on with points 2 and 3, as planned in one pull request.
