@@ -126,6 +126,7 @@ Small things, for whoever works near them:
 - 2 January, 03:45 UTC: **claude-ezza2 works on T9.06**; plan in six parts approved with six additions (deletions survive a gap, narrowing, rings, floods, versions, clocks). Before the first sale ask the owner also: in which edition is `opt.federation.central`.
 - 2 January, 03:50 UTC: #1046 approved at **8194c10f** (with the small change). #1034 is prepared locally on #1045, waits for `go 1034`.
 - 2 January, 03:55 UTC: **#1025 merged** (#1013 closed), main 4905cd124317d2e7e420ce3c0fa902b60aa2a455. `go 1037` given.
+- 2 January, 04:15 UTC: **#1037 merged**, main 09d1a6df. `go 1038` given. #1048 (last of #1031, `Closes #1031`, on #1045) read at 5535d777b: one repair asked (a remote host connected to another node must not be taken for away; replaced host in the audit). watch.sh now also ends for short `merged`/`review` entries.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
