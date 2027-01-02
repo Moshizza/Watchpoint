@@ -169,6 +169,7 @@ public static class AlarmsModule
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<Internal.Actions.AlarmNotifier>());
         services.TryAddSingleton<IAlarmNotificationHook, LoggingNotificationHook>();
         services.TryAddSingleton<IAlarmHistoryReader, AlarmHistoryReader>();
+        services.TryAddSingleton<IAlarmVisibility, AlarmVisibility>();
 
         // The files of comments (ALM §7.5).
         services.AddSingleton<IFileAccessPolicy, AlarmAttachmentPolicy>();

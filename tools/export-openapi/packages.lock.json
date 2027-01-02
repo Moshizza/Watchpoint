@@ -642,11 +642,19 @@
         "dependencies": {
           "Grpc.AspNetCore": "[2.85.0, )",
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.16, )",
+          "Watchpoint.Alarms": "[1.0.0, )",
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Events": "[1.0.0, )",
+          "Watchpoint.History": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Model": "[1.0.0, )",
+          "Watchpoint.Pipeline": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Rights": "[1.0.0, )",
           "Watchpoint.Secrets": "[1.0.0, )",
+          "Watchpoint.State": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },

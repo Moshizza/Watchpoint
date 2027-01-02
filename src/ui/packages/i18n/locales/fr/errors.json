@@ -1462,6 +1462,9 @@
       "wrong_site": "Ce n’est pas le site invitant qui répond à {address}. Rien n’y a été envoyé.",
       "rate_limited": "Trop de tentatives. Réessayez dans {retryAfterSeconds} secondes."
     },
+    "filter": {
+      "child_only": "Ce qui est envoyé se choisit sur le site enfant, pas ici."
+    },
     "fingerprint": {
       "mismatch": "L’empreinte n’est pas celle de l’autre site. Comparez-la de nouveau avec son administrateur."
     },

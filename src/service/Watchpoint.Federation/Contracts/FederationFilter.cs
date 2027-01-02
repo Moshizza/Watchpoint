@@ -29,7 +29,7 @@ public sealed record FederationFilter
     /// <summary>Gets a value indicating whether personal data goes along, as far as the identity of the link may see it. Otherwise it never leaves the site.</summary>
     public bool PersonalData { get; init; }
 
-    /// <summary>Gets how many events of one second are sent at most; the others are counted. Alarms and what is severe are never left out.</summary>
+    /// <summary>Gets how many events of one second are sent at most; the others are counted. Alarms are never left out.</summary>
     public int EventsPerSecond { get; init; } = 200;
 
     /// <summary>Gets how many states are sent in a second at most; a device waits for its turn and is then sent as it is.</summary>

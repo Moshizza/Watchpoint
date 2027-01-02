@@ -40,6 +40,13 @@ public static class FederationEndpoints
                 await service.UpdateAsync(FederationLinkId.From(id), body.Name, body.Addresses, http.ExpectedVersion() ?? -1, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)))
             .RequirePermission(Edit).ConfigurationEndpoint().Versioned().Produces<LinkDto>().WithName("Federation_UpdateLink").WithSummary("Change the name of a link, or where the other site is dialled");
 
+        api.MapPut("/links/{id:guid}/filter", async (Guid id, FilterBody body, HttpContext http, [FromServices] LinkService service) => Versioned(body.Filter is null
+                ? CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/filter")])
+                : await service.SetFilterAsync(FederationLinkId.From(id), body.Filter, http.ExpectedVersion() ?? -1, () => StepUp(http, body.StepUpToken, out var error) ? Result.Success() : error,
+                    http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)))
+            .RequirePermission(Edit).ConfigurationEndpoint().Versioned().Produces<LinkDto>().WithName("Federation_SetFilter")
+            .WithSummary("Choose what this site sends to its central site; a step-up proof is needed when more is sent than before");
+
         api.MapPost("/invitations", async (InviteBody body, HttpContext http, [FromServices] LinkService service) =>
         {
             if (!ToRole(body.Role).TryGetValue(out var role, out var error) || !StepUp(http, body.StepUpToken, out error))
@@ -117,11 +124,11 @@ public static class FederationEndpoints
 
     internal sealed record LinkDto(
         Guid Id, string Name, string Role, string Status, bool Dials, IReadOnlyList<string> Addresses, PeerDto? Peer, Guid? IdentityUserId, DateTimeOffset? InvitationExpiresAt,
-        DateTimeOffset CreatedAt, DateTimeOffset? PairedAt, DateTimeOffset? RevokedAt, long Version)
+        DateTimeOffset CreatedAt, DateTimeOffset? PairedAt, DateTimeOffset? RevokedAt, FederationFilter? Filter, long Version)
     {
         public static LinkDto Of(FederationLink l) => new(
             l.Id.Value, l.Name, Camel(l.Role), Camel(l.Status), l.Dials, l.Addresses, l.Peer is { } p ? new PeerDto(p.Site.Value, p.Name, p.CaFingerprint) : null, l.Identity?.Value,
-            l.Status == FederationLinkStatus.Invited ? l.InvitationExpiresAt : null, l.CreatedAt, l.PairedAt, l.RevokedAt, l.Version);
+            l.Status == FederationLinkStatus.Invited ? l.InvitationExpiresAt : null, l.CreatedAt, l.PairedAt, l.RevokedAt, l.Filter, l.Version);
     }
 
     /// <param name="LinkId">The link.</param>
@@ -155,6 +162,10 @@ public static class FederationEndpoints
     private sealed record ReadBody(string? Invitation);
 
     private sealed record AcceptBody(string? Invitation, string? Name, string? Fingerprint, string? StepUpToken);
+
+    /// <param name="Filter">What is sent.</param>
+    /// <param name="StepUpToken">Needed when more is sent than before.</param>
+    private sealed record FilterBody(FederationFilter? Filter, string? StepUpToken);
 
     private sealed record ConfirmBody(string? Fingerprint, string? StepUpToken);
 }

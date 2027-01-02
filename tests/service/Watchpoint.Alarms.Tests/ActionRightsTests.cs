@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
+using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -35,6 +37,30 @@ public sealed class ActionRightsTests : AlarmRig
         Use(Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate()), key: key) with { Audience = audience });
 
     private void Hold(params string[] permissions) => _granted.Grants = (_, permission, _) => new AlarmRight(permissions.Contains(permission));
+
+    [Fact]
+    public void ALM_U_337_Who_reads_records_sees_the_alarms_that_the_list_would_show()
+    {
+        var guards = UserGroupId.New();
+        var (guard, other, lord) = (UserId.New(), UserId.New(), UserId.New());
+        _granted.Groups[guards] = [guard];
+        _granted.Sights[guard] = _granted.Sights[other] = [new AlarmSight(new HashSet<DeviceId> { Ids.D1 }, false, 1, 500)];
+        _granted.Sights[lord] = [new AlarmSight(null, true)];
+        var rule = For(new AlarmAudience([guards], []));
+        var alarm = Raise(rule, Ids.D1);
+        using var rules = new AlarmRuleService(new InMemoryAlarmRuleStore(), _h.Compiler, new RuleSet(), _h.Overrides);
+        var visibility = new AlarmVisibility(new AlarmQuery(_runtime, _h.Facts, _bands), rules, _granted, _rights);
+
+        visibility.Sees(guard, alarm.Id, rule.Id, Ids.D1, 500).ShouldBeTrue();
+        visibility.Sees(guard, alarm.Id, rule.Id, Ids.D1, 501).ShouldBeFalse("not with this priority");
+        visibility.Sees(guard, alarm.Id, rule.Id, Ids.D2, 500).ShouldBeFalse("not at this place");
+        visibility.Sees(guard, alarm.Id, rule.Id, null, 500).ShouldBeFalse("not for the system");
+        visibility.Sees(other, alarm.Id, rule.Id, Ids.D1, 500).ShouldBeFalse("not in the group");
+
+        // Over, and its rule is deleted: nobody knows the audience any more.
+        visibility.Sees(guard, AlarmId.New(), AlarmRuleId.New(), Ids.D1, 500).ShouldBeFalse();
+        visibility.Sees(lord, AlarmId.New(), AlarmRuleId.New(), Ids.D1, 500).ShouldBeTrue();
+    }
 
     [Theory]
     [InlineData(nameof(AlarmActionVerb.Acknowledge), "alarms.acknowledge")]

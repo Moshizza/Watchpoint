@@ -1462,6 +1462,9 @@
       "wrong_site": "Somebody else than the inviting site answers at {address}. Nothing was sent there.",
       "rate_limited": "Too many attempts. Try again in {retryAfterSeconds} seconds."
     },
+    "filter": {
+      "child_only": "What is sent is chosen at the child site, not here."
+    },
     "fingerprint": {
       "mismatch": "The fingerprint is not the one of the other site. Compare it again with the administrator there."
     },

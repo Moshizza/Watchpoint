@@ -26,10 +26,11 @@ internal static partial class FilterRules
             }
         }
 
-        void Names(string path, IReadOnlyList<string>? names)
+        void Names(string path, IReadOnlyList<string>? names, bool required = true)
         {
             if (names is null)
             {
+                errors.AddRange(required ? [CommonErrors.RequiredAt(path)] : []);
                 return;
             }
 
@@ -45,12 +46,20 @@ internal static partial class FilterRules
             Range("/filter/alarms/minPriority", alarms.MinPriority, 1, 1_000);
             Range("/filter/alarms/maxPriority", alarms.MaxPriority, alarms.MinPriority, 1_000);
             Range("/filter/alarms/onlyRules", alarms.OnlyRules?.Count ?? 0, 0, MaxNames);
-            Range("/filter/alarms/exceptRules", alarms.ExceptRules.Count, 0, MaxNames);
+            Range("/filter/alarms/exceptRules", alarms.ExceptRules?.Count ?? -1, 0, MaxNames);
         }
 
-        Names("/filter/events/only", filter.Events?.Only);
-        Names("/filter/events/except", filter.Events?.Except);
-        Names("/filter/states/properties", filter.States?.Properties);
+        if (filter.Events is { } events)
+        {
+            Names("/filter/events/only", events.Only, required: false);
+            Names("/filter/events/except", events.Except);
+        }
+
+        if (filter.States is { } states)
+        {
+            Names("/filter/states/properties", states.Properties);
+        }
+
         Range("/filter/eventsPerSecond", filter.EventsPerSecond, 1, FederationFilter.MaxEventsPerSecond);
         Range("/filter/statesPerSecond", filter.StatesPerSecond, 1, FederationFilter.MaxStatesPerSecond);
         return errors.Count == 0 ? null : CommonErrors.ValidationFailed(errors);

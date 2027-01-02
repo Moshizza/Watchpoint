@@ -20,7 +20,7 @@ namespace Watchpoint.Federation.Internal.Child;
 
 /// <summary>What this site knows, as <see cref="Outgoing"/> reads it.</summary>
 internal sealed record SiteData(
-    ILogRecordTypeRegistry Records, IEventProjector Events, ISystemEventCatalogue SystemEvents, IAlarmQuery Alarms, IAlarmHistoryReader AlarmRules, IRegistryReader Registry,
+    ILogRecordTypeRegistry Records, IEventProjector Events, ISystemEventCatalogue SystemEvents, IAlarmQuery Alarms, IAlarmHistoryReader AlarmRules, IAlarmVisibility AlarmVisibility,
     PersonalData Personal, IUserDirectory Users, IRightsEvaluator Rights, LocalSite Site);
 
 /// <summary>
@@ -48,7 +48,7 @@ internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sig
     public Item? Of(Alarm alarm)
     {
         var device = alarm.Source.Device?.Value;
-        if (!FilterRules.Lets(filter.Alarms, alarm.RuleId.Value, alarm.Priority) || !sight.Alarm(device, alarm.Priority))
+        if (!FilterRules.Lets(filter.Alarms, alarm.RuleId.Value, alarm.Priority) || !sight.Alarm(alarm.Id.Value, alarm.RuleId.Value, device, alarm.Priority))
         {
             return null;
         }
@@ -97,7 +97,7 @@ internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sig
     {
         var e = record.Envelope;
         var body = record.BodyAs<AlarmTransitionBody>(data.Records);
-        if (!FilterRules.Lets(filter.Alarms, body.RuleId, body.Priority) || !sight.Alarm(body.SourceId, body.Priority))
+        if (!FilterRules.Lets(filter.Alarms, body.RuleId, body.Priority) || !sight.Alarm(body.Id, body.RuleId, body.SourceId, body.Priority))
         {
             return null;
         }

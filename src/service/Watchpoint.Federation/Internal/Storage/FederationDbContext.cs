@@ -35,9 +35,11 @@ internal class FederationDbContext(DbContextOptions options, StorageContextInfo 
             b.Property(e => e.CreatedBy).HasColumnName("created_by");
             b.Property(e => e.PairedAt).HasColumnName("paired_at");
             b.Property(e => e.RevokedAt).HasColumnName("revoked_at");
+            b.Property(e => e.Filter).HasColumnName("filter");
             if (postgres)
             {
                 b.Property(e => e.Addresses).HasColumnType("jsonb");
+                b.Property(e => e.Filter).HasColumnType("jsonb");
             }
 
             // One link between two sites: the database has the last word when two nodes pair at once.
@@ -109,6 +111,9 @@ internal sealed class LinkRecord : IVersioned
     public DateTimeOffset? PairedAt { get; set; }
 
     public DateTimeOffset? RevokedAt { get; set; }
+
+    /// <summary>On the child: a <see cref="Contracts.FederationFilter"/>; <see langword="null"/> until somebody chose what is sent: nothing.</summary>
+    public string? Filter { get; set; }
 
     public long RowVersion { get; set; }
 }

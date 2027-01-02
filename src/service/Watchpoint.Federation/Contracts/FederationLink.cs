@@ -58,7 +58,11 @@ public sealed record FederationLink(
     DateTimeOffset CreatedAt,
     DateTimeOffset? PairedAt,
     DateTimeOffset? RevokedAt,
-    long Version);
+    long Version)
+{
+    /// <summary>Gets what this site sends as the child; <see langword="null"/> until somebody chose it, and nothing is sent until then.</summary>
+    public FederationFilter? Filter { get; init; }
+}
 
 /// <summary>The site at the other end of a link.</summary>
 /// <param name="Site">Its site id.</param>
