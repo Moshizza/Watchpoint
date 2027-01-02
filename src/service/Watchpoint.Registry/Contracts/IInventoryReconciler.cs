@@ -64,7 +64,25 @@ public sealed record InventoryDevice(
     string VendorName,
     IReadOnlyDictionary<string, WpValue> VendorAttributes,
     IReadOnlySet<CapabilityId> UnsupportedOptionalCapabilities,
-    IReadOnlyList<InventoryLink> Links);
+    IReadOnlyList<InventoryLink> Links)
+{
+    /// <summary>
+    /// The vendor attribute with the name of the place where the other system says the device is. It is shown to who imports the device, and is never an
+    /// attribute of a device: nothing is put anywhere because of it (REG §8).
+    /// </summary>
+    public const string SuggestedLocation = "suggestedLocation";
+
+    /// <summary>The attributes a device gets from what was reported of it.</summary>
+    /// <param name="reported">The vendor attributes.</param>
+    /// <returns>Them without <see cref="SuggestedLocation"/>.</returns>
+    public static IReadOnlyDictionary<string, WpValue> AttributesOfDevice(IReadOnlyDictionary<string, WpValue> reported)
+    {
+        ArgumentNullException.ThrowIfNull(reported);
+        return reported.ContainsKey(SuggestedLocation)
+            ? reported.Where(a => a.Key != SuggestedLocation).ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal)
+            : reported;
+    }
+}
 
 /// <summary>
 /// Link between devices defined by native identifiers.

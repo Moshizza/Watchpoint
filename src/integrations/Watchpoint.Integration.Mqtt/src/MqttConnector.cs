@@ -113,15 +113,18 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         _incoming = new IncomingQueue(ProcessApplicationMessageAsync, _settings.MaxQueuedMessages, IncomingQueue.DefaultMaxBytes, OnQueueFull,
             ex => MqttLog.MqttMessageFailed(Logger, ex));
 
-        await _inventory.RestoreAsync(ct).ConfigureAwait(false);
+        await _inventory.RestoreAsync(_rules, ct).ConfigureAwait(false);
         return Result.Success();
     }
+
+    /// <summary>How long the connection test listens (C-MQTT §7). By the clock of the computer: it waits for what others send.</summary>
+    internal TimeSpan TestWindow { get; init; } = TimeSpan.FromSeconds(5);
 
     public override async ValueTask<ConnectionTestResult> TestAsync(CancellationToken ct)
     {
         try
         {
-            var client = new MqttFactory().CreateMqttClient();
+            using var client = new MqttFactory().CreateMqttClient();
             var testClientId = (_settings.ClientId ?? $"watchpoint-{Context.Connection.Id:N}") + "-test";
             var (password, clientCert, clientKey) = await ResolveSecretsAsync(ct).ConfigureAwait(false);
 
@@ -136,6 +139,16 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
             if (connResult.ResultCode == MqttClientConnectResultCode.Success)
             {
+                // Retained messages come with the subscription, the others as their senders send them.
+                var received = 0;
+                var topics = new ConcurrentDictionary<string, bool>(StringComparer.Ordinal);
+                client.ApplicationMessageReceivedAsync += e =>
+                {
+                    Interlocked.Increment(ref received);
+                    topics.TryAdd(e.ApplicationMessage.Topic, true);
+                    _trace.Message("RECEIVED", e.ApplicationMessage);
+                    return Task.CompletedTask;
+                };
                 var filters = _rules.Select(r => new MqttTopicFilter
                 {
                     Topic = r.Pattern.SubscriptionFilter,
@@ -144,19 +157,34 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
                 if (filters.Count > 0)
                 {
-                    await _trace.SubscribeAsync(client, new MqttClientSubscribeOptions
+                    var granted = await _trace.SubscribeAsync(client, new MqttClientSubscribeOptions
                     {
                         TopicFilters = filters,
                     }, ct).ConfigureAwait(false);
+                    var refused = granted.Items.Where(i => (int)i.ResultCode >= 0x80).Select(i => i.TopicFilter.Topic).Distinct(StringComparer.Ordinal).ToList();
+                    if (refused.Count > 0)
+                    {
+                        await _trace.DisconnectAsync(client, ct).ConfigureAwait(false);
+                        return ConnectionTestResult.Failed(FailureCategory.AuthenticationFailed,
+                            ConnectorMessage.Of(MqttMessages.SubscriptionRefused, ("topics", string.Join(", ", refused.Take(5))), ("count", refused.Count)));
+                    }
+
+                    await Task.Delay(TestWindow, TimeProvider.System, ct).ConfigureAwait(false);
                 }
 
                 await _trace.DisconnectAsync(client, ct).ConfigureAwait(false);
 
-                return ConnectionTestResult.Succeeded(new ServerIdentity(
-                    Model: "MQTTnet",
-                    Version: _settings.ProtocolVersion,
-                    Serial: null,
-                    Extra: new Dictionary<string, string>()));
+                var seconds = (int)Math.Ceiling(TestWindow.TotalSeconds);
+                var count = Volatile.Read(ref received);
+                return new ConnectionTestResult(true, null,
+                    count == 0
+                        ? ConnectorMessage.Of(MqttMessages.TestNothing, ("seconds", seconds))
+                        : ConnectorMessage.Of(MqttMessages.TestReceived, ("messages", count), ("topics", topics.Count), ("seconds", seconds)),
+                    new ServerIdentity(
+                        Model: "MQTTnet",
+                        Version: _settings.ProtocolVersion,
+                        Serial: null,
+                        Extra: new Dictionary<string, string>()));
             }
 
             return ConnectionTestResult.Failed(

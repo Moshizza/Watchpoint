@@ -24,7 +24,12 @@
               "tls": "Échec TLS : le certificat du broker n’est pas reconnu ou ne correspond pas à l’hôte, ou le broker a refusé le certificat client. {reason}",
               "unreachable": "Le broker est injoignable : {reason}",
               "clientCertificateMissing": "Un certificat client est demandé : saisissez le certificat et sa clé parmi les secrets.",
-              "refused": "Le broker a refusé la connexion ({reason})."
+              "refused": "Le broker a refusé la connexion ({reason}).",
+              "subscriptionRefused": "Le broker refuse {count, plural, one {cet abonnement} other {# abonnements}} : {topics}. Le compte doit avoir le droit de lire ces sujets."
+            },
+            "test": {
+              "received": "Reçu en {seconds} secondes : {messages, plural, one {# message} other {# messages}} sur {topics, plural, one {# sujet} other {# sujets}}.",
+              "nothing": "Le broker accepte la connexion et les abonnements. Aucun message n’est arrivé en {seconds} secondes : c’est normal quand les appareils envoient rarement."
             }
           },
           "diagnostics": {

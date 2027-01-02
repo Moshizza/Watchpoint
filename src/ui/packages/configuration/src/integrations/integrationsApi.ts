@@ -282,6 +282,8 @@ export interface DiscoveredRecord {
   parentNativeId: string | null;
   type: { id: string; version: string };
   vendorName: string;
+  /** What the system says of it; `suggestedLocation` names the place where it is (REG §8). */
+  vendorAttributes?: Record<string, unknown>;
   status: DiscoveredStatus;
 }
 

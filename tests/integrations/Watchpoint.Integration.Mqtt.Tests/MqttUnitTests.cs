@@ -346,6 +346,60 @@ public sealed class MqttUnitTests
     }
 
     [Fact]
+    public async Task MQTT_U_050_A_device_gets_the_attributes_of_its_rule_and_the_place_it_names_also_after_a_restart()
+    {
+        static MappingRule Rule(int alarmAbove) => RuleValidator.ParseRule(JsonSerializer.SerializeToElement(new
+        {
+            id = "temperature",
+            topic = "site/{building}/{deviceId}/temperature",
+            device = new
+            {
+                nativeId = "{deviceId}",
+                type = "generic.analog-input",
+                locationHint = "{building}",
+                attributes = new { unit = "°C", source = "of {building}", warningAbove = 30.5, alarmAbove, spare = true },
+            },
+            payload = new { format = "number" },
+            property = "measurement.value",
+        })).Value;
+
+        var time = TestTime.CreateProvider();
+        var context = new TestConnectorContext(JsonSerializer.SerializeToElement(new { }), time);
+        var inventory = new DynamicInventory(context);
+        inventory.TryTrackDevice("s1", Rule(40), new() { ["building"] = "Building A", ["deviceId"] = "s1" }, out _).ShouldBeTrue();
+        time.Advance(TimeSpan.FromSeconds(2.5));
+
+        var attributes = context.Sink.InventoryChanges.Single().Devices.Single().VendorAttributes;
+        attributes.ShouldBe(new Dictionary<string, WpValue>
+        {
+            ["unit"] = WpValue.String("°C"),
+            ["source"] = WpValue.String("of Building A"),
+            ["warningAbove"] = WpValue.Decimal(30.5m),
+            ["alarmAbove"] = WpValue.Int(40),
+            ["spare"] = WpValue.Bool(true),
+            ["suggestedLocation"] = WpValue.String("Building A"),
+        }, ignoreOrder: true);
+
+        // The rule was changed meanwhile: the known device follows it.
+        var next = new DynamicInventory(context);
+        await next.RestoreAsync([Rule(45)], TestContext.Current.CancellationToken);
+        var restored = next.GetAllDevices().Single().VendorAttributes;
+        restored["alarmAbove"].ShouldBe(WpValue.Int(45));
+        restored["suggestedLocation"].ShouldBe(WpValue.String("Building A"));
+    }
+
+    [Theory]
+    [InlineData("""{ "range": { "min": 1 } }""", "/device/attributes/range")]
+    [InlineData("""{ "unit": null }""", "/device/attributes/unit")]
+    [InlineData("""["unit"]""", "/device/attributes")]
+    public void MQTT_U_051_An_attribute_that_is_no_single_value_is_refused_with_its_path(string attributes, string path)
+    {
+        using var rule = JsonDocument.Parse($$"""{ "id": "r", "topic": "a/{id}", "property": "p.v", "device": { "nativeId": "{id}", "attributes": {{attributes}} } }""");
+
+        RuleValidator.ParseRule(rule.RootElement).Error.FieldErrors!.Single().Path.ShouldBe(path);
+    }
+
+    [Fact]
     public async Task MQTT_U_016_DynamicInventory_debouncing_and_persisting()
     {
         var time = TestTime.CreateProvider();

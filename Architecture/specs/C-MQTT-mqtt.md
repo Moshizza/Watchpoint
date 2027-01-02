@@ -151,8 +151,10 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
   new device's first messages are delivered once it is imported. Messages of a device not imported in that time are
   dropped — after import, retained messages provide initial values on the next reconnect or the "refresh" command
   (re-subscribe to the rule's topic to receive retained values again).
-- `locationHint` is passed as a REG location suggestion attribute (`suggestedLocation`) used by
-  the discovery review UI (UIF §7.2) to pre-fill locations by name.
+- `device.attributes` (one string, number or boolean each; strings may have captures) are the attributes of the devices of the rule, checked by their type at the
+  import. The rule is where they are kept: what it says replaces what was changed at the device, with the next inventory report.
+- `locationHint` is passed as `suggestedLocation` (REG §8): the review of the found devices (UIF §7.2) shows it, and the person decides. Nothing is put there without.
+- After a restart both are made from the rules as they are then; the store keeps the rule and the captures of a device.
 - `maxDevices` reached → new devices ignored, warning 5330 and connection degraded.
 
 ### 6.2 Receiving
@@ -202,9 +204,9 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
 ## 7. Connection test
 
 Connect with the given settings (separate client id suffix `-test`, clean session), subscribe
-to every rule filter for 5 s, report: "Broker connection (TLS 1.3)", "Authentication",
-"Subscriptions granted (QoS)", "Messages received: 42 on 3 rules; unmatched topics: …".
-Authorisation failures (MQTT 5 reason codes / 3.1.1 return codes) translated.
+to every rule filter and listen for 5 s. The answer says how many messages came on how many topics, retained ones
+included. None is no failure, and is said so: devices may send rarely. A subscription the broker refuses is one, with the
+topics. Authorisation failures (MQTT 5 reason codes / 3.1.1 return codes) translated.
 
 ## 8. Diagnostics
 

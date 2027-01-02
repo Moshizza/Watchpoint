@@ -38,7 +38,7 @@ public sealed class MqttBrokerSecurityTests(MosquittoFixture fixture) : IClassFi
     {
         var context = new TestConnectorContext(MqttSettingsTests.ThroughTheApi(settings), TestTime.CreateProvider());
         context.Secrets = new TestSecretAccessor(secrets.ToDictionary(s => s.Field, s => s.Value));
-        var connector = new MqttConnector();
+        var connector = new MqttConnector { TestWindow = TimeSpan.FromMilliseconds(100) };
         (await connector.InitializeAsync(context, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         return (connector, context);
     }

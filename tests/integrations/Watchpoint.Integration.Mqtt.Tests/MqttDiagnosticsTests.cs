@@ -386,7 +386,7 @@ public sealed class MqttDiagnosticsTests
     }
 
     private static async Task<(MqttConnector Connector, TestConnectorContext Context)> ConnectorAsync(int port, int maxMessagesPerSecond = 5000,
-        string? username = null, string? password = null, TestLogCollector? logs = null)
+        string? username = null, string? password = null, TestLogCollector? logs = null, TimeSpan? testWindow = null)
     {
         var settings = JsonSerializer.SerializeToElement(new
         {
@@ -403,7 +403,7 @@ public sealed class MqttDiagnosticsTests
         });
         var secrets = password is null ? null : new Dictionary<string, string> { ["password"] = password };
         var context = new TestConnectorContext(settings, TestTime.CreateProvider(), secrets, logs is null ? null : new TestLoggerFactory(logs));
-        var connector = new MqttConnector();
+        var connector = testWindow is { } window ? new MqttConnector { TestWindow = window } : new MqttConnector();
         (await connector.InitializeAsync(context, Ct)).IsSuccess.ShouldBeTrue();
         return (connector, context);
     }
@@ -441,6 +441,57 @@ public sealed class MqttDiagnosticsTests
         leaks.AssertNoLeak(logs);
 
         List<string> Trace() => [.. logs.Entries.Where(e => e.Level == LogLevel.Trace).Select(e => e.RenderedMessage)];
+    }
+
+    [Fact]
+    public async Task MQTT_U_052_The_connection_test_says_how_much_it_heard()
+    {
+        await using var broker = await Broker.StartAsync();
+        var (connector, _) = await ConnectorAsync(broker.Port, testWindow: TimeSpan.FromSeconds(3));
+        await using (connector)
+        {
+            var running = connector.TestAsync(Ct).AsTask();
+            await broker.SubscribedAsync("sensors/+/temp");
+            await broker.PublishAsync("sensors/s1/temp", "1");
+            await broker.PublishAsync("sensors/s1/temp", "2");
+            await broker.PublishAsync("sensors/s2/temp", "3");
+            await broker.PublishAsync("other/s3", "not asked for");
+
+            var test = await running;
+            test.Success.ShouldBeTrue();
+            test.Message.ShouldNotBeNull().Key.ShouldBe("messages.test.received");
+            (test.Message.Args["messages"], test.Message.Args["topics"], test.Message.Args["seconds"]).ShouldBe((3, 2, 3));
+            await broker.DisconnectedAsync();
+        }
+    }
+
+    [Fact]
+    public async Task MQTT_U_053_A_connection_test_that_hears_nothing_succeeds_and_says_so()
+    {
+        await using var broker = await Broker.StartAsync();
+        var (connector, _) = await ConnectorAsync(broker.Port, testWindow: TimeSpan.FromMilliseconds(200));
+        await using (connector)
+        {
+            var test = await connector.TestAsync(Ct);
+
+            test.Success.ShouldBeTrue();
+            test.Message.ShouldNotBeNull().Key.ShouldBe("messages.test.nothing");
+        }
+    }
+
+    [Fact]
+    public async Task MQTT_U_054_A_connection_test_whose_subscription_is_refused_fails_and_names_the_topic()
+    {
+        await using var broker = await Broker.StartAsync(refused: "sensors/+/temp");
+        var (connector, _) = await ConnectorAsync(broker.Port);
+        await using (connector)
+        {
+            var test = await connector.TestAsync(Ct);
+
+            (test.Success, test.Failure).ShouldBe((false, FailureCategory.AuthenticationFailed));
+            test.Message.ShouldNotBeNull().Key.ShouldBe("messages.connection.subscriptionRefused");
+            test.Message.Args["topics"].ShouldBe("sensors/+/temp");
+        }
     }
 
     [Fact]
@@ -496,7 +547,7 @@ public sealed class MqttDiagnosticsTests
 
         public ConcurrentQueue<MqttApplicationMessage> Published => _published;
 
-        public static async Task<Broker> StartAsync(string? username = null, string? password = null)
+        public static async Task<Broker> StartAsync(string? username = null, string? password = null, string? refused = null)
         {
             var port = TestPorts.Free();
             var server = new MqttFactory().CreateMqttServer(new MqttServerOptionsBuilder()
@@ -529,6 +580,15 @@ public sealed class MqttDiagnosticsTests
             server.ClientSubscribedTopicAsync += e =>
             {
                 broker._subscriptions.Enqueue(e.TopicFilter.Topic);
+                return Task.CompletedTask;
+            };
+            server.InterceptingSubscriptionAsync += e =>
+            {
+                if (e.TopicFilter.Topic == refused)
+                {
+                    e.Response.ReasonCode = MqttSubscribeReasonCode.NotAuthorized;
+                }
+
                 return Task.CompletedTask;
             };
             server.InterceptingPublishAsync += e =>

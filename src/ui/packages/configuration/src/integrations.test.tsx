@@ -8,7 +8,7 @@ import appAr from '../../i18n/locales/ar/app.json' with { type: 'json' };
 import appEn from '../../i18n/locales/en/app.json' with { type: 'json' };
 import appFr from '../../i18n/locales/fr/app.json' with { type: 'json' };
 import type { ConnectionRecord } from './integrations/integrationsApi.ts';
-import { reviewItems } from './integrations/discovery.ts';
+import { locationNamed, reviewItems } from './integrations/discovery.ts';
 import { decodeConnection, decodeJob } from './integrations/live.ts';
 import { compareVersions, docFor, signatureOf } from './integrations/packageState.ts';
 import {
@@ -35,7 +35,7 @@ import {
   settingsData,
   type IntegrationOptions,
 } from './test-support/integrations.tsx';
-import { tagsData } from './test-support/registry.tsx';
+import { locationsData, tagsData } from './test-support/registry.tsx';
 
 type Harness = Awaited<ReturnType<typeof renderIntegrations>>;
 
@@ -772,6 +772,52 @@ describe('connection wizard', () => {
       overrides: { 'cam-3': { locationId: 'store', tags: ['t-cam'] } },
       defaultLocation: 'bldg',
     });
+  });
+
+  it('UIF-U-258 a suggested place is shown, and used only when the person says so', async () => {
+    const user = userEvent.setup();
+    const places: Record<string, string> = { enc: 'building a', 'cam-1': 'STORE ', 'cam-3': 'Nowhere' };
+    const { h, review } = await toReview(user, {
+      routes: {
+        'GET /api/v1/connections/{id}/discovered': () => ({
+          items: discoveredData.map((d) => ({
+            ...d,
+            vendorAttributes: places[d.nativeId] === undefined ? {} : { suggestedLocation: places[d.nativeId] },
+          })),
+          nextCursor: null,
+        }),
+      },
+    });
+    const row = (name: string) => plain(within(review).getByText(name).closest('[role="row"]')?.textContent);
+    await user.click(await button('Select all'));
+    expect(row('Encoder'), 'suggested is where it goes anyway').not.toContain('Suggested');
+    expect(row('Entrance')).toContain('Campus › Building ASuggested by the system: Campus › Store');
+    expect(row('Parking')).not.toContain('Suggested');
+    expect(row('Roof')).toContain('Campus › Building ASuggested by the system: Nowhere. No location');
+    expectNoUntranslatedText(document.body);
+
+    await user.click(await button('Use the suggested locations for 2 devices'));
+    expect(row('Entrance')).toContain('Campus › Store');
+    expect(row('Entrance')).not.toContain('Suggested');
+    await user.click(await button('Import 4 devices'));
+    await screen.findByTestId('import-summary');
+    expect(sent(h, 'POST', '/api/v1/connections/c2/discovered/import')[0]?.body).toEqual({
+      nativeIds: ['enc', 'cam-1', 'cam-2', 'cam-3'],
+      overrides: { enc: { locationId: 'bldg' }, 'cam-1': { locationId: 'store' } },
+      defaultLocation: 'bldg',
+    });
+  });
+
+  it('UIF-U-258 a name that more than one location has suggests none', () => {
+    const [campus, building] = locationsData;
+    if (campus === undefined || building === undefined) {
+      throw new Error('no data');
+    }
+    const twin = { ...building, id: 'twin', name: { default: 'Bâtiment', translations: { en: 'building a' } } };
+    expect(locationNamed('Building A', [campus, building])).toBe('bldg');
+    expect(locationNamed('bâtiment', [campus, building, twin])).toBe('twin');
+    expect(locationNamed('Building A', [campus, building, twin])).toBeUndefined();
+    expect(locationNamed('Hall', [campus, building])).toBeUndefined();
   });
 
   it('UIF-U-041 discovery review keeps a row control while data arrives and after a choice', async () => {

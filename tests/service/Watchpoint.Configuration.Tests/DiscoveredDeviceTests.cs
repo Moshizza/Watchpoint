@@ -79,6 +79,21 @@ public sealed class DiscoveredDeviceTests
         view.Read.ShouldBe(once);
     }
 
+    [Fact]
+    public void CFG_U_189_The_place_a_system_suggests_is_no_attribute_of_the_device_a_draft_imports()
+    {
+        Report("n1");
+        var key = new DiscoveredKey(_connection, "n1");
+        var item = _discovered.Items[key];
+        _discovered.Items[key] = item with { VendorAttributes = new Dictionary<string, WpValue>(item.VendorAttributes) { ["suggestedLocation"] = WpValue.String("Server room") } };
+        var entry = new DraftEntry(Guid.NewGuid(), new ConfigObjectRef("registry.device", Guid.NewGuid()), EntryOperation.Create, null, JsonDocument.Parse(Document("n1")).RootElement, default);
+
+        var device = new DiscoveredImport(_registry, _discovered.Items, [entry]).DeviceOf(entry, new Dictionary<CustomFieldId, CustomFieldDefinition>()).Value;
+
+        device.Attributes.Keys.ShouldBe(["ip"]);
+        device.LocationId.ShouldBe(_hall);
+    }
+
     private sealed class CountedView(IReadOnlyCollection<DraftEntry> entries) : IDraftView
     {
         public int Read { get; private set; }

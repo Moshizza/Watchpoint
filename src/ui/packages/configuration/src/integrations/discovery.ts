@@ -1,3 +1,4 @@
+import type { LocationRecord } from '../registry/registryApi.ts';
 import type { DiscoveredRecord, ImportOverride, Inventory, Reconciliation } from './integrationsApi.ts';
 
 /** `importable`: new or ignored; `registered`: already a device; `unknownType`: this server has no such type. */
@@ -12,6 +13,8 @@ export interface ReviewItem {
   /** The item above: the parent device, else the server; undefined for a server. */
   above: string | undefined;
   depth: number;
+  /** Where the system says an importable device is: a name, shown to the person, who decides. */
+  suggested?: string;
 }
 
 const typeUnknown = 'irt.inventory.type_unknown';
@@ -90,6 +93,7 @@ export function reviewItems(
         continue;
       }
       seen.add(next.id);
+      const suggested = records.get(next.id)?.vendorAttributes?.['suggestedLocation'];
       items.push({
         nativeId: next.id,
         name: device.name,
@@ -98,6 +102,9 @@ export function reviewItems(
         status: statusOf(next.id),
         above: next.above,
         depth: next.depth,
+        ...(typeof suggested === 'string' && suggested.trim() !== '' && statusOf(next.id) === 'importable'
+          ? { suggested: suggested.trim() }
+          : {}),
       });
       const { id, depth } = next;
       stack.push(
@@ -146,6 +153,19 @@ export function subtree(items: readonly ReviewItem[], index: number): string[] {
     }
   }
   return ids;
+}
+
+/**
+ * The location with a name, in any language and whatever the case; undefined when there is none or more than one: then only a
+ * person can know which is meant.
+ */
+export function locationNamed(name: string, locations: readonly LocationRecord[]): string | undefined {
+  const plain = (text: string) => text.trim().toLocaleLowerCase();
+  const wanted = plain(name);
+  const found = locations.filter((location) =>
+    [location.name.default, ...Object.values(location.name.translations ?? {})].some((text) => plain(text) === wanted),
+  );
+  return found.length === 1 ? found[0]?.id : undefined;
 }
 
 /**

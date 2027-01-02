@@ -8,11 +8,17 @@ namespace Watchpoint.Integration.Mqtt;
 
 public sealed class DynamicInventory
 {
+    /// <summary>The attribute that carries the place the rule names (<c>locationHint</c>): read by the review of found devices, never an attribute of a device (REG §8).</summary>
+    public const string SuggestedLocation = "suggestedLocation";
+
     private const string InventoryStoreKey = "inventory";
     private readonly IConnectorContext _context;
     private readonly int _maxDevices;
     private readonly object _lock = new();
     private readonly Dictionary<string, InventoryDeviceItem> _devices = new(StringComparer.Ordinal);
+
+    /// <summary>What the attributes of a device come from: its rule and what the topic said. Only for rules that give any.</summary>
+    private readonly Dictionary<string, (string Rule, IReadOnlyDictionary<string, string> Captures)> _origins = new(StringComparer.Ordinal);
     private ITimer? _debounceTimer;
     private bool _hasPendingChanges;
     private bool _serverReported;
@@ -23,7 +29,8 @@ public sealed class DynamicInventory
         _maxDevices = maxDevices;
     }
 
-    public async Task RestoreAsync(CancellationToken ct)
+    /// <summary>The devices known from before. Their attributes are made from the rules as they are now.</summary>
+    public async Task RestoreAsync(IReadOnlyList<MappingRule> rules, CancellationToken ct)
     {
         var bytes = await _context.Store.GetAsync(InventoryStoreKey, ct).ConfigureAwait(false);
         if (bytes == null || bytes.Length == 0) return;
@@ -40,7 +47,15 @@ public sealed class DynamicInventory
                         var nativeId = item.GetProperty("nativeId").GetString()!;
                         var type = item.GetProperty("type").GetString()!;
                         var name = item.TryGetProperty("name", out var nEl) ? nEl.GetString()! : nativeId;
-                        _devices[nativeId] = new InventoryDeviceItem(nativeId, "broker", null, type, "1.0.0", name, new Dictionary<string, WpValue>(), [], []);
+                        var attributes = new Dictionary<string, WpValue>();
+                        if (item.TryGetProperty("rule", out var ruleId) && rules.FirstOrDefault(r => r.Id == ruleId.GetString()) is { } rule
+                            && item.TryGetProperty("captures", out var found) && found.Deserialize<Dictionary<string, string>>() is { } captures)
+                        {
+                            attributes = AttributesOf(rule, captures);
+                            _origins[nativeId] = (rule.Id, captures);
+                        }
+
+                        _devices[nativeId] = new InventoryDeviceItem(nativeId, "broker", null, type, "1.0.0", name, attributes, [], []);
                     }
                 }
             }
@@ -92,6 +107,11 @@ public sealed class DynamicInventory
 
             deviceItem = CreateDeviceItem(nativeId, rule, captures);
             _devices[nativeId] = deviceItem;
+            if (deviceItem.VendorAttributes.Count > 0)
+            {
+                _origins[nativeId] = (rule.Id, captures);
+            }
+
             _hasPendingChanges = true;
 
             ScheduleDebouncedFlush();
@@ -116,9 +136,23 @@ public sealed class DynamicInventory
             TypeId: type,
             TypeVersion: "1.0.0",
             VendorName: name ?? nativeId,
-            VendorAttributes: new Dictionary<string, WpValue>(),
+            VendorAttributes: AttributesOf(rule, captures),
             UnsupportedOptionalCapabilities: [],
             Links: []);
+    }
+
+    private static Dictionary<string, WpValue> AttributesOf(MappingRule rule, IReadOnlyDictionary<string, string> captures)
+    {
+        var attributes = rule.DeviceAttributes.ToDictionary(
+            a => a.Key,
+            a => a.Value.Kind == WpValueKind.String ? WpValue.String(ValueMapper.Substitute(a.Value.AsString(), captures)) : a.Value,
+            StringComparer.Ordinal);
+        if (rule.DeviceLocationHintTemplate is { Length: > 0 } hint && ValueMapper.Substitute(hint, captures).Trim() is { Length: > 0 } place)
+        {
+            attributes[SuggestedLocation] = WpValue.String(place);
+        }
+
+        return attributes;
     }
 
     private void ScheduleDebouncedFlush()
@@ -143,11 +177,13 @@ public sealed class DynamicInventory
     private void FlushChanges()
     {
         List<InventoryDeviceItem> currentSnapshot;
+        Dictionary<string, (string Rule, IReadOnlyDictionary<string, string> Captures)> origins;
         lock (_lock)
         {
             if (!_hasPendingChanges) return;
             _hasPendingChanges = false;
             currentSnapshot = _devices.Values.ToList();
+            origins = new(_origins, StringComparer.Ordinal);
         }
 
         var snapshot = new InventorySnapshot(
@@ -159,12 +195,9 @@ public sealed class DynamicInventory
 
         var serializable = new
         {
-            devices = currentSnapshot.Select(d => new
-            {
-                nativeId = d.NativeId,
-                type = d.TypeId,
-                name = d.VendorName
-            })
+            devices = currentSnapshot.Select(d => origins.TryGetValue(d.NativeId, out var origin)
+                ? (object)new { nativeId = d.NativeId, type = d.TypeId, name = d.VendorName, rule = origin.Rule, captures = origin.Captures }
+                : new { nativeId = d.NativeId, type = d.TypeId, name = d.VendorName })
         };
 
         var bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(serializable));

@@ -24,7 +24,12 @@
               "tls": "TLS failed: the broker certificate is not trusted or does not match the host, or the broker refused the client certificate. {reason}",
               "unreachable": "The broker cannot be reached: {reason}",
               "clientCertificateMissing": "A client certificate is asked for: enter the certificate and its key among the secrets.",
-              "refused": "The broker refused the connection ({reason})."
+              "refused": "The broker refused the connection ({reason}).",
+              "subscriptionRefused": "The broker refuses {count, plural, one {this subscription} other {# subscriptions}}: {topics}. The account needs the right to read these topics."
+            },
+            "test": {
+              "received": "Received in {seconds} seconds: {messages, plural, one {# message} other {# messages}} on {topics, plural, one {# topic} other {# topics}}.",
+              "nothing": "The broker accepts the connection and the subscriptions. No message came in {seconds} seconds: that is normal when the devices send rarely."
             }
           },
           "diagnostics": {

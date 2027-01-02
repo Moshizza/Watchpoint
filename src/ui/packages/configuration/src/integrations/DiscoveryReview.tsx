@@ -7,13 +7,13 @@ import { Link } from 'react-router';
 import { draftRoute } from '../drafts/DraftBar.tsx';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { LocationSelect } from '../registry/fields.tsx';
-import { registryKeys, useLocationPaths, useNameText, useTagRecords } from '../registry/queries.ts';
+import { registryKeys, useLocationPaths, useLocationRecords, useNameText, useTagRecords } from '../registry/queries.ts';
 import { nameText as draftName, type Draft } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { Caution } from '../shared/Refusal.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { usePermission } from '../shared/usePermission.ts';
-import { proposedLocation, reviewItems, subtree, type ReviewItem } from './discovery.ts';
+import { locationNamed, proposedLocation, reviewItems, subtree, type ReviewItem } from './discovery.ts';
 import { LeftOut } from './InventoryStatus.tsx';
 import type { ImportOverride, Inventory, Reconciliation } from './integrationsApi.ts';
 import { Mark } from './parts.tsx';
@@ -83,6 +83,7 @@ export function DiscoveryReview(props: {
   const texts = useIntegrationTexts();
   const nameText = useNameText();
   const paths = useLocationPaths();
+  const locations = useLocationRecords().data;
   const tags = useTagRecords().data;
   const integrations = useIntegrationsApi();
   const queryClient = useQueryClient();
@@ -139,6 +140,25 @@ export function DiscoveryReview(props: {
   );
   // Only what is still importable: the list may have changed since the click.
   const chosen = importable.filter((id) => selected.has(id));
+  /** The locations that the system suggests, by device: only those that are clear. */
+  const suggestions = useMemo(() => {
+    const byName = new Map<string, string | undefined>();
+    const found = new Map<string, string>();
+    for (const { nativeId, suggested } of devices.values()) {
+      if (suggested === undefined) {
+        continue;
+      }
+      if (!byName.has(suggested)) {
+        byName.set(suggested, locationNamed(suggested, locations ?? []));
+      }
+      const id = byName.get(suggested);
+      if (id !== undefined) {
+        found.set(nativeId, id);
+      }
+    }
+    return found;
+  }, [devices, locations]);
+  const suggestedCount = chosen.filter((id) => suggestions.has(id)).length;
   const unknownCount = items.filter((item) => item.status === 'unknownType').length;
 
   const columns = useMemo<DataGridColumn<ReviewItem>[]>(() => {
@@ -227,7 +247,21 @@ export function DiscoveryReview(props: {
             return '';
           }
           const place = proposedLocation(row.original.nativeId, devices, selected, overrides, defaultLocation);
-          return place === 'parent' ? t('config.integrations.review.withParent') : (paths.get(place) ?? place);
+          const text = place === 'parent' ? t('config.integrations.review.withParent') : (paths.get(place) ?? place);
+          const { nativeId, suggested } = row.original;
+          const known = suggestions.get(nativeId);
+          return suggested === undefined || known === place ? (
+            text
+          ) : (
+            <span className="flex flex-col">
+              <span>{text}</span>
+              <span className="text-wp-text-muted">
+                {known === undefined
+                  ? t('config.integrations.review.suggestedUnknown', { place: suggested })
+                  : t('config.integrations.review.suggested', { place: paths.get(known) ?? suggested })}
+              </span>
+            </span>
+          );
         },
       },
       {
@@ -239,7 +273,7 @@ export function DiscoveryReview(props: {
       },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `nameText` follows the culture, as `t` does
-  }, [t, texts, items, devices, selected, overrides, defaultLocation, paths, tags]);
+  }, [t, texts, items, devices, selected, overrides, defaultLocation, paths, tags, suggestions]);
 
   const override = (patch: ImportOverride) => {
     setOverrides((current) => {
@@ -394,6 +428,26 @@ export function DiscoveryReview(props: {
           >
             {t('config.integrations.review.setLocation')}
           </Button>
+          {suggestions.size === 0 ? null : (
+            <Button
+              size="sm"
+              disabled={suggestedCount === 0}
+              onClick={() => {
+                setOverrides((current) => {
+                  const next = { ...current };
+                  for (const id of chosen) {
+                    const locationId = suggestions.get(id);
+                    if (locationId !== undefined) {
+                      next[id] = { ...next[id], locationId };
+                    }
+                  }
+                  return next;
+                });
+              }}
+            >
+              {t('config.integrations.review.useSuggested', { count: suggestedCount })}
+            </Button>
+          )}
         </div>
         <div className="flex flex-wrap items-end gap-2">
           {(tags ?? []).map((tag) => (

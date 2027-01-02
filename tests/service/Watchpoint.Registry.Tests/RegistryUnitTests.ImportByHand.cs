@@ -173,6 +173,35 @@ public sealed partial class RegistryUnitTests
     }
 
     [Fact]
+    public async Task REG_U_135_The_place_a_system_suggests_is_told_and_puts_nothing_there()
+    {
+        var connection = ConnectionId.New();
+        var room = await RoomAsync();
+        var reconciler = new InventoryReconciler(_reader, _writer, _types, _factory, _clock, NullLogger<InventoryReconciler>.Instance);
+        var reported = PartDevice("d-1") with
+        {
+            VendorAttributes = new Dictionary<string, WpValue> { ["suggestedLocation"] = WpValue.String("Room"), ["ip"] = WpValue.String("10.0.0.1") },
+        };
+        await DiscoverAsync(reconciler, connection, [reported]);
+        (await reconciler.GetDiscoveredAsync(connection, null, Ct)).Single(d => d.NativeId == "d-1").VendorAttributes["suggestedLocation"].ShouldBe(WpValue.String("Room"));
+
+        (await reconciler.ImportAsync(connection, new ImportRequest(["d-1"]), _context, null, Ct)).IsSuccess.ShouldBeTrue();
+        Check();
+
+        // Reported again: still no attribute of the device.
+        await DiscoverAsync(reconciler, connection, [reported with { VendorName = "Renamed" }]);
+        DevicesByNativeId()["d-1"].VendorName.ShouldBe("Renamed");
+        Check();
+
+        void Check()
+        {
+            var device = DevicesByNativeId()["d-1"];
+            device.Attributes.Keys.ShouldBe(["ip"]);
+            device.LocationId.ShouldNotBe(room);
+        }
+    }
+
+    [Fact]
     public async Task REG_U_113_Who_may_not_import_all_of_it_imports_nothing()
     {
         var connection = ConnectionId.New();

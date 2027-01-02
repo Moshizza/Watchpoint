@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Xml;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Values;
 
 namespace Watchpoint.Integration.Mqtt.Mapping;
 
@@ -53,6 +54,7 @@ public static class RuleValidator
         string? devType = null;
         string? devName = null;
         string? devLocation = null;
+        var devAttributes = new Dictionary<string, WpValue>(StringComparer.Ordinal);
 
         if (el.TryGetProperty("device", out var dObj) && dObj.ValueKind == JsonValueKind.Object)
         {
@@ -60,6 +62,13 @@ public static class RuleValidator
             devType = dObj.TryGetProperty("type", out var dtEl) ? dtEl.GetString() : null;
             devName = dObj.TryGetProperty("name", out var dnmEl) ? dnmEl.GetString() : null;
             devLocation = dObj.TryGetProperty("locationHint", out var dlEl) ? dlEl.GetString() : null;
+            if (dObj.TryGetProperty("attributes", out var daEl) && daEl.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            {
+                if (!ReadAttributes(daEl, devAttributes, out var wrong))
+                {
+                    return Result.Failure<MappingRule>(CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/device/attributes" + wrong, "string, number or boolean")]));
+                }
+            }
         }
 
         var format = PayloadFormat.Json;
@@ -153,6 +162,7 @@ public static class RuleValidator
             DeviceTypeTemplate = devType,
             DeviceNameTemplate = devName,
             DeviceLocationHintTemplate = devLocation,
+            DeviceAttributes = devAttributes,
             PayloadFormat = format,
             ValuePath = valPath,
             TimestampPath = tsPath,
@@ -166,6 +176,40 @@ public static class RuleValidator
             Command = cmdMapping,
             StaleAfter = staleAfter
         });
+    }
+
+    /// <summary>The attributes of the devices of a rule: one value each, which the type of the device checks when it is imported.</summary>
+    private static bool ReadAttributes(JsonElement element, Dictionary<string, WpValue> attributes, out string wrong)
+    {
+        wrong = string.Empty;
+        if (element.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        foreach (var member in element.EnumerateObject())
+        {
+            switch (member.Value.ValueKind)
+            {
+                case JsonValueKind.String:
+                    attributes[member.Name] = WpValue.String(member.Value.GetString()!);
+                    break;
+                case JsonValueKind.Number when member.Value.TryGetInt64(out var integer):
+                    attributes[member.Name] = WpValue.Int(integer);
+                    break;
+                case JsonValueKind.Number when member.Value.TryGetDecimal(out var number):
+                    attributes[member.Name] = WpValue.Decimal(number);
+                    break;
+                case JsonValueKind.True or JsonValueKind.False:
+                    attributes[member.Name] = WpValue.Bool(member.Value.GetBoolean());
+                    break;
+                default:
+                    wrong = "/" + member.Name;
+                    return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>An ISO 8601 duration above zero, else none.</summary>

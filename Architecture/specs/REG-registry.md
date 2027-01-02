@@ -475,7 +475,8 @@ Algorithm (per connection):
    `VendorName`, vendor attributes (keys declared by the type as vendor-managed: attributes
    with `x-wp-vendor: true` in the type schema), parent. Missing → it stays as it is and is never
    deleted; a complete report marks all its devices (step 2), which is what a person sees of it. A server has no `Orphaned` (#872).
-2. Devices: match by `(serverId, nativeId)`.
+2. Devices: match by `(serverId, nativeId)`. A vendor attribute `suggestedLocation` (the name of the place where the other system says the device is, #77) is kept with
+   the discovered device, for who imports it to see (UIF §7.2); it is never an attribute of a device, and nothing is put in a location because of it.
    - Existing: update `VendorName`, vendor attributes, `UnsupportedOptionalCapabilities`,
      type **minor/patch** upgrade (same major) — a major type change produces a warning
      `registry.reconcile.type_major_change` and no change. Never changes user fields (`Name`,

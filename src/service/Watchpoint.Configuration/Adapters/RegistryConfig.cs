@@ -304,7 +304,7 @@ public static class RegistryDocuments
             }
 
             return new Device(DeviceId.From(entry.Ref.Id), item.Type, server, parent, item.NativeId, Name(c), item.VendorName, LocationId.From(Guid.Parse(Text(c, "locationId")!)),
-                Ids(c, "tags", TagId.From), item.VendorAttributes, fields, new HashSet<CapabilityId>(), GeometryOf(c), c["enabled"]?.GetValue<bool>() ?? true,
+                Ids(c, "tags", TagId.From), InventoryDevice.AttributesOfDevice(item.VendorAttributes), fields, new HashSet<CapabilityId>(), GeometryOf(c), c["enabled"]?.GetValue<bool>() ?? true,
                 c["maintenance"]?.GetValue<bool>() ?? false, Orphaned: false, CreatedAt: default, Version: 0);
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException or JsonException)

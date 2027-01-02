@@ -127,7 +127,7 @@ public sealed class MqttConformanceTests : ConnectorConformanceTests<MqttConnect
 
     protected override MqttConnector CreateConnector()
     {
-        return new MqttConnector();
+        return new MqttConnector { TestWindow = TimeSpan.FromMilliseconds(100) };
     }
 
     protected override JsonElement CreateSettings(IVendorSimulator sim)

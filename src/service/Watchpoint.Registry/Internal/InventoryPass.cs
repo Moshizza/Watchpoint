@@ -392,7 +392,7 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
         var chosen = byHand?.Request.Overrides?.GetValueOrDefault(reported.NativeId);
         var top = byHand is null ? options.DefaultLocation : byHand.Request.DefaultLocation ?? server.LocationId;
         part.Import(new Device(DeviceId.New(), reported.Type, server.Id, parent?.Id, reported.NativeId, chosen?.DisplayName, reported.VendorName,
-            chosen?.LocationId ?? parent?.LocationId ?? top, chosen?.Tags ?? [], reported.VendorAttributes, CustomFields: new Dictionary<CustomFieldId, WpValue>(), reported.UnsupportedOptionalCapabilities, Geometry: null, Enabled: true,
+            chosen?.LocationId ?? parent?.LocationId ?? top, chosen?.Tags ?? [], InventoryDevice.AttributesOfDevice(reported.VendorAttributes), CustomFields: new Dictionary<CustomFieldId, WpValue>(), reported.UnsupportedOptionalCapabilities, Geometry: null, Enabled: true,
             Maintenance: false, Orphaned: false, CreatedAt: now, Version: 0));
     }
 
@@ -420,7 +420,7 @@ internal sealed class InventoryPass(IRegistryReader reader, IRegistryWriter writ
         var updated = existing with
         {
             VendorName = reported.VendorName,
-            Attributes = VendorAttributes(existing.Attributes, reported.VendorAttributes, reported.Type),
+            Attributes = VendorAttributes(existing.Attributes, InventoryDevice.AttributesOfDevice(reported.VendorAttributes), reported.Type),
             UnsupportedCaps = existing.UnsupportedCaps.SetEquals(reported.UnsupportedOptionalCapabilities) ? existing.UnsupportedCaps : reported.UnsupportedOptionalCapabilities,
             Type = type,
             Orphaned = false,

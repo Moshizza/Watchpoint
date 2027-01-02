@@ -1,3 +1,5 @@
+using Watchpoint.Kernel.Values;
+
 namespace Watchpoint.Integration.Mqtt.Mapping;
 
 public sealed class MappingRule
@@ -11,6 +13,7 @@ public sealed class MappingRule
     public string? DeviceTypeTemplate { get; init; }
     public string? DeviceNameTemplate { get; init; }
     public string? DeviceLocationHintTemplate { get; init; }
+    public IReadOnlyDictionary<string, WpValue> DeviceAttributes { get; init; } = new Dictionary<string, WpValue>();
     public required PayloadFormat PayloadFormat { get; init; }
     public string? ValuePath { get; init; }
     public string? TimestampPath { get; init; }

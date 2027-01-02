@@ -252,7 +252,9 @@ Steps:
    without discovery goes straight to `rediscover`.
 6. **Review and import** (`DiscoveryReview`): tree of discovered servers/devices with type, native id,
    proposed location (own choice, else with its parent, else the default location, REG §9); select all/none,
-   per subtree; set location/tags for selection; devices of unknown types (`irt.inventory.type_unknown`)
+   per subtree; set location/tags for selection. Where the system suggests a place (`suggestedLocation`, REG §8) that differs from the proposed one, it is shown
+   below it, and a button uses the suggestions for the selection; a name that no location or more than one has, in any language, is shown as such and not
+   used (#77). Devices of unknown types (`irt.inventory.type_unknown`)
    flagged and devices already imported shown, neither selectable. **Import** creates exactly the selected
    devices **at once** (`POST …/discovered/import`, needs `config.registry.edit` and `config.publish`). The summary is read back
    from the server and names what was not imported. Refused, the page says why and keeps the selection. While it runs, a bar says how many
