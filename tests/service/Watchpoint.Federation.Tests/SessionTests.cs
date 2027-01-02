@@ -324,6 +324,25 @@ public sealed class SessionTests
     }
 
     [Fact]
+    public async Task FED_U_092_Sites_that_come_right_behind_the_greeting_are_stored()
+    {
+        await using var pair = await PairAsync();
+        var third = Guid.NewGuid();
+        var running = pair.RunCentral();
+        await pair.SayAsync(pair.ChildHello());
+        await pair.SayAsync(new Envelope { Sites = new Sites { Sites_ = { pair.Child.Id.Value.ToString("D"), third.ToString("D") } } });
+        await SoonAsync(async () =>
+        {
+            _clock.Advance(TimeSpan.FromSeconds(1));
+            await Task.Yield();
+            using var db = pair.Central.Database();
+            (db.LinkStates.SingleOrDefault()?.Sites ?? "").ShouldContain(third.ToString("D"));
+        });
+        pair.ToCentral.Close();
+        await running;
+    }
+
+    [Fact]
     public async Task FED_U_088_A_slow_database_or_none_ends_no_link()
     {
         await using var pair = await PairAsync();
