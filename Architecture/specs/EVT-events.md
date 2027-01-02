@@ -203,6 +203,7 @@ public sealed record OperatorNoteRequest(UserId Author, string Text /* 1–2,000
 - Operator note → record `operator.note` (body `{ text, location?, attachments? }`) appended to the
   device partition if a device is given, else WP_SYS.
 
+- `IEventProjector` (T9.06) reads one record as the journal shows it, with everything in it, for a module that follows the log itself (FED §5); who passes it on masks.
 - `IEventReader` (T5.06) is the journal **for one person** (scope, system events, personal data masked): the endpoints and the
   reports use it, for lists and for numbers per period and group (HIS §7, at most 32 days). The test of an automation reads one event with it
   (AUT §8). A filter on categories the person may

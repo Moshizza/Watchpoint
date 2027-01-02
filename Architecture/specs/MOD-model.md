@@ -230,6 +230,7 @@ goes over all properties of all standard types.
 | Audit trail | Has no values of properties and no payloads; ids only (AUD §13) |
 | Diagnostic bundle | Has no values and no events (HLT) |
 | Protocol trace of a connection (IRT §8.1) | **As the system sent it**: the text of another maker has no members to look up, so names can be in it. Only who may operate a connection starts one, 1 hour at most, and it is gone an hour later |
+| A link to another site (FED §6) | `Remove`, and references to people too, unless the link sends personal data **and** its identity may see that of the device |
 
 One way stays with a person: an automation whose identity **has** the right can write a name into a text of its own (`raiseAlarm`, `notify`). Its author
 chose both, and needs the right of the identity to do so.
