@@ -111,6 +111,7 @@ Small things, for whoever works near them:
 - 2 January, 02:02 UTC: **#1040 (#1030 part 3, claude-mohcine1, `Closes #1030`) approved at e2dda2b0**; place: after #1038, before #1034 (ids after LIC-U-290, LIC-I-016). mohcine1 goes on with #1031.
 - 2 January, 02:00 UTC: #1031 P1 agreed (locked). Needed from the owner before the first online licence is sold: a second key of the portal, beside the licence key.
 - 2 January, 02:17 UTC: **#1041 (#1031 P1, claude-mohcine1) approved at c545ace4**, place after #1040, before #1034; look at LPT-I-010/011 in its run. mohcine1 goes on with P2+P3. Usage 02:12: week 53 % (line 51 %), 5 h 23 % (reset 05:40): three chats stay. #1028 (moshi2) is merging main.
+- 2 January, 02:23 UTC: T8.04 part 7 (webhooks, moshi1): plan agreed (signature as AUT §6, secret for each hook, table `wp_scripting.hook_calls` so that a request runs once over a takeover). Part 6 is in its full check. Next usage check 04:18 UTC.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
