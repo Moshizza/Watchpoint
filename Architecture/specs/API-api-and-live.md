@@ -63,7 +63,7 @@ Idempotency records use the configuration store (`ApiStorage.AddApiStorage`, sch
 |---|---|---|
 | 1 | Forwarded headers | Only when `Http:TrustedProxies` is set (CIDR list); otherwise ignored |
 | 2 | HSTS, HTTPS redirection | HSTS only when `Web:Hsts` is on (WEB §7); redirection in Production only, on the main endpoint |
-| 3 | Exception handler | Unhandled exception → 500 problem details `common.internal` with `traceId`; exception logged (2001 Error). Two transactions that met in the database (STO §7.5) → 409 `storage.write.busy` (2038) |
+| 3 | Exception handler | Unhandled exception → 500 problem details `common.internal` with `traceId`; exception logged (2001 Error). Two transactions that met in the database (STO §7.5) → 409 `storage.write.busy` (2038). A write that only one of two database servers has (STO §7.7) → 503 `storage.write.unconfirmed` (2040) |
 | 4 | Request logging | One structured line per request at Information for mutating methods, Debug for GET: method, route template (not raw path), status, duration, user id, session id, client kind; **never** query strings containing `access_token`, bodies or headers |
 | 5 | Response compression | Brotli/gzip for JSON and SVG responses ≥ 1 KB; never for already compressed content (images, archives) |
 | 6 | Rate limiting | §4.2 — runs **after** rows 7–8 (as built, T1.19): the authenticated partition key is the session |
@@ -186,6 +186,8 @@ a refused read does not.
   Same key, different body → 422 `api.idempotency.mismatch`. Concurrent duplicate while the first
   is running → 409 `api.idempotency.in_progress`.
 - An answer that says "nothing was done, send it again" (`….write.busy`, STO §7.5) is not stored: the same key then runs the request.
+- A write that only one of two database servers has (`storage.write.unconfirmed`, STO §7.7) may be there: the answer is stored, and the same key gets it again. When not even that can be stored, the
+  key stays "in progress". When only the key itself was unanswered, nothing was run: 503 `storage.unavailable`, and the key is free.
 - Endpoints marked `.Repeatable()` (actions on alarms; cancel, approve and reject of commands) store nothing and work without the database: `HttpContext.OperationId()` makes one id of user, method,
   path and key, and what runs the request does nothing twice for it (PIP §8.3). A repeat is recognised for 10 min; another body is another action.
 - Both are marked `x-wp-idempotent` in the OpenAPI document.
@@ -516,6 +518,7 @@ the method ends quietly and leaves no subscription behind. Any other failure, al
 | 2036 | Debug | Site discovery: a datagram could not be handled |
 | 2037 | Debug | Live connection {ConnectionId}: call of {Method} refused with {Code} |
 | 2038 | Warning | {Method} {Route} was not completed: the database ended the write because of another one (trace {TraceId}) (STO §7.5) |
+| 2040 | Warning | {Method} {Route} wrote something that only one database server has: the second one did not answer in time (trace {TraceId}) (STO §7.7) |
 | 2039 | Error | Job {Kind} {JobId} failed, with the exception; its owner sees `common.internal` only |
 
 Metrics (`Watchpoint.Api`): `watchpoint.api.requests` (counter by `route`, `status`),

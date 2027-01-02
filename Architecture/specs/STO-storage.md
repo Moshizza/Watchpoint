@@ -502,6 +502,49 @@ An `IOException` of 2 and 3 carries the error number of the system in `HResult`,
 
 A file system that knows neither (some network and cloud folders) can only look first: there two that finish in the same moment are not kept apart.
 
+### 7.7 A write that only one of two servers has (T9.04, ADR-006)
+
+With two database servers a commit waits until both have it. PostgreSQL gives the wait up when the command takes longer than its time, when its caller cancels it, or when somebody
+ends it on the server. It then answers **success**, with a warning beside it: the write is on one server only. When that one is lost, the write is gone. So such a write is **unanswered**:
+never told as done, and never simply done again.
+
+**One place asks.** `UnconfirmedWrite` (contract) and the provider of PostgreSQL look after every write whether the warning came, and throw `UnconfirmedWriteException`. It is a
+`DbException` that passes (`IsTransient`): who knows a connection that is lost at the commit treats it the same. The warning is known by the function of the server that writes it, not by its
+text, which is in the language of the server.
+
+| Write | Who asks |
+|---|---|
+| EF Core: `SaveChanges`, a transaction, `ExecuteUpdate`, `ExecuteDelete`, SQL | an interceptor in every context; a module does nothing. The exception comes without the `DbUpdateException` that EF Core puts around it, because most who catch that one take it as "another one stored the row first" |
+| The driver: a transaction | `CommitConfirmedAsync` instead of `CommitAsync` |
+| The driver: a command of its own | `ExecuteConfirmedAsync` instead of `ExecuteNonQueryAsync`, on a connection of `OpenAsync` |
+
+The analyzer refuses the three calls of the driver that go around it (WP0008, TST §7).
+
+**What is found is not yet done.** After an unanswered write everybody can read the row. Who tries again finds it "already there", writes nothing, and a commit that wrote nothing does not
+wait: the same write would be told as done although one server has it. So the process remembers for each database that something is **owed**. Until it is paid, every commit, every update that finds nothing
+to change and every insert that meets an existing row first writes a small mark into the log of the database, which waits for the second server and so for everything before it. Who looks for
+a write of before without writing calls `ConfirmEarlierAsync` (the head of the audit chain, the version of a publish). Who only reads does not wait. With two servers a commit that failed
+in any other way (the connection was lost) is owed too. While nothing is owed this costs the look at two numbers: no query, no commit that waits longer.
+
+**Who repeats, and who must not:**
+
+| Group | Writers | After an unanswered write |
+|---|---|---|
+| Requests of a person or a program | every endpoint of the API: configuration, rights, users, sessions, secrets, files, drafts, maintenance, exports | **Not repeated.** `503 storage.write.unconfirmed` (2040); the text asks to look first. The `Idempotency-Key` keeps this answer, so the same request does not run again (API §5.5) |
+| Direct writes of the configuration | `ConfigurationWriter` (§7.4) | **Not repeated**: its own write has raised the revision and must not be taken for one of another node |
+| Publish | `PublishOrchestrator` | **Not repeated.** It asks under the publish lock whether the version is there, confirmed; without an answer `config.publish.unconfirmed` (CFG §7.3) |
+| Commands | none in the database: they are in the event log | **Never sent again** because of the database. The first record in the history is written by the group "History" |
+| Notifications | the outbox (NOT) | The request is stored again under its id, which makes one of it. A message goes out only after its claim is **confirmed**. An unanswered "sent" stays as it is; when it is lost with the server, the claim ends and the message goes out a second time: rather twice than never |
+| Audit trail | `AuditWriter` (AUD §5) | The batch is written again **only when it is known not to be there**. It asks the head of the chain until there is an answer, and takes what it finds only when it is confirmed |
+| History | the consumers of the event log (HIS) | Repeated: the event is acknowledged after the commit only, and a record that is there is left as it is |
+| State and positions | snapshots (§7.2), the engine and the run history of automations, `recorded`, positions of schedules | Repeated with the next snapshot; an older one never replaces a newer one |
+| Housekeeping | retention, archive, aggregates, erasure, collection of files, cleaning | Repeated by the next pass, which looks anew at what is left |
+| Claims between nodes | exports, schedules of reports, upgrades, warnings of the licence | The claim counts as not taken; the next round finds it taken or free, confirmed |
+| Start | tables, migrations, revisions, running versions | The start waits and tries again (§6.3); every step may run twice |
+
+**Limits.** Who only reads can see a write that one server has, and it can be gone after a change of server. The memory of what is owed is that of the process: another node that finds the
+row does not know of it. When a node is stopped while the audit trail waits for an answer, the batch goes to its file and may be in the trail twice, never not at all.
+
 ## 8. Settings
 
 | Key | Type | Default | Notes |
@@ -533,6 +576,7 @@ A file system that knows neither (some network and cloud folders) can only look 
 | `storage.version.database_incomplete` | Conflict | A newer version began to update the database and did not finish (args `database`, `missing`; §6.3) |
 | `storage.concurrency.conflict` | PreconditionFailed | `row_version` mismatch on save (mapped by modules to `common.version.conflict`) |
 | `storage.write.busy` | Conflict | Another write was in the way and the database ended this one; nothing of that transaction is written (§7.5) |
+| `storage.write.unconfirmed` | Unavailable | One of two database servers has the write, the second one did not answer in time: it may stay, and it may be lost (§7.7). Not sent again without looking |
 | `storage.state.batch_too_large` | Validation | > 5,000 items in one batch (args `count`, `max`) |
 | `storage.module.context_missing` | Validation | A module registered no context for the configured provider (args `module`, `provider`); start-up stops with exit 78 |
 | `storage.settings.invalid` | Validation | Storage settings invalid; field errors name the keys (unknown database key, `PasswordDev` outside Development, insecure remote TLS, port/pool out of range, bad `StartupWait`) |
