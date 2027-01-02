@@ -10,7 +10,7 @@ Connects to Modbus TCP and RTU-over-TCP gateways and field devices using customi
 
 ## Templates
 A unit names its template: one of the package (`generic-io-8di-8do`, `generic-analog-4ai`, `energy-meter-basic`) or the `id` of an own one.
-Own templates are JSON documents in the setting `templates` of the connection. A template is not read from a file path: copy such a file into `templates`.
+Own templates are JSON documents in the setting `templates` of the connection.
 
 ## Addresses that a unit does not have
 Only the points of a refused address become bad; the others are read on. The address is asked for again after 10 minutes.

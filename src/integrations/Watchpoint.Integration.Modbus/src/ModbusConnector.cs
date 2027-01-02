@@ -152,7 +152,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         var own = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         foreach (var document in (node["templates"] as JsonArray ?? []).OfType<JsonObject>())
         {
-            if (document["id"] is JsonValue id && id.TryGetValue<string>(out var name))
+            if (TemplateLoader.IdOf(document) is { } name)
             {
                 own[name] = document;
             }

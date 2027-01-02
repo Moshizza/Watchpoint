@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Watchpoint.Integration.Modbus.Mapping;
@@ -35,6 +36,15 @@ public static partial class TemplateLoader
 
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
+    }
+
+    /// <summary>The id by which a unit names a template of the site.</summary>
+    /// <param name="document">The template document.</param>
+    /// <returns>The id, or null when it has none.</returns>
+    public static string? IdOf(JsonObject document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return document["id"] is JsonValue id && id.TryGetValue<string>(out var name) ? name : null;
     }
 
     /// <summary>Parses template JSON text into a strongly-typed <see cref="MappingTemplate"/>.</summary>
