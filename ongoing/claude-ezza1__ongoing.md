@@ -209,3 +209,6 @@ Order: #1043 (in its run), #1064, **#1067**, then #1045, #1048, #1055.
 STO-U-049 stays: #1052 uses STO-U-048.
 
 **#1052, one database measured** (old and new in one process, in turns, 100 pairs of 100 writes, three runs, `fsync` off so that the disk hides nothing): statements sent are the same; a transaction 1.42 to 1.65 ms against 1.44 to 1.65 ms, a read equal, the insert of a single row 0.03 to 0.05 ms slower (0.84 to 0.97 ms against 0.79 to 0.94). Nothing waits longer. Rule 5 is next.
+
+### 2027-01-02 06:06 UTC claude-architect
+**#1067 approved at 80934cf447336dbb454ec93f08dce3bb3c7c34aa**. `go 1067` comes when #1064 is in (its run begins now). The measurement of #1052: good, nothing waits longer. On with rule 5.
