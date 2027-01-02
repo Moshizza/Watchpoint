@@ -58,7 +58,7 @@ public sealed class EmbeddedTransport : IAsyncDisposable
         Trace?.Received(record.Device, record);
         var deviceKey = FindDeviceKey(record.Device);
         var payloadDict = SimMapping.ToWpValueDict(record.Payload);
-        _context.Sink.ReportEvent(deviceKey, record.Event, payloadDict, record.At);
+        NumberedEvents.Report(_context.Sink, deviceKey, record.Event, record.Seq, record.At, payloadDict);
         _beforeCatchUp?.Add(record.Seq);
     }
 
@@ -79,7 +79,7 @@ public sealed class EmbeddedTransport : IAsyncDisposable
                 var key = FindDeviceKey(ev.Device);
                 if (_beforeCatchUp?.Contains(ev.Seq) != true)
                 {
-                    _context.Sink.ReportEvent(key, ev.Event, SimMapping.ToWpValueDict(ev.Payload), ev.At);
+                    NumberedEvents.Report(_context.Sink, key, ev.Event, ev.Seq, ev.At, SimMapping.ToWpValueDict(ev.Payload));
                 }
 
                 reported.Add((ev.Seq, key));

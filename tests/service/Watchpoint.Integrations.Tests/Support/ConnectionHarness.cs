@@ -302,7 +302,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 }
 
 /// <summary>A connector whose behaviour the test sets; by default it connects on start and stops at once.</summary>
-internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.Integrations.Hosting.Contracts.IHostedInstance
+internal class FakeConnector : IConnector, ICommandExecutor, Watchpoint.Integrations.Hosting.Contracts.IHostedInstance
 {
     private static int _count;
 
@@ -320,6 +320,8 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
 
     /// <summary>Plays the remote host saying what became of an earlier instance of the connection.</summary>
     public void RaisePredecessorChecked(bool mayRun) => PredecessorChecked?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.PredecessorCheckedEventArgs(mayRun));
+
+    public bool IsHostUnreachable { get; set; }
 
     /// <summary>Gets what the runtime told the instance's host about the protocol trace, in order.</summary>
     public ConcurrentQueue<DateTimeOffset?> Traces { get; } = new();

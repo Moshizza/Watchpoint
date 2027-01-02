@@ -98,7 +98,8 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
                 item.Id = ByteString.CopyFrom(Guid.CreateVersion7(_time.GetUtcNow()).ToByteArray(bigEndian: true));
                 _unsaved.Add((connection, item));
                 ++_enqueued;
-                if (_unsaved.Count >= MaxBatchItems)
+                // Link down: nothing else writes it soon, and written later it would look as if it had been reported with the link up.
+                if (!_online || _unsaved.Count >= MaxBatchItems)
                 {
                     Persist();
                 }

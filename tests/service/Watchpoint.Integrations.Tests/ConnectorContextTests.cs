@@ -978,7 +978,7 @@ public sealed class ConnectorContextTests
         h.Ingest.All.Where(o => o.Kind == ObservationKind.Property).Select(o => o.Value).ToArray()
             .ShouldBe([WpValue.Int(1), WpValue.Int(2), WpValue.Int(3)]);
         h.Ingest.All.Where(o => o.Kind == ObservationKind.Health).Select(o => o.Health!.Connectivity).ShouldBe([Connectivity.Offline, Connectivity.Online]);
-        sink.LastServerConnectivity("dynamic").ShouldBe(Connectivity.Online, "a replay does not bring back the older connectivity");
+        sink.LastServerHealth("dynamic")!.Connectivity.ShouldBe(Connectivity.Online, "a replay does not bring back the older connectivity");
     }
 
     [Fact]
@@ -1099,6 +1099,55 @@ public sealed class ConnectorContextTests
         h.Ingest.All.Select(o => o.SourceTime).ShouldBe([reported, reported, reported, own, reported, reported, null], "a report that was not held is timed by the ingest");
         h.Ingest.All[0].Id.ShouldBe(given);
         h.Ingest.All.Select(o => o.Id).Distinct().Count().ShouldBe(7);
+    }
+
+    [Fact]
+    public async Task IRT_U_207_An_event_with_a_key_has_the_same_id_each_time_it_is_read_and_no_other_event_has_it()
+    {
+        await using var h = new ConnectionHarness();
+        await using var sink = SinkWithEmptyMap(h, out var id, out var map, out _);
+        var server = h.Registry.AddServer(id, "root");
+        h.Registry.AddDevice(server, "d2");
+        Rebuild(h, map, id);
+        var at = h.Clock.GetUtcNow().AddDays(-3);
+        Dictionary<string, WpValue> payload = new() { ["a"] = WpValue.Int(1), ["b"] = WpValue.String("x") };
+        Dictionary<string, WpValue> sameInOtherOrder = new() { ["b"] = WpValue.String("x"), ["a"] = WpValue.Int(1) };
+        var d2 = new DeviceKey("root", "d2");
+
+        // Held until d1 is imported, once under an id of its host.
+        sink.ReportKeyedEvent(_d1, "doorPosition.forced", "7", at, payload);
+        sink.ReportAs(Guid.CreateVersion7(), () => sink.ReportKeyedEvent(_d1, "doorPosition.forced", "7", at, sameInOtherOrder));
+        h.Registry.AddDevice(server, "d1");
+        Rebuild(h, map, id);
+        sink.ReportKeyedEvent(_d1, "doorPosition.forced", "7", at, payload);
+        sink.ReportReplayedEvent(_d1, "doorPosition.forced", payload, at, "7");
+        await sink.FlushAsync(Ct);
+        var same = h.Ingest.All.Select(o => o.Id).ToList();
+        same.Count.ShouldBe(4);
+        var known = same.Distinct().ShouldHaveSingleItem();
+        known.Version.ShouldBe(8);
+
+        sink.ReportKeyedEvent(d2, "doorPosition.forced", "7", at, payload);
+        sink.ReportKeyedEvent(_d1, "doorPosition.heldOpen", "7", at, payload);
+        sink.ReportKeyedEvent(_d1, "doorPosition.forced", "8", at, payload);
+        sink.ReportKeyedEvent(_d1, "doorPosition.forced", "7", at.AddMilliseconds(1), payload);
+        sink.ReportKeyedEvent(_d1, "doorPosition.forced", "7", at, new Dictionary<string, WpValue>(payload) { ["a"] = WpValue.Int(2) });
+        sink.ReportKeyedEvent(_d1, "doorPosition.forced", "7", at);
+        await sink.FlushAsync(Ct);
+        h.Ingest.All.Skip(4).Select(o => o.Id).Append(known).ShouldBeUnique();
+        h.Ingest.All.Count.ShouldBe(10);
+
+        // Without a key each report is one of its own, as before.
+        sink.ReportKeyedEvent(_d1, "doorPosition.forced", string.Empty, at, payload);
+        sink.ReportEvent(_d1, "doorPosition.forced", payload, at);
+        await sink.FlushAsync(Ct);
+        h.Ingest.All.Skip(10).ShouldAllBe(o => o.Id.Version == 7);
+
+        // Another connection with the same names of devices.
+        await using var other = Sink(h, out _);
+        other.ReportKeyedEvent(_d1, "doorPosition.forced", "7", at, payload);
+        await other.FlushAsync(Ct);
+        h.Ingest.All[^1].Id.ShouldNotBe(known);
     }
 
     private static ObservationSink SinkWithEmptyMap(ConnectionHarness h, out ConnectionId id, out DeviceMap map, out ConnectionCounterSource counters)

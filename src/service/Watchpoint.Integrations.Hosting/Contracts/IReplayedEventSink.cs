@@ -16,5 +16,6 @@ public interface IReplayedEventSink
     /// <param name="eventPath">The event path.</param>
     /// <param name="payload">The event fields.</param>
     /// <param name="sourceTime">When it happened (kept from the host's buffer).</param>
-    void ReportReplayedEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset sourceTime);
+    /// <param name="key">What the integrated system calls the event (INT S7), if the connector said it.</param>
+    void ReportReplayedEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset sourceTime, string? key);
 }

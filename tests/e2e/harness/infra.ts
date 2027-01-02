@@ -16,6 +16,16 @@ export async function compose(...args: string[]): Promise<string> {
   return stdout;
 }
 
+/** Removes the containers and volumes of a profile of the stack: of these services only, the rest goes on. */
+export async function composeDown(
+  profile: string,
+  services: readonly string[],
+  volumes: readonly string[],
+): Promise<void> {
+  await compose('--profile', profile, 'rm', '-sfv', ...services);
+  await run('docker', ['volume', 'rm', '-f', ...volumes.map((volume) => `watchpoint-e2e_${volume}`)]);
+}
+
 export async function startStack(): Promise<void> {
   await compose('up', '-d', '--wait');
 }
