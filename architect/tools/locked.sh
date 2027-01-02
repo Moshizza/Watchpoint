@@ -10,7 +10,7 @@ umask 077
 case "$W" in
   key) mkdir -p "$K"; [ -f "$K/$N.key" ] || openssl req -x509 -newkey rsa:4096 -nodes -sha256 -days 3650 -subj "/CN=$N" -keyout "$K/$N.key" -out "$K/$N.pem" 2>/dev/null; cat "$K/$N.pem";;
   lock) P=$(mktemp); trap 'rm -f "$P"' EXIT; U=https://github.com/Moshizza/Watchpoint; D=${WP_COORD:-$HOME/.wp-coordination}
-    [ -d "$D/.git" ] || git clone -q --single-branch --depth 50 -b coordination "$U" "$D"
+    [ -e "$D/.git" ] || git clone -q --single-branch --depth 50 -b coordination "$U" "$D"
     git -C "$D" fetch -q origin coordination; git -C "$D" show "FETCH_HEAD:architect/keys/$N.pem" > "$P"
     openssl cms -encrypt -binary -aes-256-gcm -outform PEM -recip "$P" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256;;
   open) T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; awk -v d="$T" '/^-----BEGIN CMS-----/{n++; on=1} on{print > (d "/" n)} /^-----END CMS-----/{on=0}'; ok=1
