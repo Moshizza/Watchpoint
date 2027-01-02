@@ -4,6 +4,7 @@ using Watchpoint.Files.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Configuration.Internal.ImportExport;
 
@@ -142,8 +143,20 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
             }
         }
 
+        // The script is the source of its devices: another site gets the script, which defines them there (SCR §8).
+        var servers = live.Values.Select(v => v.Item1).Where(d => d.Ref.Type == "registry.server" && Text(d, "type") is { } type && type.StartsWith(ScriptServers.Type + "@", StringComparison.Ordinal))
+            .Select(d => d.Ref.Id.ToString("D")).ToHashSet(StringComparer.Ordinal);
+        foreach (var gone in live.Keys.Where(r => servers.Count > 0 && (r.Type == "registry.server" ? servers.Contains(r.Id.ToString("D"))
+            : r.Type == "registry.device" && servers.Contains(Text(live[r].Item1, "serverId") ?? string.Empty))).ToList())
+        {
+            live.Remove(gone);
+        }
+
         return live;
     }
+
+    private static string? Text(ConfigDocument document, string field) =>
+        document.Content.ValueKind == JsonValueKind.Object && document.Content.TryGetProperty(field, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 
     private void AddReferrers(
         Dictionary<ConfigObjectRef, (ConfigDocument Document, IReadOnlyList<ConfigObjectRef> References)> live, HashSet<ConfigObjectRef> selected, ConfigObjectRef root)

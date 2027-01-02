@@ -4,7 +4,7 @@ export type Severity = 'normal' | 'normalActive' | 'info' | 'warning' | 'alarm' 
 
 export type CapabilityId = 'accessEvents' | 'armable' | 'battery' | 'binaryValue' | 'bypassable' | 'doorMode' | 'doorPosition' | 'health' | 'lockable' | 'measurement' | 'openable' | 'ptz' | 'pulse' | 'switchable' | 'tamper' | 'video' | 'zoneInput';
 
-export type TypeId = 'ac.door' | 'ac.reader' | 'generic.analog-input' | 'generic.binary-input' | 'generic.binary-output' | 'generic.server' | 'intrusion.area' | 'intrusion.zone' | 'video.camera';
+export type TypeId = 'ac.door' | 'ac.reader' | 'generic.analog-input' | 'generic.binary-input' | 'generic.binary-output' | 'generic.server' | 'intrusion.area' | 'intrusion.zone' | 'video.camera' | 'virtual.server';
 
 /** Capability `accessEvents` 1.0.0. */
 export interface AccessEventsProperties {
@@ -258,7 +258,7 @@ export interface TamperEvents {
   readonly tamperRestored: Record<string, never>;
 }
 
-/** Capability `video` 1.0.0. */
+/** Capability `video` 1.1.0. */
 export interface VideoProperties {
   readonly streaming: 'available' | 'failed' | 'unknown';
   readonly recording: boolean;
@@ -268,6 +268,18 @@ export interface VideoCommands {
 }
 
 export interface VideoEvents {
+  readonly motion: {
+    readonly source: string;
+  };
+  readonly motionEnded: {
+    readonly source: string;
+  };
+  readonly inputActivated: {
+    readonly input: string;
+  };
+  readonly inputRestored: {
+    readonly input: string;
+  };
 }
 
 /** Capability `zoneInput` 1.0.0. */
@@ -380,4 +392,5 @@ export const typeCapabilities = {
   'intrusion.area': ['health', 'armable'],
   'intrusion.zone': ['health', 'zoneInput', 'bypassable', 'tamper'],
   'video.camera': ['health', 'video', 'ptz', 'tamper'],
+  'virtual.server': ['health'],
 } as const satisfies Record<TypeId, readonly string[]>;

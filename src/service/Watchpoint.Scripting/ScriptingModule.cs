@@ -73,6 +73,8 @@ public static class ScriptingModule
         services.AddSingleton<IConfigModuleDocuments, ScriptDocuments>();
         services.AddSingleton<IConfigApplier, ScriptApplier>();
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
+        services.AddSingleton<IRegistryConnectionCheck, StoredScriptCheck>();
+        services.AddSingleton<DeviceCare>();
         services.AddSingleton<ScriptRunner>();
         services.AddHostedService(sp => sp.GetRequiredService<ScriptRunner>());
         services.AddSingleton<IOutsideWork>(sp => sp.GetRequiredService<ScriptRunner>());
@@ -133,6 +135,7 @@ public static class ScriptingModule
         services.AddSingleton<IScriptApiArea>(sp => ActivatorUtilities.CreateInstance<MessagesArea>(sp, new Lazy<TriggerCalls>(sp.GetRequiredService<TriggerCalls>)));
         services.AddSingleton<IScriptApiArea, NotifyArea>();
         services.AddSingleton<IScriptApiArea, AutomationsArea>();
+        services.AddSingleton<IScriptApiArea, VirtualArea>();
         services.AddSingleton<IScriptApiArea, TimeArea>();
         services.AddSingleton<IScriptApiArea, StorageArea>();
         services.AddSingleton<IScriptApiArea, HttpArea>();

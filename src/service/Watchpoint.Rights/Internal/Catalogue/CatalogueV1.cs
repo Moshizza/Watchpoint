@@ -51,6 +51,7 @@ internal static class CatalogueV1
         yield return Def("alarms.raise.script", "operation.automations", "automations", PermissionScopeKind.Devices, [ConstraintKind.PriorityRange]);
         yield return Def("events.emit.script", "operation.automations", "automations", PermissionScopeKind.None);
         yield return Def("notifications.send.script", "operation.automations", "automations", PermissionScopeKind.None);
+        yield return Def("devices.virtual.script", "operation.automations", "automations", PermissionScopeKind.Locations);
 
         yield return Def("operate.workspaces.save", "operation.workspace", "rights", PermissionScopeKind.None);
         yield return Def("operate.workspaces.publish", "operation.workspace", "rights", PermissionScopeKind.None);

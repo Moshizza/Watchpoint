@@ -299,10 +299,11 @@ internal sealed class FakeUsers : IUserDirectory
     public Task<Result> ChangeOwnPasswordAsync(UserId id, string current, string newPassword, SessionId? currentSession, CancellationToken ct) => throw new NotSupportedException();
 }
 
-internal sealed class FakeRegistry(ITypeCatalog types) : IRegistryReader
+internal sealed class FakeRegistry(ITypeCatalog types) : IRegistryReader, IRegistryWriter
 {
     private readonly Dictionary<DeviceId, Device> _devices = [];
     private readonly Dictionary<LocationId, Location> _locations = [];
+    private readonly Dictionary<ServerId, Server> _servers = [];
 
 #pragma warning disable CS0067 // never raised: readers look at the revision
     public event EventHandler<RegistryChangedEventArgs>? Changed;
@@ -317,6 +318,46 @@ internal sealed class FakeRegistry(ITypeCatalog types) : IRegistryReader
     public List<Tag> Tags { get; } = [new(TagId.New(), TagFamilyId.New(), "fire", LocalizedName.Of("Fire"), null, 1)];
 
     public int Queries { get; private set; }
+
+    /// <summary>Gets what was written, with its origin.</summary>
+    public List<(RegistryChangeBatch Batch, Registry.Contracts.ChangeContext Context)> Written { get; } = [];
+
+    /// <summary>Gets or sets what happens before a batch is written.</summary>
+    public Func<Error?> Refusing { get; set; } = () => null;
+
+    public Task<Result> ApplyAsync(RegistryChangeBatch batch, Registry.Contracts.ChangeContext context, CancellationToken ct = default)
+    {
+        if (Refusing() is { } refused)
+        {
+            return Task.FromResult(Result.Failure(refused));
+        }
+
+        foreach (var change in batch.Changes)
+        {
+            switch (change)
+            {
+                case RegistryChange.UpsertServer c when c.ExpectedVersion == (_servers.GetValueOrDefault(c.Server.Id)?.Version ?? 0):
+                    _servers[c.Server.Id] = c.Server with { Version = c.Server.Version + 1 };
+                    break;
+                case RegistryChange.UpsertDevice c when c.ExpectedVersion == (_devices.GetValueOrDefault(c.Device.Id)?.Version ?? 0):
+                    _devices[c.Device.Id] = c.Device with { Version = c.Device.Version + 1 };
+                    break;
+                case RegistryChange.DeleteDevice c:
+                    _devices.Remove(c.Id);
+                    break;
+                case RegistryChange.DeleteServer c:
+                    _servers.Remove(c.Id);
+                    _devices.Values.Where(d => d.ServerId == c.Id).ToList().ForEach(d => _devices.Remove(d.Id));
+                    break;
+                default:
+                    return Task.FromResult(Result.Failure(RegistryErrors.VersionConflict("registry.device", "?", 1, 0)));
+            }
+        }
+
+        Written.Add((batch, context));
+        Revision++;
+        return Task.FromResult(Result.Success());
+    }
 
     public LocationId AddLocation(string name, LocationId? parent)
     {
@@ -345,12 +386,12 @@ internal sealed class FakeRegistry(ITypeCatalog types) : IRegistryReader
     public Page<Device> QueryDevices(DeviceQuery query, PageRequest page)
     {
         Queries++;
-        var found = _devices.Values.Where(d => query.Ids?.Contains(d.Id) != false && query.Within?.Contains(d.Id) != false
+        var found = _devices.Values.Where(d => query.Ids?.Contains(d.Id) != false && query.Servers?.Contains(d.ServerId) != false && query.Within?.Contains(d.Id) != false
                 && query.LocationsSubtree?.Any(l => l == d.LocationId || GetAncestors(d.LocationId).Any(a => a.Id == l)) != false
                 && query.Types?.Any(types.Get(d.Type).Value.IsA) != false && query.Categories?.Contains(types.Get(d.Type).Value.Category) != false
                 && query.TagsAll?.All(d.Tags.Contains) != false && query.TagsAny?.Any(d.Tags.Contains) != false
-                && (query.Text is null || d.DisplayName!.Default.Contains(query.Text, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(d => d.DisplayName!.Default, StringComparer.Ordinal).ToList();
+                && (query.Text is null || (d.DisplayName?.Default ?? d.VendorName).Contains(query.Text, StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(d => (d.DisplayName?.Default ?? d.VendorName), StringComparer.Ordinal).ToList();
         var from = page.Cursor is { } c ? int.Parse(c, System.Globalization.CultureInfo.InvariantCulture) : 0;
         return new([.. found.Skip(from).Take(page.Limit)], from + page.Limit < found.Count ? (from + page.Limit).ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
     }
@@ -369,21 +410,22 @@ internal sealed class FakeRegistry(ITypeCatalog types) : IRegistryReader
     public DeviceEnrichment GetEnrichment(DeviceId id)
     {
         var device = _devices[id];
-        return new DeviceEnrichment(id, device.DisplayName!.Default, device.ServerId, device.LocationId, string.Empty,
+        return new DeviceEnrichment(id, (device.DisplayName?.Default ?? device.VendorName), device.ServerId, device.LocationId, string.Empty,
             [.. GetAncestors(device.LocationId).Append(_locations[device.LocationId]).Select(l => l.Name.Default)], [.. device.Tags.Select(t => Tags.First(x => x.Id == t).Key)], device.Type, [], device.Enabled, device.Maintenance);
     }
 
     public Result<Server> GetServer(ServerId id) => throw new NotSupportedException();
 
-    public Result<Device> FindDeviceByNativeId(ServerId server, string nativeId) => throw new NotSupportedException();
+    public Result<Device> FindDeviceByNativeId(ServerId server, string nativeId) =>
+        _devices.Values.FirstOrDefault(d => d.ServerId == server && d.NativeId == nativeId) is { } found ? found : Error.NotFound("registry.device.not_found");
 
-    public IReadOnlyList<Server> GetServersOfConnection(ConnectionId connection) => throw new NotSupportedException();
+    public IReadOnlyList<Server> GetServersOfConnection(ConnectionId connection) => [.. _servers.Values.Where(s => s.ConnectionId == connection)];
 
     public IReadOnlyList<Device> GetChildren(DeviceId parent) => throw new NotSupportedException();
 
     public Result<DeviceLink> GetLink(LinkId id) => throw new NotSupportedException();
 
-    public Page<Server> QueryServers(ServerQuery query, PageRequest page) => throw new NotSupportedException();
+    public Page<Server> QueryServers(ServerQuery query, PageRequest page) => new([.. _servers.Values], null);
 
     public IReadOnlyList<TagFamily> GetTagFamilies() => throw new NotSupportedException();
 
@@ -398,12 +440,14 @@ internal sealed class FakeStates(FakeRegistry registry) : IStateReader
 
     public bool ServerUnavailable { get; set; }
 
+    public Connectivity Connectivity { get; set; } = Connectivity.Online;
+
     public void Set(DeviceId device, string path, WpValue value, Quality quality = Quality.Good) =>
         (_properties.TryGetValue(device.Value, out var known) ? known : _properties[device.Value] = [])[PropertyPath.FromTrusted(path)] =
             new PropertyState(PropertyPath.FromTrusted(path), value, quality, null, new DateTimeOffset(2026, 12, 24, 11, 0, 0, TimeSpan.Zero), null, 1, null);
 
     public Result<DeviceState> Get(Guid entityId) => new DeviceState(
-        entityId, EntityKind.Device, registry.GetDevice(DeviceId.From(entityId)).Value.Type, _properties.GetValueOrDefault(entityId) ?? [], new HealthState(Connectivity.Online, [], null, null, null),
+        entityId, EntityKind.Device, registry.GetDevice(DeviceId.From(entityId)).Value.Type, _properties.GetValueOrDefault(entityId) ?? [], new HealthState(Connectivity, [], null, null, null),
         new StateSummary(OverallState.NormalActive, OverallState.NormalActive, null, new Dictionary<PropertyPath, Severity>()), ServerUnavailable, new Dictionary<EventPath, LastEvent>(), 1, DateTimeOffset.UnixEpoch);
 
     public IReadOnlyList<DeviceState> GetMany(IReadOnlyCollection<Guid> entityIds) => throw new NotSupportedException();

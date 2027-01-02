@@ -77,6 +77,18 @@ internal static partial class ScriptingLog
     [LoggerMessage(3032, LogLevel.Error, "HTTP entry {Endpoint}: a request of script {Key} was not sent, a secret cannot be read")]
     public static partial void EndpointSecretMissing(ILogger logger, string endpoint, string key);
 
+    [LoggerMessage(3037, LogLevel.Information, "Script {Script} is gone: {Devices} devices it had defined were removed")]
+    public static partial void DevicesRemoved(ILogger logger, Guid script, int devices);
+
+    [LoggerMessage(3038, LogLevel.Warning, "The devices that scripts define could not be looked after; it is tried again")]
+    public static partial void DevicesNotLookedAfter(ILogger logger, Exception exception);
+
+    [LoggerMessage(3039, LogLevel.Warning, "An audit record about the devices of a script is not written yet; it is tried again")]
+    public static partial void AuditFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(3040, LogLevel.Error, "Audit records about the devices of scripts are lost: {Lost} so far, the last one {Action}")]
+    public static partial void AuditLost(ILogger logger, string action, long lost);
+
     [LoggerMessage(3050, LogLevel.Information, "[script {Key}] {Message}")]
     public static partial void ScriptLog(ILogger logger, string key, string message);
 }

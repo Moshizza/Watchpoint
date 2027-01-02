@@ -81,7 +81,7 @@ public sealed partial class RegistryUnitTests
         using var logs = new LogCollector();
         using var loggers = LoggerFactory.Create(b => b.AddProvider(logs));
         var check = new ConnectionCheck();
-        using var checking = new RegistryWriter(_factory, _types, _values, _outbox, _clock, loggers.CreateLogger<RegistryWriter>(), s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed, connections: check);
+        using var checking = new RegistryWriter(_factory, _types, _values, _outbox, _clock, loggers.CreateLogger<RegistryWriter>(), s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed, connections: [check]);
         var reconciler = new InventoryReconciler(_reader, checking, _types, _factory, _clock, loggers.CreateLogger<InventoryReconciler>());
         InventoryDevice[] devices = [.. Enumerable.Range(0, 10).Select(i => PartDevice($"d-{i}"))];
         await DiscoverAsync(reconciler, connection, devices);
@@ -114,7 +114,7 @@ public sealed partial class RegistryUnitTests
     public async Task REG_U_117_Whoever_creates_a_server_or_a_device_needs_a_stored_connection(string origin)
     {
         var check = new ConnectionCheck();
-        using var checking = new RegistryWriter(_factory, _types, _values, _outbox, _clock, NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed, connections: check);
+        using var checking = new RegistryWriter(_factory, _types, _values, _outbox, _clock, NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed, connections: [check]);
         var connection = ConnectionId.New();
         await DiscoverAsync(new InventoryReconciler(_reader, checking, _types, _factory, _clock, NullLogger<InventoryReconciler>.Instance), connection, [PartDevice("d-1")]);
         var server = _reader.GetServersOfConnection(connection).ShouldHaveSingleItem();

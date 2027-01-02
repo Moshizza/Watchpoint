@@ -123,6 +123,21 @@ public static class ScriptErrors
     /// <summary>Too many starts of automations in a minute (args <c>max</c>).</summary>
     public const string LimitAutomations = "scr.limit.automations";
 
+    /// <summary>The script has as many devices of its own as it may (args <c>max</c>).</summary>
+    public const string LimitDevices = "scr.limit.devices";
+
+    /// <summary>The script defines and removes devices too often (args <c>max</c>, within a minute).</summary>
+    public const string LimitDeviceChanges = "scr.limit.device_changes";
+
+    /// <summary>The script sets values of its devices too often (args <c>max</c>, within a minute).</summary>
+    public const string LimitDeviceValues = "scr.limit.device_values";
+
+    /// <summary>The script has a device with this id and another type (args <c>id</c>, <c>type</c>: the one it has).</summary>
+    public const string VirtualOtherType = "scr.virtual.other_type";
+
+    /// <summary>Others name a device of the script that would go with it (args <c>count</c>, <c>references</c>).</summary>
+    public const string VirtualInUse = "scr.virtual.in_use";
+
     /// <summary>Too many API calls in a short time.</summary>
     public const string LimitCalls = "scr.limit.calls";
 

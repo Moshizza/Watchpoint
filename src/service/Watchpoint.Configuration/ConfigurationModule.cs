@@ -179,13 +179,16 @@ public static class ConfigurationModule
         var fieldRules = new RegistryFieldRules(provider.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>());
         var imports = provider.GetRequiredService<DiscoveredDeviceRules>();
         var connections = new ConnectionRules(provider.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>());
+        var devicesOfScripts = new ScriptDeviceRules(provider.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), registry);
         async ValueTask<IReadOnlyList<Problem>> RegistryRule(DraftEntry entry, IDraftView draft, CancellationToken ct) =>
             [.. await fieldRules.ValidateAsync(entry, draft, ct).ConfigureAwait(false), .. await imports.ValidateAsync(entry, draft, ct).ConfigureAwait(false)];
         foreach (var definition in ModuleObjectTypes.All.Where(d => registry.Find(d.Type) is null))
         {
             if (modules.TryGetValue(definition.Module, out var documents))
             {
-                registry.Register(new DocumentObjectType(definition with { Rule = documents.ValidateAsync, DraftRule = documents.ValidateDraftAsync, StepUp = documents.RequiresStepUpAsync }, documents));
+                Func<DraftEntry, IDraftView, CancellationToken, ValueTask<IReadOnlyList<Problem>>> rule = definition.Type != ScriptDeviceRules.Type ? documents.ValidateAsync
+                    : async (entry, draft, ct) => [.. await documents.ValidateAsync(entry, draft, ct).ConfigureAwait(false), .. await devicesOfScripts.ValidateAsync(entry, draft, ct).ConfigureAwait(false)];
+                registry.Register(new DocumentObjectType(definition with { Rule = rule, DraftRule = documents.ValidateDraftAsync, StepUp = documents.RequiresStepUpAsync }, documents));
             }
             else if (definition.Module is "Registry" or "Integrations")
             {

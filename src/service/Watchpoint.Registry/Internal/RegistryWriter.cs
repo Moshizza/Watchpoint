@@ -47,7 +47,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     private readonly RegistryChangeFeed? _feed;
     private readonly IRegistryRecordLimit? _recordLimit;
     private readonly RegistrySnapshotStore? _store;
-    private readonly IRegistryConnectionCheck? _connections;
+    private readonly IReadOnlyList<IRegistryConnectionCheck> _connections;
 
     public RegistryWriter(
         IDbContextFactory<RegistryDbContext> dbFactory,
@@ -62,7 +62,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         RegistryChangeFeed? feed = null,
         IRegistryRecordLimit? recordLimit = null,
         RegistrySnapshotStore? store = null,
-        IRegistryConnectionCheck? connections = null)
+        IEnumerable<IRegistryConnectionCheck>? connections = null)
     {
         _dbFactory = dbFactory;
         _typeCatalog = typeCatalog;
@@ -76,7 +76,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         _feed = feed;
         _recordLimit = recordLimit;
         _store = store;
-        _connections = connections;
+        _connections = [.. connections ?? []];
     }
 
     /// <summary>The revision in force on this node.</summary>
@@ -381,6 +381,11 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         {
             // Committed by others: in force whatever becomes of this batch.
             currentSnapshot = await ReadOthersAsync(db, currentSnapshot, revisionRow.Value, ct);
+        }
+
+        if (ScriptServerRules.Refuse(batch, context, currentSnapshot) is { } foreign)
+        {
+            return RegistryErrors.ConnectionNotFound(foreign);
         }
 
         if (await FindMissingConnectionAsync(db, batch, context, currentSnapshot, ct) is { } missing)
@@ -1255,7 +1260,10 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     /// </summary>
     private async Task<ConnectionId?> FindMissingConnectionAsync(RegistryDbContext db, RegistryChangeBatch batch, ChangeContext context, RegistrySnapshot current, CancellationToken ct)
     {
-        if (_connections is null || !_creators.Any(c => context.Origin.StartsWith(c, StringComparison.Ordinal)))
+        // For a script somebody has to answer: without scripting there is none.
+        var check = _connections.FirstOrDefault(c => c.Answers(context.Origin));
+        var script = ScriptServers.OwnerOf(context.Origin);
+        if (script is null && (check is null || !_creators.Any(c => context.Origin.StartsWith(c, StringComparison.Ordinal))))
         {
             return null;
         }
@@ -1272,9 +1280,9 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             }
         }
 
-        return creating.Count == 0
-            ? null
-            : await _connections.FindMissingAsync(creating, db.Database.GetDbConnection(), db.Database.CurrentTransaction!.GetDbTransaction(), ct);
+        return creating.Count == 0 ? null
+            : check is null ? script
+            : await check.FindMissingAsync(creating, db.Database.GetDbConnection(), db.Database.CurrentTransaction!.GetDbTransaction(), ct);
     }
 
     /// <summary>

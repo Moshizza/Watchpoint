@@ -137,7 +137,14 @@ internal sealed class DevicesArea(
 
     private static Quality QualityOf(DeviceState state, PropertyState property) => state.ServerUnavailable ? Quality.Stale : property.Quality;
 
-    private ScriptDevice Describe(Device device)
+    private ScriptDevice Describe(Device device) => Describe(device, registry, types);
+
+    /// <summary>A device as scripts read it.</summary>
+    /// <param name="device">The device.</param>
+    /// <param name="registry">The registry.</param>
+    /// <param name="types">The types.</param>
+    /// <returns>It.</returns>
+    internal static ScriptDevice Describe(Device device, IRegistryReader registry, ITypeCatalog types)
     {
         var more = registry.GetEnrichment(device.Id);
         return new ScriptDevice(

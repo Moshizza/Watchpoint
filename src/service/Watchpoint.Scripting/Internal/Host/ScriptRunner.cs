@@ -15,7 +15,7 @@ namespace Watchpoint.Scripting.Internal.Host;
 /// Runs the published scripts on the node that holds the lease <c>scripts</c> (spec SCR §6, CLU §5): deploys what was published and removes what is gone. A
 /// node that loses the lease ends its script host and answers no call any more; the next one begins with nothing but the published scripts.
 /// </summary>
-internal sealed class ScriptRunner(IScriptStore store, ScriptHostManager host, ILeaseGate gate, IEnumerable<IScriptObserver> observers, TimeProvider time, ILoggerFactory loggers)
+internal sealed class ScriptRunner(IScriptStore store, ScriptHostManager host, ILeaseGate gate, IEnumerable<IScriptObserver> observers, TimeProvider time, ILoggerFactory loggers, DeviceCare? care = null)
     : BackgroundService, IOutsideWork
 {
     /// <summary>The lease.</summary>
@@ -59,7 +59,9 @@ internal sealed class ScriptRunner(IScriptStore store, ScriptHostManager host, I
                 host.Hold(either.Token);
                 try
                 {
-                    await RunAsync(either.Token).ConfigureAwait(false);
+                    var known = new ConcurrentDictionary<Guid, Known>();
+                    await Task.WhenAll(RunAsync(known, either.Token), care?.RunAsync(id => known.TryGetValue(id, out var tried) ? tried.Error ?? string.Empty : null, either.Token) ?? Task.CompletedTask)
+                        .ConfigureAwait(false);
                 }
                 finally
                 {
@@ -73,9 +75,8 @@ internal sealed class ScriptRunner(IScriptStore store, ScriptHostManager host, I
         }
     }
 
-    private async Task RunAsync(CancellationToken ct)
+    private async Task RunAsync(ConcurrentDictionary<Guid, Known> known, CancellationToken ct)
     {
-        var known = new ConcurrentDictionary<Guid, Known>();
         while (true)
         {
             _changed.Reader.TryRead(out _);

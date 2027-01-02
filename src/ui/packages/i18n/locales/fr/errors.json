@@ -956,7 +956,10 @@
       "message_size": "Un message à d'autres scripts peut avoir au plus {kilobytes} Ko.",
       "automations": "Le script lance plus de {max} automatisations en une minute.",
       "notifications": "Le script envoie plus de {max} notifications en une minute.",
-      "chain": "Des scripts se sont lancés mutuellement plus de {max} fois de suite ; la chaîne a été arrêtée."
+      "chain": "Des scripts se sont lancés mutuellement plus de {max} fois de suite ; la chaîne a été arrêtée.",
+      "devices": "Le script définit plus de {max} appareils.",
+      "device_changes": "Le script définit et supprime des appareils plus de {max} fois en une minute.",
+      "device_values": "Le script fixe des valeurs de ses appareils plus de {max} fois en une minute."
     },
     "module": {
       "not_allowed": "Le script importe un module qui n'est pas autorisé."
@@ -976,6 +979,10 @@
     "event": {
       "in_use": "Des événements de ce script sont encore utilisés : {events}. Utilisés par {count, plural, one {# objet} other {# objets}} ; modifiez-les d'abord, ou en même temps que le script.",
       "stale": "L'événement est plus ancien que ce que le script accepte."
+    },
+    "virtual": {
+      "other_type": "Le script a déjà un appareil « {id} » du type {type} ; supprimez-le d'abord.",
+      "in_use": "Les appareils que ce script définit sont encore utilisés par {count, plural, one {# objet} other {# objets}} ; modifiez ou supprimez-les d'abord, ou en même temps que le script."
     }
   },
   "workstation": {

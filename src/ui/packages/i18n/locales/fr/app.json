@@ -222,6 +222,10 @@
         "ptzRefused": "Pilotage d'une caméra refusé : quelqu'un d'autre la pilote",
         "ptzTaken": "Caméra prise pour la piloter",
         "snapshotTaken": "Photo de caméra prise"
+      },
+      "scripts": {
+        "deviceDefined": "Appareil défini par un script",
+        "deviceRemoved": "Appareil supprimé par un script"
       }
     }
   },
@@ -632,6 +636,14 @@
           "script": {
             "label": "Envoyer des notifications depuis des scripts",
             "description": "Permettre à un script d'envoyer des e-mails, des SMS et des notifications push aux utilisateurs, groupes, contacts et plannings d'astreinte du site. Ils partent après ceux des alarmes."
+          }
+        }
+      },
+      "devices": {
+        "virtual": {
+          "script": {
+            "label": "Définir des appareils depuis des scripts",
+            "description": "Permettre à un script de définir ses propres appareils à ces emplacements et d'en fixer les valeurs. Ils se présentent comme tout autre appareil et peuvent déclencher des alarmes."
           }
         }
       }

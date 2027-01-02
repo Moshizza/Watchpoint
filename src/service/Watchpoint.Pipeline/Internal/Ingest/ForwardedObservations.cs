@@ -26,7 +26,8 @@ internal sealed record ForwardedObservation(
     DateTimeOffset? Src,
     DateTimeOffset? Drifted,
     Guid? Command,
-    bool Replayed);
+    bool Replayed,
+    ScriptCause? Script = null);
 
 /// <summary>Observations of one connection for one partition (spec PIP §8.1).</summary>
 /// <param name="Lane">The sender's lane: one per process, connection and partition.</param>
@@ -78,7 +79,8 @@ internal static class ForwardedObservations
             item.SourceTime,
             item.DriftedSourceTime,
             item.Command?.Value,
-            item.Replayed),
+            item.Replayed,
+            item.Script),
         _observation);
 
     /// <summary>A request around observations already written.</summary>
@@ -154,6 +156,7 @@ internal static class ForwardedObservations
                 Connection = ConnectionId.From(request.Connection),
                 Command = o.Command is { } command ? CommandId.From(command) : null,
                 Replayed = o.Replayed,
+                Script = o.Script,
                 Call = receiver,
             });
         }

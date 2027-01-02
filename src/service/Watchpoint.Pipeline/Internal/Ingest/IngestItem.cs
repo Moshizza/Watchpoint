@@ -49,6 +49,9 @@ internal sealed class IngestItem
 
     public CommandId? Command { get; init; }
 
+    /// <summary>Gets the script that reports it, for a device of its own.</summary>
+    public ScriptCause? Script { get; init; }
+
     /// <summary>Gets whether the event is a late replay from a remote host's buffer (<see cref="Contracts.Observation.Replayed"/>).</summary>
     public bool Replayed { get; init; }
 
@@ -103,6 +106,7 @@ internal sealed class IngestItem
         DriftedSourceTime = DriftedSourceTime,
         Connection = Connection,
         Command = Command,
+        Script = Script,
         Replayed = Replayed,
         Call = receiver,
         Index = index,

@@ -541,6 +541,12 @@
         "name": "Camera",
         "description": "A camera of a video system, a recorder or on its own."
       }
+    },
+    "virtual": {
+      "server": {
+        "name": "Script server",
+        "description": "Holds the devices that a script defines."
+      }
     }
   }
 }

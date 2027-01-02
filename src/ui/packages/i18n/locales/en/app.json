@@ -222,6 +222,10 @@
         "ptzRefused": "Moving a camera refused: somebody else has it",
         "ptzTaken": "Camera taken over to move it",
         "snapshotTaken": "Camera picture taken"
+      },
+      "scripts": {
+        "deviceDefined": "Device defined by a script",
+        "deviceRemoved": "Device removed by a script"
       }
     }
   },
@@ -632,6 +636,14 @@
           "script": {
             "label": "Send notifications from scripts",
             "description": "Let a script send e-mails, text messages and push messages to users, groups, contacts and rosters of the site. They go out after those of alarms."
+          }
+        }
+      },
+      "devices": {
+        "virtual": {
+          "script": {
+            "label": "Define devices from scripts",
+            "description": "Let a script define devices of its own in these places and set their values. They look like any other device, and can raise alarms."
           }
         }
       }

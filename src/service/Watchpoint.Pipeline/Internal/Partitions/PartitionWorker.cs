@@ -559,8 +559,8 @@ internal sealed class PartitionWorker : IAsyncDisposable
             Partition,
             item.Device,
             item.Server,
-            new RecordOrigin(RecordOriginType.Connection, item.Connection.Value),
-            item.Command is { } command ? new RecordCorrelation(Command: command) : RecordCorrelation.None,
+            item.Script is { } script ? new RecordOrigin(RecordOriginType.Script, script.Id.Value) : new RecordOrigin(RecordOriginType.Connection, item.Connection.Value),
+            item.Command is null && item.Script is null ? RecordCorrelation.None : new RecordCorrelation(Command: item.Command, Script: item.Script),
             body));
     }
 

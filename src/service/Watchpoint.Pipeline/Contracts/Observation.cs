@@ -62,6 +62,9 @@ public sealed record Observation
     /// <summary>Gets the command this observation answers, if any.</summary>
     public CommandId? CorrelatedCommand { get; init; }
 
+    /// <summary>Gets the script that says so of a device of its own (SCR §8): the record carries it, and what starts because of it counts in the chain.</summary>
+    public ScriptCause? Script { get; init; }
+
     /// <summary>
     /// Gets whether the event was buffered by a remote host while its link was down and is older than <c>Hosts:ReplayAlarmCutoff</c>
     /// (IHO §10): it is recorded (<see cref="EventRecordBody.Replayed"/>) but raises no event-type alarm (ALM §5).
