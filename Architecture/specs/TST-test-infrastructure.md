@@ -337,6 +337,8 @@ purpose suppresses WP0001 with `#pragma warning disable WP0001` and a reason (K-
   Exception: `Watchpoint.ContractTests` uses `MaxThreads = 4`: each of its tests runs a whole
   node (all modules, its own NATS container), and unbounded it starves the other suites that CI
   runs at the same time.
+- A loop in a test that goes on without a pause until something else is done gets a thread of its own (`TaskCreationOptions.LongRunning`).
+  On threads of the pool, as many loops as the machine has processors keep everybody waiting, also the work that would end them.
 - A class that measures throughput or latency runs alone, in a collection with `DisableParallelization` (`SerialTiming`,
   `SerialLoad`).
 - The "Normal" activity of the simulator (C-SIM) is ten times higher from 8 to 18 on weekdays in Europe/Paris: a test that is red only by

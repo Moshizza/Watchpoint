@@ -376,8 +376,9 @@ public sealed class IdentitySecurityTests : IDisposable
             },
             TimeSpan.FromSeconds(10)).ShouldBeTrue();
 
+        // Each has a thread of its own: on those of the pool the revocations would wait behind them.
         using var stop = new CancellationTokenSource();
-        var touching = Enumerable.Range(0, 4).Select(_ => Task.Run(
+        var touching = Enumerable.Range(0, 4).Select(_ => Task.Factory.StartNew(
             () =>
             {
                 while (!stop.IsCancellationRequested)
@@ -385,7 +386,7 @@ public sealed class IdentitySecurityTests : IDisposable
                     registry.Touch(session.Id);
                 }
             },
-            Ct)).ToArray();
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
 
         var revocations = await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(
             () => registry.RevokeAsync(session.Id, $"Reason {i}", null, Ct), Ct)));
