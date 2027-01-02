@@ -36,6 +36,8 @@ internal sealed class PortalOptions
 
     public CheckInOptions CheckIn { get; set; } = new();
 
+    public PushRelayOptions PushRelay { get; set; } = new();
+
     public StaffSignInOptions StaffSignIn { get; set; } = new();
 
     public MailOptions Mail { get; set; } = new();
@@ -69,6 +71,19 @@ internal sealed class CheckInOptions
 
     /// <summary>The private key in base64: a secret, from a file.</summary>
     public string Key { get; set; } = "";
+}
+
+/// <summary>The push relay for phones (§8.1). Without a key no site gets a code for it.</summary>
+internal sealed class PushRelayOptions
+{
+    /// <summary>The id under which the relay knows the key.</summary>
+    public string KeyId { get; set; } = "";
+
+    /// <summary>The private key in base64: a secret, from a file, and used for nothing else.</summary>
+    public string Key { get; set; } = "";
+
+    /// <summary>Where the relay is told which licences were taken back, e.g. <c>https://push.example.com</c>.</summary>
+    public string? Address { get; set; }
 }
 
 /// <summary>The company's sign-in provider (OpenID Connect). Without an authority nobody of the staff can sign in.</summary>

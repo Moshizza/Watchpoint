@@ -4,6 +4,7 @@ using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
 using Watchpoint.Portal.Audit;
 using Watchpoint.Portal.Notifications;
+using Watchpoint.Portal.Push;
 using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.Sites;
 using Watchpoint.Portal.Storage;
@@ -18,7 +19,7 @@ internal sealed record Revocation(string Reason);
 
 /// <summary>Has the licences of approved requests signed, hands them out and takes them back (spec LPT §7).</summary>
 internal sealed partial class IssueService(
-    PortalDbContext db, SiteRegister sites, SignerClient signer, ProductReader product, MailQueue mails, PortalMeter meter, TimeProvider time, ILogger<IssueService> logger)
+    PortalDbContext db, SiteRegister sites, SignerClient signer, ProductReader product, MailQueue mails, RevocationNotices relay, PortalMeter meter, TimeProvider time, ILogger<IssueService> logger)
 {
     private const int PageSize = 100;
     private const int LongestReason = 500;
@@ -170,6 +171,7 @@ internal sealed partial class IssueService(
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         LogRevoked(licence, actor.UserId);
+        relay.Wake();
         return default(None);
     }
 

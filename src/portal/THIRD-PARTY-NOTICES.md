@@ -14,6 +14,7 @@ part of the product's.
 | [Grpc.Net.Client](https://github.com/grpc/grpc-dotnet) | 2.85.0 | Apache-2.0 | 2019 The gRPC Authors |
 | [Grpc.Net.ClientFactory](https://github.com/grpc/grpc-dotnet) | 2.85.0 | Apache-2.0 | 2019 The gRPC Authors |
 | [Grpc.Net.Common](https://github.com/grpc/grpc-dotnet) | 2.85.0 | Apache-2.0 | 2019 The gRPC Authors |
+| [libsodium](https://libsodium.org/) | 1.0.22 | ISC | 2026 Frank Denis |
 | [MailKit](http://www.mimekit.net/) | 5.1.1 | MIT | .NET Foundation and Contributors |
 | [Microsoft.AspNetCore.Authentication.OpenIdConnect](https://asp.net/) | 10.0.16 | MIT | Microsoft Corporation |
 | [Microsoft.AspNetCore.Identity.EntityFrameworkCore](https://asp.net/) | 10.0.16 | MIT | Microsoft Corporation |
@@ -29,8 +30,10 @@ part of the product's.
 | [Microsoft.IdentityModel.Protocols.OpenIdConnect](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.23.0 | MIT | Microsoft Corporation |
 | [Microsoft.IdentityModel.Tokens](https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet) | 8.23.0 | MIT | Microsoft Corporation |
 | [MimeKit.Core](https://www.mimekit.net/) | 5.1.1 | MIT | .NET Foundation and Contributors |
+| [NodaTime](https://nodatime.org/) | 3.3.7 | Apache-2.0 | The Noda Time Authors |
 | [Npgsql](https://github.com/npgsql/npgsql) | 10.0.3 | PostgreSQL | 2025 The Npgsql Development Team |
 | [Npgsql.EntityFrameworkCore.PostgreSQL](https://github.com/npgsql/efcore.pg) | 10.0.3 | PostgreSQL | 2025 The Npgsql Development Team |
+| [NSec.Cryptography](https://nsec.rocks/) | 26.4.0 | MIT | 2026 Klaus Hartke |
 | [OpenTelemetry](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
 | [OpenTelemetry.Api](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |
 | [OpenTelemetry.Api.ProviderBuilderExtensions](https://github.com/open-telemetry/opentelemetry-dotnet) | 1.20.1 | Apache-2.0 | The OpenTelemetry Authors |

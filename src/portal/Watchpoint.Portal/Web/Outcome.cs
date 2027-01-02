@@ -64,6 +64,8 @@ internal static class Problems
     public static readonly Problem CheckInClock = new(StatusCodes.Status400BadRequest, "portal.checkIn.clock");
     public static readonly Problem CheckInUnavailable = new(StatusCodes.Status503ServiceUnavailable, "portal.checkIn.unavailable");
     public static readonly Problem CheckInRefused = new(StatusCodes.Status422UnprocessableEntity, "portal.checkIn.refused");
+    public static readonly Problem PushUnavailable = new(StatusCodes.Status503ServiceUnavailable, "portal.push.unavailable");
+    public static readonly Problem PushNoLicence = new(StatusCodes.Status409Conflict, "portal.push.no_licence");
     public static readonly Problem Csrf = new(StatusCodes.Status400BadRequest, "portal.csrf");
     public static readonly Problem UserNotCreated = new(StatusCodes.Status409Conflict, "portal.user.not_created");
     public static readonly Problem TooManyLinks = new(StatusCodes.Status429TooManyRequests, "portal.user.too_many_links");

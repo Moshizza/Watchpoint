@@ -97,6 +97,47 @@ describe('customers and partners', () => {
     expect(fake.portal.calls.map((call) => call.to)).toContain('GET /api/v1/requests?newest=true&installation=inst-1');
   });
 
+  it('LPT-U-142 a code for messages to phones is made when it is asked for, and only where there can be one', async () => {
+    const answers = [
+      refuse(409, 'portal.push.no_licence'),
+      json({ code: 'WPPUSH1.first', expiresAt: '2027-01-09T08:00:00Z' }),
+      json({ code: 'WPPUSH1.second', expiresAt: '2027-01-10T08:00:00Z' }),
+    ];
+    const fake = fakePortal({
+      'GET /api/v1/installations/inst-1': () => json({ ...site, pushCode: true }),
+      'GET /api/v1/licences': () => json([]),
+      'GET /api/v1/requests': () => json([]),
+      'POST /api/v1/installations/inst-1/push-code': () => answers.shift() ?? refuse(500),
+    });
+    fake.portal.signIn(customer(rights));
+    await show(<CustomerPages />, fake, { at: '/sites/inst-1' });
+    await press('Create a code');
+    expect((await screen.findByRole('alert')).textContent).toContain('no valid licence');
+    await press('Create a code');
+    const field = await screen.findByLabelText<HTMLTextAreaElement>('Code for messages to phones');
+    expect(field.value).toBe('WPPUSH1.first');
+    expect(screen.getByText('Good until', { exact: false }).textContent).toContain('1/9/27');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await press('Copy');
+    expect((await screen.findByRole('status')).textContent).toBe('Copied.');
+    expect(await navigator.clipboard.readText()).toBe('WPPUSH1.first');
+    await press('Create a new code');
+    await waitFor(() => expect(field.value).toBe('WPPUSH1.second'));
+    expect(screen.queryByText('Copied.')).toBeNull();
+    cleanup();
+
+    const without = fakePortal({
+      'GET /api/v1/installations/inst-1': () => json(site),
+      'GET /api/v1/licences': () => json([]),
+      'GET /api/v1/requests': () => json([]),
+    });
+    without.portal.signIn(customer(rights));
+    await show(<CustomerPages />, without, { at: '/sites/inst-1' });
+    await screen.findByText('Device units');
+    expect(screen.queryByRole('button', { name: 'Create a code' })).toBeNull();
+  });
+
   it('LPT-U-054 a request file goes to the portal as it is, and a wrong one is explained', async () => {
     const answers = [refuse(400, 'portal.request.refused'), json({ requestId: 'r-1', status: 'submitted' })];
     const fake = fakePortal({

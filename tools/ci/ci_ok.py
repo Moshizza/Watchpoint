@@ -20,6 +20,7 @@ CONDITIONS = {
     "e2e": "e2e",
     "specs": "specs",
     "portal": "portal",
+    "pushrelay": "pushrelay",
 }
 
 # Jobs that a draft pull request does not run (the output "quick" of "changes").
