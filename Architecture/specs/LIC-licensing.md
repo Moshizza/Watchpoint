@@ -395,7 +395,7 @@ both versions run, the older one opens it again and the newer one closes it agai
 
 `Tampered` needs a proof, and only these raise it: the stored current licence, read from the database, has a wrong
 signature under a known key or cannot be read as a licence at all;
-a copy of the record (row or file), or a record of an older version when it is taken over, does not verify its signature. A key this build does not know or
+no copy of the record (row, file, bootstrap secrets) verifies its signature and one is there that does not, or a record of an older version does not when it is taken over. A key this build does not know or
 has retired, and a newer format, are `Unverifiable` instead (14 days with the limits last known, then restricted;
 closed by itself): update the product or import a current licence. A database that does not answer, a
 row or file that cannot be read for a moment, two copies that differ, and a restored backup of the database raise
