@@ -188,14 +188,15 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
             OnChanged();
             var clock = ClockOf(peer.Now);
             var (protocol, version) = ((int)Math.Min(peer.Protocol, Handshake.Protocol), Cut(peer.ProductVersion));
-            await states.ConnectedAsync(entry.Link.Id, session.Number, version, protocol, clock, session.Sites ?? new HashSet<Guid>(), ct).ConfigureAwait(false);
+            var sites = session.Sites;
+            await states.ConnectedAsync(entry.Link.Id, session.Number, version, protocol, clock, sites ?? new HashSet<Guid>(), ct).ConfigureAwait(false);
             FederationLog.Connected(logger, entry.Link.Id.Value, entry.Link.Peer!.Name, session.Number, version, protocol);
             if (clock.Duration() >= ClockTolerance)
             {
                 FederationLog.ClockDiffers(logger, entry.Link.Peer.Name, entry.Link.Id.Value, (int)clock.TotalSeconds);
             }
 
-            await ExchangeAsync(session, reader, write, clock).ConfigureAwait(false);
+            await ExchangeAsync(session, reader, write, clock, sites).ConfigureAwait(false);
         }
         finally
         {
@@ -254,14 +255,14 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
         }
     }
 
-    private async Task ExchangeAsync(LinkSession session, IAsyncStreamReader<Envelope> reader, Func<Envelope, CancellationToken, Task> write, TimeSpan clock)
+    private async Task ExchangeAsync(LinkSession session, IAsyncStreamReader<Envelope> reader, Func<Envelope, CancellationToken, Task> write, TimeSpan clock, IReadOnlySet<Guid>? stored)
     {
         // To cancel a read or a write ends the whole call, so that is the last thing done: first this site says why it ends.
         using var cut = new CancellationTokenSource();
         var heard = new Heard(time.GetUtcNow(), clock, Waiting: true);
         var read = ReadAsync(session, reader, v => Volatile.Write(ref heard, v), cut.Token);
         var written = session.WriteAsync(write, cut.Token);
-        Task[] own = [written, BeatAsync(session, () => Volatile.Read(ref heard)), StoreAsync(session, () => Volatile.Read(ref heard))];
+        Task[] own = [written, BeatAsync(session, () => Volatile.Read(ref heard)), StoreAsync(session, () => Volatile.Read(ref heard), stored)];
         await Task.WhenAny([read, .. own]).ConfigureAwait(false);
         session.End(FedErrors.LinkLostCode);
         using (var limit = new CancellationTokenSource(_farewell, time))
@@ -354,11 +355,13 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
     }
 
     /// <summary>Keeps the state of the link in the database, apart from the beat: a slow database must not make this site look dead.</summary>
-    private async Task StoreAsync(LinkSession session, Func<Heard> heard)
+    /// <param name="session">The session.</param>
+    /// <param name="heard">When the other site was last heard.</param>
+    /// <param name="stored">The sites that are in the database already: what the child said since can be newer.</param>
+    private async Task StoreAsync(LinkSession session, Func<Heard> heard, IReadOnlySet<Guid>? stored)
     {
         var link = session.Entry.Link;
         IReadOnlySet<Guid>? told = null;
-        var stored = session.Sites;
         using var timer = new PeriodicTimer(HeartbeatInterval, time);
         do
         {
