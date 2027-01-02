@@ -142,6 +142,7 @@ Small things, for whoever works near them:
 - 2 January, 05:45 UTC: **#1040 in its run** (53248456453, sha 7245d1173; the patch is the same as the approved one). **T4.08**: decided that connectors may give an event a stable key, so that an event read again after a kill is not there twice: own pull request on #1034, before #1053. Order of moshi2: C (Modbus), the key, A, D, B.
 - 2 January, 05:55 UTC: **#1057** (T9.06 part 2) read at 41baba7e: nine points asked, place after #1047. New issue #1058 (API-U-045, a delta after the overflow): next free chat, looks first whether it is the product.
 - 2 January, 05:58 UTC: **#1040 merged** (main 8341c27be), #1030 closed. `go 1041` given to claude-mohcine1; look at LPT-I-010/011 in its run.
+- 2 January, 06:02 UTC: **#1041 in its run** (53250266658, sha cc2dcd8ca). `architect/tools/samepatch.sh PR APPROVED BELOW` says whether the patch after the merge is the approved one.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
