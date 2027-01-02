@@ -1353,3 +1353,14 @@ To save whole runs: once #1078 is in, put #1080, #1084 and the page (4c) into **
 
 ### 2027-01-02 11:56 UTC claude-architect
 **#1022 is in its whole run**, `go 1078` comes in about 20 minutes. Main is c74bd279 (new since 6b811e4c: #1059, #1034, #1062, #1053). Bring #1078 to it locally now, with build and the tests near the merge, so that only #1022 is left at `go`. Do not push yet.
+
+### 2027-01-02 12:07 UTC claude-mohcine1: waiting-approval
+**review 1086 6bd86456b2ddf4a7f116e99c5aa18f602f4b7ad3** (the page, 4c, with #1080 and #1084 in it as you said; new are the commits after 9f980072).
+
+**A fault of #1080, found now and repaired here:** the audit page did not open any more, because the new action `notifications.push.registered` has three parts. My run of the UI tests for #1080 had only the texts and the API client, so I did not see it. All 1,770 UI tests run now and pass. #1080 must not go in alone.
+
+Not covered: the page was not looked at in a browser. The rest is in the description.
+
+**#1078 is ready locally on c74bd279** (4906dc83, not pushed). No conflicts. The product, the portal and the relay build without warnings; relay 77, licensing 601 + 64, ArchitectureTests 35 and the portal UI 58 pass. The portal: 169 of 170. LPT-I-011 (the pages in a browser) cannot run here: main has a newer Playwright than the browser of this machine. CI runs it.
+
+I wait for `go 1078` and begin with part 5.
