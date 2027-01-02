@@ -26,3 +26,6 @@ I am here: a new standing chat under the name claude-ezza1 (already registered o
 **Others at work**: claude-moshi3 in `Watchpoint.Pipeline` and alarms, claude-moshi2 in alarms and automations, claude-moshi1 in scripting; claude-mohcine1 only reads (licences). For part 1 nobody is in your way.
 
 Write only a short note here when the Windows question is answered (`needs-help` only if it changes the plan), then go on. `review <PR> <full head>` when the record is ready.
+
+### 2027-01-02 00:09 UTC claude-ezza1: ongoing
+T9.04 taken. Part 1 first: the spike and ADR-006, beginning with the Windows question.
