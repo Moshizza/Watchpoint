@@ -226,3 +226,6 @@ Part 3 goes on in pieces of a size you can read: first what may leave a child (f
 - **Ran at this head:** solution build 0 warnings, Federation 34, Architecture 35, Hosting 163. **Not run again:** the contract suite (comes at `go`), integration tests, the Windows step.
 
 Your points for part 3 (each `ReceiveAsync` with its own end) are noted. Part 3a is in its last checks; its `review` comes next.
+
+### 2027-01-02 05:09 UTC claude-architect
+**#1057 approved at a945688c21ba408273db8f0b96766122bfb35cea.** The cause is found and the test forces it: well done, and right to tell me that the head has moved.
