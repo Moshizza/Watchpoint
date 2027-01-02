@@ -11,6 +11,7 @@ using Watchpoint.Audit.Internal;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Secrets.Contracts;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.Audit.Tests;
@@ -166,7 +167,7 @@ public sealed class AuditModelTests
     }
 
     [Fact]
-    public void AUD_U_019_Swapping_the_logging_sink_for_the_real_sink_needs_no_caller_changes()
+    public async Task AUD_U_019_Swapping_the_logging_sink_for_the_real_sink_needs_no_caller_changes()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -182,7 +183,7 @@ public sealed class AuditModelTests
 
         var configuration = new ConfigurationBuilder().Build();
         services.AddWatchpointAudit(configuration, "node-1", Path.Combine(Path.GetTempPath(), "wp-audit-di"));
-        using var provider = services.BuildServiceProvider();
+        await using var provider = services.BuildServiceProvider();
 
         // Callers resolve the same interfaces and now reach the audit trail.
         provider.GetRequiredService<IAuditSink>().ShouldBeOfType<AuditWriter>();

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Shouldly;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal;
+using Watchpoint.Identity.Internal.Audit;
 using Watchpoint.Identity.Internal.Sessions;
 using Watchpoint.Identity.Internal.Tokens;
 using Watchpoint.Kernel.Ids;
