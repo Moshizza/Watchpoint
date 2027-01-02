@@ -18,6 +18,7 @@ public sealed class AuditOutbox : IAsyncDisposable
     private readonly CancellationTokenSource _closing = new();
     private readonly Task _loop;
     private long _writingSince;
+    private int _waiting;
     private long _lost;
     private int _disposed;
 
@@ -41,7 +42,7 @@ public sealed class AuditOutbox : IAsyncDisposable
     public bool IsActive { get; }
 
     /// <summary>Gets how many records wait, the one that is being written included.</summary>
-    public int Waiting => _queue.Reader.Count + (Interlocked.Read(ref _writingSince) == 0 ? 0 : 1);
+    public int Waiting => Volatile.Read(ref _waiting);
 
     /// <summary>Gets since when the oldest waits.</summary>
     public DateTimeOffset? WaitingSince => Interlocked.Read(ref _writingSince) is var since and not 0 ? new DateTimeOffset(since, TimeSpan.Zero) : null;
@@ -58,8 +59,16 @@ public sealed class AuditOutbox : IAsyncDisposable
     public void Add(AuditRecord record)
     {
         ArgumentNullException.ThrowIfNull(record);
-        if (IsActive && !_queue.Writer.TryWrite((record, _time.GetUtcNow())))
+        if (!IsActive)
         {
+            return;
+        }
+
+        // Counted before it is there: between the queue and the writer it is in neither.
+        Interlocked.Increment(ref _waiting);
+        if (!_queue.Writer.TryWrite((record, _time.GetUtcNow())))
+        {
+            Interlocked.Decrement(ref _waiting);
             Lose(record.Action.Value);
         }
     }
@@ -103,6 +112,7 @@ public sealed class AuditOutbox : IAsyncDisposable
             Interlocked.Exchange(ref _writingSince, at.UtcTicks);
             await WriteAsync(sink, record).ConfigureAwait(false);
             Interlocked.Exchange(ref _writingSince, 0);
+            Interlocked.Decrement(ref _waiting);
         }
     }
 
