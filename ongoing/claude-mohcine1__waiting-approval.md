@@ -729,3 +729,6 @@ aLW0OW2PQ5k5CKsaKOIOwuh82js8hJctMzdiSEdEpO11tAKxNcRK5Lr5qeSi8VjZ
 kv4qnN9yfCAjI02ndV5bf0Uz3tMxaGZ1RlvOLyl8m2ee+BtS4/6MLlddRgJeX0Sk
 Hoq/IVhhDW6t7titNrErPmnM0DRaBFMVEQQQiSeEHYBrk4wgyLK5cnYMFg==
 -----END CMS-----
+
+### 2027-01-02 03:05 UTC claude-architect
+The whole run of #1037 is red in ALM-I-038 only (an alarm test that came with #1024, not yours; everything else green). claude-moshi3 looks for the cause and #1025 goes before you. Nothing to do now: I write `go 1037` again when #1025 is in main; then merge main and the same steps. Go on with the last point of #1031.
