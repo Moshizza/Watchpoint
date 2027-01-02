@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Hosting.Internal.Protocol;
 using Watchpoint.Integrations.Internal.Connections;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
@@ -464,6 +465,35 @@ public sealed class ConnectionRuntimeTests
         Of(offline.Id).ShouldAllBe(r => r.Connectivity == Connectivity.Offline);
 
         List<HealthReport> Of(ServerId server) => [.. h.Ingest.All.Where(o => o.Kind == ObservationKind.Health && o.Server == server).Select(o => o.Health!)];
+    }
+
+    [Fact]
+    public async Task IRT_U_215_A_host_that_dies_during_a_call_is_no_fault_of_the_connector()
+    {
+        await using var h = new ConnectionHarness();
+        var dies = new TaskCompletionSource<InventorySnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        h.Host.Configure = c =>
+        {
+            var describes = c.OnDescribe;
+            c.OnDescribe = (self, ct) => Interlocked.Increment(ref calls) == 1 ? new ValueTask<InventorySnapshot>(dies.Task) : describes(self, ct);
+        };
+        var id = await h.CreateAsync();
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        await Eventually.UntilAsync(() => Volatile.Read(ref calls) == 1, because: "the inventory is asked for", ct: Ct);
+
+        dies.SetException(new HostLinkException());
+        var connector = h.Host.Created.Single();
+        connector.Context.Health.Report(ConnectorStatus.Disconnected);
+        await h.WaitForAsync(id, ConnectionState.Reconnecting);
+        connector.Context.Health.Report(ConnectorStatus.Connected);
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+
+        // The inventory is asked for again, of the same instance.
+        await h.AdvanceUntilAsync(() => Volatile.Read(ref calls) == 2, TimeSpan.FromSeconds(5), "the inventory is asked for again");
+        h.Host.Created.Count.ShouldBe(1);
+        h.Logs.WithEventId(1850).ShouldBeEmpty();
     }
 
     [Fact]

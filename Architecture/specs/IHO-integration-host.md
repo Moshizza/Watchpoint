@@ -214,6 +214,9 @@ Lost replies (link drop) → the node treats the request as failed with
 and reports the connection `Disconnected` (`hostRestarted`); commands may have been executed: CMD marks them
 `Unverified` if not observed (CMD rules), never re-sends automatically (IHO-U-014).
 
+A call that was waiting for its answer then fails, but that is no fault of the connector (L4) and the connection does not become `Faulted` for it (#77): the instance
+goes on as above, and an inventory that was being asked for is asked for again after 30 s.
+
 ### 5.3 Bridged context services
 
 | Service | Bridge |

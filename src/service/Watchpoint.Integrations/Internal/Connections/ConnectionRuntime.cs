@@ -1080,7 +1080,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     /// <summary>A connector call threw or hung (L4): Faulted, the instance is disposed and a restart is scheduled with back-off.</summary>
     private void Fault(Instance instance, Exception exception, string operation) => Post("fault", () =>
     {
-        if (!ReferenceEquals(instance, _instance))
+        // A host that went away during a call is no fault of its connector: the instance says so itself (hostRestarted, hostUnreachable) and goes on in
+        // the host when that is back. One that did not start yet is started again.
+        if (!ReferenceEquals(instance, _instance) || (operation != "start" && HostingErrors.IsHostUnavailable(exception)))
         {
             return;
         }
