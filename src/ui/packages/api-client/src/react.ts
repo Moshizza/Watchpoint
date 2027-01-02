@@ -42,6 +42,8 @@ export function useApiQuery<TData = unknown>(
 export interface MutationVariables {
   params?: QueryParams['params'];
   body?: unknown;
+  /** Extra request headers, e.g. an `Idempotency-Key` of the caller. */
+  headers?: Record<string, string>;
 }
 
 /** POST/PATCH/DELETE with TanStack Query. */
