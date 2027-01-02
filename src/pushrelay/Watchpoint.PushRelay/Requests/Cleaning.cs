@@ -7,6 +7,7 @@ namespace Watchpoint.PushRelay.Requests;
 /// <summary>Forgets every minute what no longer has to be known.</summary>
 internal sealed partial class Cleaning(IServiceScopeFactory scopes, TimeProvider time, ILogger<Cleaning> logger) : BackgroundService
 {
+    private const int QuotaDays = 31;
     private static readonly TimeSpan _every = TimeSpan.FromMinutes(1);
 
     public async Task CleanAsync(CancellationToken ct)
@@ -15,6 +16,8 @@ internal sealed partial class Cleaning(IServiceScopeFactory scopes, TimeProvider
         var db = scope.ServiceProvider.GetRequiredService<RelayDbContext>();
         var now = time.GetUtcNow();
         await db.TakenRequests.Where(t => t.ExpiresAt < now).ExecuteDeleteAsync(ct);
+        var counted = now.AddDays(-QuotaDays);
+        await db.QuotaUses.Where(u => u.Since < (u.Daily ? counted : now.AddMinutes(-2))).ExecuteDeleteAsync(ct);
         var unused = now - TokenService.Kept;
         var removed = await db.Tokens.Where(t => t.UsedAt < unused).ExecuteDeleteAsync(ct);
         if (removed > 0)

@@ -28,4 +28,56 @@ internal sealed class RelayOptions
 
     /// <summary>Registrations per minute and address.</summary>
     public int RegistrationsPerMinute { get; set; } = 10;
+
+    public QuotaOptions Quota { get; set; } = new();
+
+    /// <summary>How long Apple or Google has for one message.</summary>
+    public TimeSpan MessageTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How long one call of a site may take. What is not handed over by then has the result <c>error</c>.</summary>
+    public TimeSpan CallTimeout { get; set; } = TimeSpan.FromSeconds(20);
+
+    public AppleOptions Apns { get; set; } = new();
+
+    public GoogleOptions Fcm { get; set; } = new();
+
+    /// <summary>The OTLP address (gRPC) of the company's collector. None: metrics go nowhere.</summary>
+    public string? TelemetryEndpoint { get; set; }
+}
+
+/// <summary>The messages of a site (§3.6): each phone counts.</summary>
+internal sealed class QuotaOptions
+{
+    public int PerMinute { get; set; } = 600;
+
+    public int PerDay { get; set; } = 10_000;
+
+    public int CriticalPerMinute { get; set; } = 3_000;
+
+    public int CriticalPerDay { get; set; } = 50_000;
+}
+
+/// <summary>Apple's push service. Without a key its phones get nothing.</summary>
+internal sealed class AppleOptions
+{
+    public string Address { get; set; } = "https://api.push.apple.com";
+
+    public string TeamId { get; set; } = "";
+
+    public string KeyId { get; set; } = "";
+
+    /// <summary>The text of the <c>.p8</c> file: a secret.</summary>
+    public string Key { get; set; } = "";
+
+    /// <summary>The apps to which Apple gave the right to critical alerts, which sound also when the phone is silent.</summary>
+    public string[] CriticalAlertApps { get; set; } = [];
+}
+
+/// <summary>Google's push service. Without an account its phones get nothing.</summary>
+internal sealed class GoogleOptions
+{
+    public string Address { get; set; } = "https://fcm.googleapis.com";
+
+    /// <summary>The text of the file of the service account (JSON): a secret.</summary>
+    public string ServiceAccount { get; set; } = "";
 }

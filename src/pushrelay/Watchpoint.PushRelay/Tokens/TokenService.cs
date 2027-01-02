@@ -109,7 +109,8 @@ internal sealed partial class TokenService(RelayDbContext db, RelayKeys keys, Re
     /// <summary>Removes relay tokens. One that the site does not have is gone already: the answer is the same.</summary>
     public async Task<Outcome<None>> RemoveAsync(HttpContext http, CancellationToken ct)
     {
-        var (sender, refusal) = await signatures.FromSiteAsync(http, ct);
+        // A person who is deleted must leave the relay, whatever became of the site.
+        var (sender, refusal) = await signatures.FromSiteAsync(http, ct, alsoDisabled: true);
         if (refusal is not null)
         {
             return refusal;

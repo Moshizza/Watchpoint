@@ -47,7 +47,7 @@ the relay's own login cannot change the structure.
 | `POST /v1/tokens` | site signature | `{ platform: apns or fcm, deviceToken, appBundle, language? }` → `{ relayToken }` (256 random bits, base64url). §3.3 |
 | `POST /v1/tokens/renew` | site signature | `{ relayTokens }` (1 to 500) → `{ unknown }`: those the site has to register again |
 | `POST /v1/tokens/remove` | site signature | `{ relayTokens }` (1 to 500) → 204, also for those that are gone already |
-| `POST /v1/push` | site signature | `{ messages: [{ relayToken, kind, priority: critical or high or normal, collapseKey, ttlSeconds, data }] }` (≤ 500 per call) → per message result: `sent`, `throttled`, `error`, `invalidToken` (the phone is gone: the node removes it) or `unknownToken` (the relay does not have it, for example after its database was put back from a backup, or cannot read it any more: the node registers the phone again at once and sends again) |
+| `POST /v1/push` | site signature | `{ messages }` (1 to 500) → `{ results: [{ result, reason? }] }`, in the order of the messages. §3.6 |
 | `GET /v1/health` | none | 200 when the database answers |
 
 A relay token is never in an address: proxies write addresses down.
@@ -106,30 +106,78 @@ watchpoint-push-relay/1
 | `PushRelay:TokensPerSite` | 20,000 |
 | `PushRelay:KnownProxies` | None. Addresses or networks (`10.0.0.0/8`) of the proxies in front |
 | `PushRelay:RequestsPerMinute`, `PushRelay:RegistrationsPerMinute` | 600, 10 (§3.2) |
+| `PushRelay:Quota:PerMinute`, `:PerDay`, `:CriticalPerMinute`, `:CriticalPerDay` | 600, 10,000, 3,000, 50,000 (§3.7) |
+| `PushRelay:MessageTimeout`, `PushRelay:CallTimeout` | 10 and 20 seconds (§3.6) |
+| `PushRelay:Apns:Key`, `:KeyId`, `:TeamId` | None: phones of Apple get nothing, and the node hears `apns.notSetUp`. The key is the text of the `.p8` file, a secret |
+| `PushRelay:Apns:CriticalAlertApps` | None: the apps to which Apple gave the right to critical alerts |
+| `PushRelay:Apns:Address` | `https://api.push.apple.com`; for apps in development `https://api.sandbox.push.apple.com` |
+| `PushRelay:Fcm:ServiceAccount` | None: phones of Google get nothing (`fcm.notSetUp`). The text of the account's JSON file, a secret |
+| `PushRelay:TelemetryEndpoint` | None: the OTLP address (gRPC) for the metrics (§3.8) |
 
 A file in `/run/secrets` is a setting too.
 
 ### 3.5 Refusals
 
-Problem details with `code`: `relay.invalid` (400), `relay.signature.refused`, `relay.signature.clock` (401), `relay.token.too_many` (409),
+Problem details with `code`: `relay.invalid` (400), `relay.signature.refused`, `relay.signature.clock` (401), `relay.site.disabled` (403),
+`relay.token.too_many` (409),
 `relay.too_long` (413, more than 2 MB), `relay.code.refused` (422), `relay.too_many_requests` (429).
 
 ### 3.6 Sending
 
-- **APNs**: HTTP/2 provider API with token-based auth (.p8 key in the relay's secret store),
-  `apns-push-type: alert`, `apns-priority` 10 for critical/high, `interruption-level`
-  `critical` only when the payload says critical and the app build has the entitlement
-  (`critical-alert` sound); `apns-collapse-id`.
-- **FCM**: HTTP v1 API with service-account OAuth (Google auth library), Android priority high,
-  channel id per priority (`critical`, `alarms`, `info`), collapse key, TTL.
-- Invalid tokens (APNs 410 / FCM UNREGISTERED) → mapping deleted, result `invalidToken` so the
-  site removes the device registration.
-- Quotas per site (default 10,000 pushes/day, 100/min burst) to contain abuse: a critical message is never the one refused because of less
-  important ones, and `throttled` is an outcome like any other for the node (escalation and the next channel go on, health says it); per-site
-  disable switch for staff; metrics per site.
-- Localisation: the app localises `titleKey` itself (data-only + alert fallback in English for
-  iOS alert body when the app is not running: the relay renders the alert text from a small
-  embedded catalogue en/fr/ar using the token's registered language).
+A message: `{ id, relayToken, kind, priority, ttlSeconds, collapseKey?, encrypted? }`.
+
+| Field | Meaning |
+|---|---|
+| `id` | A UUID that the node makes. The same when it sends the message again: the phone shows it once |
+| `kind` | `alarm`, `alarmChanged`, `notice` or `test`: chooses the general text |
+| `priority` | `critical`, `high` or `normal` |
+| `ttlSeconds` | 0 to 28 days: how long Apple or Google keep it for a phone that is away |
+| `collapseKey` | 1 to 64 characters of base64url: a newer message with the same one takes the place of the older one |
+| `encrypted` | base64url, at most **3,072** characters. Apple and Google take 4 KB for everything; the node shortens its text, and a longer one has the result `tooLong` |
+
+A field that is not in this table, or a wrong one, refuses the whole call (`relay.invalid`): it is a mistake in the node. Everything else is an
+answer for each message, and one that fails does not hold up the others:
+
+| `result` | Meaning | The node |
+|---|---|---|
+| `sent` | Apple or Google took it. Whether the phone has it, nobody says | "handed over" |
+| `throttled` | The quota of the site (`relay.quota`), or Apple or Google for this phone | goes on with the escalation and the next channel; health says it |
+| `error` | Not sent, or nobody knows: no answer, or a mistake of the relay's operator | sends it again with the same `id` |
+| `invalidToken` | The phone is gone; the relay has removed it | removes it |
+| `unknownToken` | The relay does not have it, for example after its database was put back from a backup, or cannot read it any more | registers the phone again at once and sends again |
+| `tooLong` | See `encrypted` | shortens it |
+
+`reason` is a code for the person who looks for the cause (`apns.BadDeviceToken`, `fcm.noAnswer`), never a text of somebody else.
+
+- The most urgent messages go first, 50 at a time for each of the two. One message has 10 seconds and a call 20; what is not handed over by then is
+  `error`. Apple and Google do not wait for each other.
+- **Apple**: HTTP/2, a token of our key (ES256) that is used for 45 minutes and made anew when Apple calls it old. `apns-push-type: alert`,
+  `mutable-content: 1`, `apns-id` is the `id`. `apns-priority` is 10 for critical and high, else 5; `interruption-level` is `time-sensitive` for
+  critical and high, else `active`. Only for an app in `CriticalAlertApps` a critical message is `critical` and sounds on a silent phone. The phone
+  finds under `wp`: `site`, `id`, `kind`, `priority`, `key`, `encrypted`.
+- **Google**: HTTP v1, a token for our service account that is used until 5 minutes before its end. **Data only**: the app writes the notification
+  itself, decrypted. Fields: those of `wp`, and `text` and `channel` (`critical`, `alarms`, `info`). The collapse key is for the app only: Google
+  keeps four different ones for a phone that is away, and would throw alarms away.
+- **Only the phone's own end removes it**: 410 of Apple, unless the phone registered after the time that Apple names, and `UNREGISTERED` of Google.
+  `BadDeviceToken` is `error`: with the wrong address of Apple in the settings every phone would be one.
+- The general text is in the language of the phone. It says no more than the kind, and for an alarm whether it is critical.
+
+### 3.7 Quotas and the switch
+
+- Each phone counts as one message. A site has 600 a minute and 10,000 a day, and **critical messages have their own**: 3,000 a minute and 50,000 a
+  day. So none of them is refused because of less important ones, and a key that was stolen still does not send without end.
+- The counts are in the database, for all instances together. They are kept for 31 days. What is sent to nobody (`unknownToken`, `tooLong`) does not count.
+- `Watchpoint.PushRelay site <id> off` switches a site off and `on` switches it on again; without a word it says what the site sent on each day. A
+  site that is off gets `relay.site.disabled` for everything, also when it registers again. Only removing phones goes on: a person who is deleted
+  leaves the relay all the same.
+
+### 3.8 What can be seen from outside
+
+- Metrics (`Watchpoint.PushRelay`): `pushrelay.messages` by platform, priority and result; `pushrelay.provider.duration` by platform. No site is in them;
+  what a site sends, the switch of §3.7 says.
+- The log has for each call how many messages of a site were handed over, and how many were not for which reason. No token, no id and no part of a
+  message is in it, and no error text of somebody else, because that can have an address with a token.
+- There are no traces: an address of Apple has the token of the phone in it.
 
 ## 4. Node push channel
 
@@ -149,7 +197,7 @@ Problem details with `code`: `relay.invalid` (400), `relay.signature.refused`, `
 ## 5. Security and privacy
 
 - Relay secrets (APNs key, FCM service account) in a cloud secret manager; rotated yearly.
-- Logs never contain tokens (hash prefixes only) or payload args.
+- Logs contain no token and nothing of a message (§3.8).
 - Deleting a person or switching a user off removes the phones, at the node and at the relay.
 - Data retention: token mappings deleted after 90 days without a renewal; site registrations removed
   when the licence is revoked (portal webhook).

@@ -16,5 +16,8 @@ internal sealed class Site
     /// <summary>When the portal made the last code that was used: an older one counts no more.</summary>
     public DateTimeOffset CodeIssuedAt { get; set; }
 
+    /// <summary>When the staff switched the site off: then nothing of it is taken.</summary>
+    public DateTimeOffset? DisabledAt { get; set; }
+
     public DateTimeOffset RegisteredAt { get; init; }
 }

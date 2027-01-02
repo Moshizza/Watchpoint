@@ -72,6 +72,12 @@ internal sealed partial class SiteRegistration(RelayDbContext db, RelayKeys keys
             (site.LicenceId, site.PublicKey, site.CodeIssuedAt) = (code.LicenceId, code.PublicKey, code.IssuedAt);
         }
 
+        // A new code does not switch it on again.
+        if (site.DisabledAt is not null)
+        {
+            return Problems.SiteDisabled;
+        }
+
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         LogRegistered(site.Id);

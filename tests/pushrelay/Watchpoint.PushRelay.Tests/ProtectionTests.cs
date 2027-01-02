@@ -32,6 +32,8 @@ public sealed class ProtectionTests(RelayDatabase database)
             ("PushRelay:TokenKey", ""),
             ("PushRelay:TokenKey", "AAAA"),
             ($"PushRelay:RegistrationKeys:{RelayHarness.PortalKeyId}", "no key"),
+            ("PushRelay:Apns:Key", "no key"),
+            ("PushRelay:Fcm:ServiceAccount", "{}"),
         })
         {
             (await Should.ThrowAsync<InvalidOperationException>(async () => await (await RelayHarness.StartAsync(database, new() { [key] = value })).DisposeAsync()))

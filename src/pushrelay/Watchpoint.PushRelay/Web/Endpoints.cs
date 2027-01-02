@@ -1,3 +1,4 @@
+using Watchpoint.PushRelay.Push;
 using Watchpoint.PushRelay.Sites;
 using Watchpoint.PushRelay.Tokens;
 
@@ -13,6 +14,7 @@ internal static class Endpoints
         v1.MapPost("tokens", async (HttpContext http, TokenService tokens, CancellationToken ct) => (await tokens.AddAsync(http, ct)).ToResult());
         v1.MapPost("tokens/renew", async (HttpContext http, TokenService tokens, CancellationToken ct) => (await tokens.RenewAsync(http, ct)).ToResult());
         v1.MapPost("tokens/remove", async (HttpContext http, TokenService tokens, CancellationToken ct) => (await tokens.RemoveAsync(http, ct)).ToResult());
+        v1.MapPost("push", async (HttpContext http, PushService push, CancellationToken ct) => (await push.PushAsync(http, ct)).ToResult());
         v1.MapHealthChecks("health");
     }
 }

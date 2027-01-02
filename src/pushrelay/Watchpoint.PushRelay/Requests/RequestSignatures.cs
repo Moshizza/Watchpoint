@@ -27,8 +27,11 @@ internal sealed class RequestSignatures(RelayDbContext db, RequestLimits limits,
     /// <summary>The clocks of two instances are not the same: what one of them still takes, the other must not have forgotten.</summary>
     public static readonly TimeSpan Reserve = TimeSpan.FromMinutes(1);
 
+    /// <param name="http">The request.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <param name="alsoDisabled">Whether a site may do it that the staff switched off.</param>
     /// <returns>The site that sent the request, and the request.</returns>
-    public async Task<Outcome<(Site Site, ReceivedRequest Request)>> FromSiteAsync(HttpContext http, CancellationToken ct)
+    public async Task<Outcome<(Site Site, ReceivedRequest Request)>> FromSiteAsync(HttpContext http, CancellationToken ct, bool alsoDisabled = false)
     {
         if (limits.IsClosed(http))
         {
@@ -44,7 +47,7 @@ internal sealed class RequestSignatures(RelayDbContext db, RequestLimits limits,
             return problem;
         }
 
-        return limits.MayAsk(site!.Id) ? (site, request!) : Problems.TooManyRequests;
+        return site!.DisabledAt is not null && !alsoDisabled ? Problems.SiteDisabled : limits.MayAsk(site.Id) ? (site, request!) : Problems.TooManyRequests;
     }
 
     /// <summary>Checks the signature and notes the request, in the caller's transaction when there is one.</summary>

@@ -1,8 +1,11 @@
 using System.Net;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Serilog;
 using Serilog.Events;
+using Watchpoint.PushRelay.Push;
 using Watchpoint.PushRelay.Requests;
 using Watchpoint.PushRelay.Sites;
 using Watchpoint.PushRelay.Storage;
@@ -45,6 +48,7 @@ internal static class RelayApp
         AddServices(builder, settings);
         var app = builder.Build();
         _ = app.Services.GetRequiredService<RelayKeys>();
+        _ = app.Services.GetServices<IPushProvider>().ToList(); // A key that cannot be read stops the start.
         app.UseForwardedHeaders();
         app.UseExceptionHandler();
         app.UseStatusCodePages();
@@ -65,6 +69,11 @@ internal static class RelayApp
         services.AddScoped<RequestSignatures>();
         services.AddScoped<SiteRegistration>();
         services.AddScoped<TokenService>();
+        services.AddScoped<Quotas>();
+        services.AddScoped<PushService>();
+        services.AddSingleton<IPushProvider, AppleProvider>();
+        services.AddSingleton<IPushProvider, GoogleProvider>();
+        Telemetry.Add(services, settings.TelemetryEndpoint);
         services.AddSingleton<Cleaning>();
         services.AddHostedService(provider => provider.GetRequiredService<Cleaning>());
         services.Configure<ForwardedHeadersOptions>(options =>
@@ -85,6 +94,7 @@ internal static class RelayApp
                 }
             }
         });
+        services.ConfigureHttpJsonOptions(json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false)));
         services.AddProblemDetails();
         services.AddHealthChecks().AddCheck<DatabaseHealth>("database");
     }

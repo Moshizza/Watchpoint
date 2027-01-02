@@ -141,11 +141,31 @@ internal sealed class TestSite(RelayHarness relay)
         return answer;
     }
 
-    public async Task<string> AddPhoneAsync(string? deviceToken = null, string platform = "apns")
+    public async Task<string> AddPhoneAsync(string? deviceToken = null, string platform = "apns", string language = "en")
     {
-        var answer = await SendAsync(HttpMethod.Post, "/v1/tokens", new { platform, deviceToken = deviceToken ?? Apple, appBundle = RelayHarness.App });
+        var answer = await SendAsync(HttpMethod.Post, "/v1/tokens", new { platform, deviceToken = deviceToken ?? Apple, appBundle = RelayHarness.App, language });
         answer.EnsureSuccessStatusCode();
         return (await JsonAsync(answer)).GetProperty("relayToken").GetString()!;
+    }
+
+    /// <summary>A message as a node sends it.</summary>
+    public static Dictionary<string, object> Message(string relayToken, string priority = "high", string kind = "alarm") => new()
+    {
+        ["id"] = Guid.NewGuid(),
+        ["relayToken"] = relayToken,
+        ["kind"] = kind,
+        ["priority"] = priority,
+        ["ttlSeconds"] = 3600,
+    };
+
+    /// <summary>Sends messages and returns what the relay says to each: the result, and the reason after a space.</summary>
+    public async Task<string[]> PushAsync(params Dictionary<string, object>[] messages)
+    {
+        // Sent again at the same moment it would be the same request.
+        Relay.Time.Advance(TimeSpan.FromMilliseconds(1));
+        var answer = await SendAsync(HttpMethod.Post, "/v1/push", new { messages });
+        answer.EnsureSuccessStatusCode();
+        return [.. (await JsonAsync(answer)).GetProperty("results").EnumerateArray().Select(r => $"{r.GetProperty("result").GetString()} {r.GetProperty("reason").GetString()}".TrimEnd())];
     }
 
     public async Task<string[]> UnknownAsync(params string[] relayTokens)
@@ -198,6 +218,9 @@ internal sealed class LogLines : ILogEventSink
     private readonly ConcurrentQueue<LogEvent> _lines = new();
 
     public void Emit(LogEvent logEvent) => _lines.Enqueue(logEvent);
+
+    /// <summary>Everything that was written, with the values and the exceptions.</summary>
+    public string All => string.Join('\n', _lines.Select(line => $"{line.RenderMessage(System.Globalization.CultureInfo.InvariantCulture)} {string.Join(' ', line.Properties)} {line.Exception}"));
 
     /// <summary>How often the event with this id was written.</summary>
     public int Count(int id) => _lines.Count(line => line.Properties.TryGetValue("EventId", out var value) && value.ToString().Contains($"Id: {id}", StringComparison.Ordinal));

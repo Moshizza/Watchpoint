@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
+using Watchpoint.PushRelay.Push;
 using Watchpoint.PushRelay.Requests;
 using Watchpoint.PushRelay.Sites;
 using Watchpoint.PushRelay.Tokens;
@@ -14,6 +15,8 @@ internal sealed class RelayDbContext(DbContextOptions<RelayDbContext> options) :
     public DbSet<Site> Sites => Set<Site>();
 
     public DbSet<PhoneToken> Tokens => Set<PhoneToken>();
+
+    public DbSet<QuotaUse> QuotaUses => Set<QuotaUse>();
 
     public DbSet<TakenRequest> TakenRequests => Set<TakenRequest>();
 
@@ -42,6 +45,13 @@ internal sealed class RelayDbContext(DbContextOptions<RelayDbContext> options) :
             token.HasIndex(t => new { t.SiteId, t.Lookup }).IsUnique();
             token.HasIndex(t => t.UsedAt);
             token.HasOne<Site>().WithMany().HasForeignKey(t => t.SiteId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<QuotaUse>(use =>
+        {
+            use.ToTable("quota_uses");
+            use.HasKey(u => new { u.SiteId, u.Critical, u.Daily, u.Since });
+            use.HasIndex(u => u.Since);
+            use.HasOne<Site>().WithMany().HasForeignKey(u => u.SiteId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<TakenRequest>(taken =>
         {

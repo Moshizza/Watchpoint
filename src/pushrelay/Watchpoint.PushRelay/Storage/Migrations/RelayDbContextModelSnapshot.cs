@@ -23,6 +23,37 @@ namespace Watchpoint.PushRelay.Storage.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Watchpoint.PushRelay.Push.QuotaUse", b =>
+                {
+                    b.Property<Guid>("SiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("site_id");
+
+                    b.Property<bool>("Critical")
+                        .HasColumnType("boolean")
+                        .HasColumnName("critical");
+
+                    b.Property<bool>("Daily")
+                        .HasColumnType("boolean")
+                        .HasColumnName("daily");
+
+                    b.Property<DateTimeOffset>("Since")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("since");
+
+                    b.Property<int>("Used")
+                        .HasColumnType("integer")
+                        .HasColumnName("used");
+
+                    b.HasKey("SiteId", "Critical", "Daily", "Since")
+                        .HasName("pk_quota_uses");
+
+                    b.HasIndex("Since")
+                        .HasDatabaseName("ix_quota_uses_since");
+
+                    b.ToTable("quota_uses", "relay");
+                });
+
             modelBuilder.Entity("Watchpoint.PushRelay.Requests.TakenRequest", b =>
                 {
                     b.Property<byte[]>("Hash")
@@ -52,6 +83,10 @@ namespace Watchpoint.PushRelay.Storage.Migrations
                     b.Property<DateTimeOffset>("CodeIssuedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("code_issued_at");
+
+                    b.Property<DateTimeOffset?>("DisabledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("disabled_at");
 
                     b.Property<string>("InstallationId")
                         .IsRequired()
@@ -149,6 +184,16 @@ namespace Watchpoint.PushRelay.Storage.Migrations
                         .HasDatabaseName("ix_tokens_site_id_lookup");
 
                     b.ToTable("tokens", "relay");
+                });
+
+            modelBuilder.Entity("Watchpoint.PushRelay.Push.QuotaUse", b =>
+                {
+                    b.HasOne("Watchpoint.PushRelay.Sites.Site", null)
+                        .WithMany()
+                        .HasForeignKey("SiteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_quota_uses_sites_site_id");
                 });
 
             modelBuilder.Entity("Watchpoint.PushRelay.Tokens.PhoneToken", b =>
