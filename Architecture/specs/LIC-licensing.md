@@ -420,8 +420,7 @@ closed by itself): update the product or import a current licence. A database th
 row or file that cannot be read for a moment, two copies that differ, and a restored backup of the database raise
 nothing: they fail the evaluation, or are merged.
 
-**Accepted on purpose**: times of overuse are not added up over a year, because a site with regular failovers would meet such a limit. The time that a newly issued licence starts again goes by
-the clock of the server and the issue date alone; a clock that stays wrong is told, and restricts nothing.
+**Accepted on purpose**: there is no yearly total of overuse, because an honest site with regular failovers would meet it, and no rule about the clock beyond §7.
 
 **Restricted mode** (`Restricted`, or `Unlicensed` after the trial): supervision continues (connections, events, states,
 alarms, sounds, notifications, commands, live video, running automations) and so does everything that keeps the site
