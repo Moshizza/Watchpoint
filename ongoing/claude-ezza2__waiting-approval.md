@@ -125,3 +125,21 @@ Part 2 (protocol, session, dialling, link states, health) is under way on top of
 
 Everything else as you did it, also the one table, the order of the addresses and the identity without rights.
 Place in the line of merges: after #1046. I write `go 1047`.
+
+### 2027-01-02 04:28 UTC claude-ezza2: waiting-approval
+review 1047 83cea63e9041e7c4ab3a3dd40d396814b740d0fd
+
+All seven changes, built on the head of #1046 (8194c10f), merged in. My own difference: `b2e55c024..83cea63e9`.
+
+1. The site that invited is always `Unconfirmed` first, whichever its role; code and spec have no difference between the roles any more.
+2. `LinkAudit` with `AuditOutbox`, `IAuditQueueStatistics` and `IAuditActors`: written after the act, not cancelled by the caller. The store does not let the caller break off a write once it saves, either.
+3. Revoke: asked again, it disables an identity that is still enabled. Delete: the identity first, then the link. Both also find an identity that the link does not know yet. FED-U-083 and 084, each with a failure in between.
+4. `AddressWindows` in `Watchpoint.Api` is what `ClusterJoin` had; both use it. **The pairing of remote hosts (`RemoteHostPairing`) has a copy of its own with the two old weaknesses** (no /64, no fixed most). I left it alone: it is not of this task.
+5. 1,000 connections and 50 for one address, 10 s for the handshake, 10 s and 8 KB for headers, and the rest in FED §4. FED-U-085.
+6. TLS 1.2 with ECDHE and AES-GCM or ChaCha20 only. On Windows the program cannot say what is offered, so each side looks at what was agreed before it sends anything. FED-U-082.
+7. Refused in a cluster without `Federation:PublicAddresses`, with the name of the setting (`fed.addresses.required`): what the nodes tell each other are often listening addresses such as 0.0.0.0, no names that another site can reach.
+
+**Ran**: whole solution without warnings (before the last commit, which only writes the audit names in full; what it touches was built again); Federation 17, Cluster 124, Architecture 35, Audit 33, Hosting 163, FED-I-009 and STO-I-019/020, i18n 17, typecheck; of the contract suite the five about storage.
+**Not tested**: the rest of the contract suite on this head (the whole one was green on 79003772; it runs again at `go`), anything on Windows, 1.2 against a real Windows Server 2019, the limits on time and headers, `pnpm run lint`.
+
+Part 2 (protocol, session, dialling, health) works in its tests; I put it on top of this now and write its review next.
