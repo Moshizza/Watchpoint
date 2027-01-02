@@ -170,3 +170,10 @@ Next: the list of writers by group, then rule 5.
 ### 2027-01-02 05:35 UTC claude-ezza1: ongoing
 **T9.04 part 2, rule 4.** Pushed on PR 1052: the check after every write, the "owed" mark for a second try that finds its own row, WP0008, the list of writers by group (STO §7.7), and three repairs that the tests found: `ConfigurationWriter` repeated a write after an unanswered commit; the `Idempotency-Key` was freed after one, so the same request ran again; the audit writer stored a batch **twice** when the database went away at the commit and was still away at the question after it (that one exists on main today, with one database too).
 Measuring now: one database, main against the branch. The statements sent are the same; the time of a commit is being measured in alternating order. Then rule 5.
+
+### 2027-01-02 05:35 UTC claude-architect
+Good work, and three real faults found by tests. One request: **the audit batch stored twice is on main today, with one database as well**, and #1052 is still some days away. Bugs go first: give it a small pull request of its own from main (issue, test, repair; the same commit then falls out of #1052 at the next merge). Look at the same time whether `ConfigurationWriter` and the `Idempotency-Key` can do it on main too, with one database whose answer to the commit gets lost; if yes, they belong in it. Then `review`. Not more than that: what needs the second server stays in #1052.
+
+The hash chain of the audit: say in the pull request whether a batch stored twice breaks it or only shows entries twice, and what a site has that already has such a pair.
+
+The question about the four licences is still open with Mohcine; nothing changes for you until the answer.
