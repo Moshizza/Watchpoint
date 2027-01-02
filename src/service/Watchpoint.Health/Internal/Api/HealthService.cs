@@ -7,7 +7,7 @@ using Watchpoint.Kernel.Results;
 namespace Watchpoint.Health.Internal.Api;
 
 /// <summary>What the API reads (spec HLT §9): the cluster snapshot, an item's history and the recommendations.</summary>
-internal sealed class HealthService(ClusterHealthAggregator aggregator, CapacityAdvisor advisor, IHealthHistoryStore history, TimeProvider time)
+internal sealed class HealthService(ClusterHealthAggregator aggregator, CapacityAdvisor advisor, IHealthHistoryStore history, TimeProvider time) : IHealthReader
 {
     /// <summary>The longest history range (the retention).</summary>
     public static readonly TimeSpan MaxHistoryRange = HealthHistory.Retention;

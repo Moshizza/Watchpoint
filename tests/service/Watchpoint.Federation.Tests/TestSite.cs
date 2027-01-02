@@ -183,11 +183,19 @@ internal sealed class FailingAudit(IAuditSink inner) : IAuditSink
     }
 }
 
-internal sealed class Receiver : ILinkReceiver
+/// <summary>The work of each session of a site, as a test wants it.</summary>
+internal sealed class Receiver : ILinkWorks
 {
     public Func<LinkSession, Envelope, Task> OnMessage { get; set; } = (_, _) => Task.CompletedTask;
 
-    public Task ReceiveAsync(LinkSession session, Envelope message, CancellationToken ct) => OnMessage(session, message).WaitAsync(ct);
+    public ILinkWork For(LinkSession session) => new Work(this, session);
+
+    private sealed class Work(Receiver receiver, LinkSession session) : ILinkWork
+    {
+        public Task RunAsync(CancellationToken ct) => new TaskCompletionSource().Task.WaitAsync(ct);
+
+        public Task ReceiveAsync(Envelope message, CancellationToken ct) => receiver.OnMessage(session, message).WaitAsync(ct);
+    }
 }
 
 internal sealed class Licence : IFederationLicence

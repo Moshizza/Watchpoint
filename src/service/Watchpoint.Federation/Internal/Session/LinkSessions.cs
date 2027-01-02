@@ -92,18 +92,28 @@ internal sealed class LinkSession(LinkEntry entry, long number, Hello peer, Canc
 /// <param name="Said">Whether the other site itself gave the reason.</param>
 internal sealed record Ending(string Reason, bool Connected, bool Said);
 
-/// <summary>Takes what the other site sends over a session: data on the central, requests and what is stored on the child.</summary>
-internal interface ILinkReceiver
+/// <summary>What a site does on one session: a central stores, a child sends and answers.</summary>
+internal interface ILinkWork
 {
-    /// <summary>Works a message off; the next one is read when it returns. It sends with <see cref="LinkSession.Post"/> only.</summary>
-    Task ReceiveAsync(LinkSession session, Envelope message, CancellationToken ct);
+    /// <summary>Works as long as the session stands. When it returns or fails before, the session ends.</summary>
+    Task RunAsync(CancellationToken ct);
+
+    /// <summary>Works a message off; the next one is read when it returns, so it must come to an end by itself. It sends with <see cref="LinkSession.Post"/> only.</summary>
+    Task ReceiveAsync(Envelope message, CancellationToken ct);
+}
+
+/// <summary>Gives each session its work.</summary>
+internal interface ILinkWorks
+{
+    /// <returns>The work, or <see langword="null"/> when there is none for the role of the link.</returns>
+    ILinkWork? For(LinkSession session);
 }
 
 /// <summary>
 /// The sessions of this node (spec FED §5), the same for the site that dials and the one that listens. One message at a time is read, so what a site sends
 /// too fast waits in its own network buffers; nothing of this site waits for a link.
 /// </summary>
-internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite site, TimeProvider time, ILogger<LinkSessions> logger, ILinkReceiver? receiver = null)
+internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite site, TimeProvider time, ILogger<LinkSessions> logger, ILinkWorks? works = null)
 {
     /// <summary>How often each side says that it is there.</summary>
     public static readonly TimeSpan HeartbeatInterval = TimeSpan.FromSeconds(10);
@@ -260,9 +270,10 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
         // To cancel a read or a write ends the whole call, so that is the last thing done: first this site says why it ends.
         using var cut = new CancellationTokenSource();
         var heard = new Heard(time.GetUtcNow(), clock, Waiting: true);
-        var read = ReadAsync(session, reader, v => Volatile.Write(ref heard, v), cut.Token);
+        var work = works?.For(session);
+        var read = ReadAsync(session, work, reader, v => Volatile.Write(ref heard, v), cut.Token);
         var written = session.WriteAsync(write, cut.Token);
-        Task[] own = [written, BeatAsync(session, () => Volatile.Read(ref heard)), StoreAsync(session, () => Volatile.Read(ref heard), stored)];
+        Task[] own = [written, BeatAsync(session, () => Volatile.Read(ref heard)), StoreAsync(session, () => Volatile.Read(ref heard), stored), .. work is null ? Array.Empty<Task>() : [work.RunAsync(session.Ended)]];
         await Task.WhenAny([read, .. own]).ConfigureAwait(false);
         session.End(FedErrors.LinkLostCode);
         using (var limit = new CancellationTokenSource(_farewell, time))
@@ -290,7 +301,7 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
         }
     }
 
-    private async Task ReadAsync(LinkSession session, IAsyncStreamReader<Envelope> reader, Action<Heard> heard, CancellationToken cut)
+    private async Task ReadAsync(LinkSession session, ILinkWork? work, IAsyncStreamReader<Envelope> reader, Action<Heard> heard, CancellationToken cut)
     {
         var clock = ClockOf(session.Peer.Now);
         while (await NextAsync().ConfigureAwait(false))
@@ -325,8 +336,8 @@ internal sealed class LinkSessions(LinkStore links, LinkStates states, LocalSite
                     break;
 
                 default:
-                    // What is left without a receiver is a message of a later release, or one that is not for this role.
-                    await (receiver?.ReceiveAsync(session, message, session.Ended) ?? Task.CompletedTask).ConfigureAwait(false);
+                    // What is left without work is a message of a later release, or one that is not for this role.
+                    await (work?.ReceiveAsync(message, session.Ended) ?? Task.CompletedTask).ConfigureAwait(false);
                     break;
             }
         }

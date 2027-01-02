@@ -45,11 +45,14 @@ internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sig
             : kind is RecordKinds.Event or HistoryRecordKinds.SysEvent or HistoryRecordKinds.OperatorNote ? Event(record) : null;
     }
 
+    public bool Lets(Alarm alarm) =>
+        FilterRules.Lets(filter.Alarms, alarm.RuleId.Value, alarm.Priority) && sight.Alarm(alarm.Id.Value, alarm.RuleId.Value, alarm.Source.Device?.Value, alarm.Priority);
+
     /// <summary>An alarm as it is open now.</summary>
     public Item? Of(Alarm alarm)
     {
         var device = alarm.Source.Device?.Value;
-        if (!FilterRules.Lets(filter.Alarms, alarm.RuleId.Value, alarm.Priority) || !sight.Alarm(alarm.Id.Value, alarm.RuleId.Value, device, alarm.Priority))
+        if (!Lets(alarm))
         {
             return null;
         }
@@ -158,7 +161,8 @@ internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sig
         return e.Payload.Where(p => !hidden.Contains(p.Key)).ToDictionary(p => p.Key, p => PersonalData.WithoutReferences(p.Value), StringComparer.Ordinal);
     }
 
-    private bool SeesPersonal(Guid? device) => filter.PersonalData && sight.Personal(device);
+    /// <summary>Whether personal data of a device goes along; without a device, of the site.</summary>
+    public bool SeesPersonal(Guid? device) => filter.PersonalData && sight.Personal(device);
 
     private OperatorDocument? Operator(Guid? user, Guid? device) => user is not { } id ? null
         : new OperatorDocument(SeesPersonal(device) && data.Users.Get(UserId.From(id)).TryGetValue(out var known, out _) ? known.DisplayName : null);

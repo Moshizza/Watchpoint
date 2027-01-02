@@ -11,6 +11,19 @@ internal static partial class FederationLog
     [LoggerMessage(EventId = 3601, Level = LogLevel.Warning, Message = "Federation link {LinkId} disconnected: {Reason}")]
     public static partial void Disconnected(ILogger logger, Guid linkId, string reason);
 
+    [LoggerMessage(EventId = 3603, Level = LogLevel.Error,
+        Message = "Federation link {LinkId}: the log {Log} no longer has {Records} records that the central has not stored (log replaced: {Replaced}); it gets what is open and now, not what happened")]
+    public static partial void Gap(ILogger logger, Guid linkId, string log, long records, bool replaced);
+
+    [LoggerMessage(EventId = 3608, Level = LogLevel.Warning, Message = "Federation link {LinkId}: sending {Log} stopped; it goes on from the same place in a few seconds")]
+    public static partial void FeedFailed(ILogger logger, Exception exception, Guid linkId, string log);
+
+    [LoggerMessage(EventId = 3609, Level = LogLevel.Error, Message = "Record {RecordId} cannot be read and is not sent over federation link {LinkId}")]
+    public static partial void RecordNotSent(ILogger logger, Exception exception, Guid recordId, Guid linkId);
+
+    [LoggerMessage(EventId = 3609, EventName = "ItemTooLarge", Level = LogLevel.Error, Message = "Item {ItemId} has {Bytes} bytes, too many for a message, and is not sent over federation link {LinkId}")]
+    public static partial void ItemTooLarge(ILogger logger, string itemId, int bytes, Guid linkId);
+
     [LoggerMessage(EventId = 3604, Level = LogLevel.Warning, Message = "The clock of {Peer} on federation link {LinkId} differs by {Seconds} s from the one of this node")]
     public static partial void ClockDiffers(ILogger logger, string peer, Guid linkId, int seconds);
 

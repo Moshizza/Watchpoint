@@ -4,14 +4,19 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal;
+using Watchpoint.Federation.Internal.Child;
 using Watchpoint.Federation.Internal.Links;
 using Watchpoint.Federation.Internal.Pairing;
 using Watchpoint.Federation.Internal.Session;
 using Watchpoint.Federation.Internal.Storage;
+using Watchpoint.Health.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Time;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Secrets.Contracts;
+using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Federation;
@@ -41,6 +46,10 @@ public static class FederationModule
         services.AddSingleton<IFederationLinks>(sp => sp.GetRequiredService<LinkStore>());
         services.AddSingleton<LinkStates>();
         services.AddSingleton<IFederationConnections>(sp => sp.GetRequiredService<LinkStates>());
+        services.AddSingleton<SiteData>();
+        services.AddSingleton(sp => new ChildServices(sp.GetRequiredService<SiteData>(), sp.GetRequiredService<LinkStore>(), sp.GetRequiredService<ILogConsumerFactory>(), sp.GetRequiredService<IEventLogReader>(),
+            sp.GetRequiredService<IRegistryReader>(), sp.GetRequiredService<IStateReader>(), sp.GetRequiredService<IStateChangeFeed>(), sp.GetService<IHealthReader>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ILinkWorks>(sp => new LinkWorks(sp.GetRequiredService<ChildServices>, sp.GetRequiredService<ILogger<LinkWorks>>()));
         services.AddSingleton<LinkSessions>();
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
         services.AddSingleton<LinkDialer>();

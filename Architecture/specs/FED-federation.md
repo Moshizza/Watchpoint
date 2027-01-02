@@ -118,31 +118,44 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
 - **Reading never waits for writing**, else two sites could wait for each other for ever: what answers a message is sent without waiting for a place, and a site that
   takes none of 1,000 answers is cut off. Nothing is asked about the speed of a connection: a central that stores slowly reads slowly, and the child waits. Who is
   gone does not answer the pings of HTTP/2 (20 s).
-- **An alarm that the link no longer sees ends at the central** (T9.06 part 3b). The open alarms the link sees are sent as one set at the begin of each session, and again when the filter or the
-  sight of its identity has changed: another right, an audience, a rule taken out, a device at another place. The central closes what is not in it. Between two sets the child knows which open
-  alarms it has sent: a change that takes one out of sight, such as another priority, is sent as `removed`, and nothing else of it. Each item of an alarm is the alarm as it is after the
-  change, so one that comes into sight is complete with its first item.
+- **An alarm that the link no longer sees ends at the central.** The open alarms the link sees are sent as one set at the begin of each session; the central closes what is not in it. Between two sets the
+  child knows which open alarms it has sent. What takes one out of sight, such as another priority, a right, an audience, a rule or a device at another place, is sent as `removed`, and nothing else of it.
+  Each item of an alarm is the alarm as it is after the change, so one that comes into sight is complete with its first item. Once a minute the child compares what it has sent with what is open, and puts
+  right what differs at two looks.
+- **What comes after a cut is old.** The central does not ring and notifies nobody for an alarm that is over by the time the child has caught up: the set at the begin of the session says what is open now.
+- **Sets overlap**: between `set.begin` and `set.end` of one kind come items of other kinds, and sets of other kinds.
 - **Nothing waits for a link**: each side reads one message at a time, so a flood stays in the network buffers of the one that sends it.
 
-- **Outbound stream (child → central)**: `OutboundPublisher` is a durable JetStream consumer per
-  link on WP_LOG + WP_SYS (filter subjects by kind) with its own cursor; records pass the
-  **filters** (§6) and are converted to envelopes; states coalesced per device per 1 s; the
-  consumer acks records only when the peer acks the envelope seq (mapping table seq → log
-  sequence persisted every 5 s), so after any outage the stream **resumes** without loss, in
-  order, with original timestamps. Retention needed on the child = JetStream log retention
-  (default 7 days; link lag beyond retention → `fed.link.gap` event and a full resync of current
-  states/alarms, history gap reported).
-- **Inbound (central side)**: items stored as **remote records** in the central's own log under
-  subjects `wp.fed.<linkId>.*` (a dedicated stream `WP_FED`, R3) and projected by FED-aware
-  consumers: federated alarms into a `fed_alarms` store (with child site id), events into HIS
-  with `site_id`, states into a `RemoteStateCache` (memory + snapshot). Central alarm console reads
-  local + federated alarms.
+**What a child sends** (T9.06 part 3b). A `Batch` is items and the place after them (`upto`): the name of the way, its incarnation, its position.
+
+| Way | Items |
+|---|---|
+| `log` (WP_LOG) | Events and alarms of devices, in the order of the log |
+| `sys` (WP_SYS) | System events, notes and alarms of the site itself |
+| `now` | What is now: locations, devices, states, the summary of health. No log: each session begins with all of it |
+
+- **Nothing about the progress is kept at the child.** The central stores the position in the same transaction as the items and says in its `Hello` where it is. So after a cut nothing is
+  lost, and a central that was restored gets again what it lost. Items that come twice have the same id. A node that takes the link over needs nothing from the one before.
+- **A new link** begins 10,000 records before the end of each log; older history stays at the child (T9.07).
+- **The central confirms** with `Stored`; at most 8 batches (of 500 records, and of 1 MB unless one item is bigger) wait for it on each way. So a slow central holds back this way of this link and nothing
+  else at the child: no other link, no other way, no partition. When nothing of the log is for the other site, its place is told every 10 s at most.
+- **What the log no longer has** (its retention is over, or another log took its place) is told as a `gap` with the number of records, and event 3603; the child goes on with the oldest record there is. The
+  open alarms come anew, so the gap is one of the history only.
+- **The place of the central is after the end of the log** when a server lost power before it had written its last records to the disk. That is a `gap` too: the child goes on at the end as it is, and the
+  place the central stores goes back. When the log has already grown beyond that place again, nobody can see it, and the records written anew under numbers the central has are missing there.
+- **Limits**: events of each second of the child's own clock above the limit are left out and counted in `skipped`. A flood after a long cut is no flood: each event counts in the second it happened in. Alarms are never
+  left out. A device that changes often is sent once a second as it is then; above the limit of states it waits for its turn and is sent as it is at that moment.
+- **Rights and filter** are read for each batch at the moment it leaves, after the wait for room, and looked at every second (§7). Another **filter** begins all ways again with what is now, as whole sets.
+  Another **sight** does not, because it changes with every device that is added: `log` and `sys` compare the open alarms at once, `now` the tree within 5 s; a device that comes into sight comes with its state, and with a
+  device that is `removed` its state goes at the central.
+- **Large**: a batch is sent from 1 MB on, one item names at most 1,000 ids, and one over 2.5 MB is left out with event 3609, as it would end every session again.
+- **One record that cannot be read** is left out with event 3609; a log that is away is tried again after 5 s (3608). Neither ends the link.
+
 - **Requests (central → child)**: each request carries the central user identity (id, display,
   site) and rights context; child executes with §7 rules and answers with `Response` (result or
   error code). Timeouts: actions/commands 30 s, queries 60 s; unacked requests after link loss
   are failed on the central (`fed.link.down`), never replayed automatically.
-- Bandwidth: per-link limits (`maxStatesPerSecond`, `maxEventsPerSecond`; beyond → coalescing
-  then sampling with counters), compression (gRPC gzip), heartbeat 10 s, lag measurement.
+- Bandwidth: the limits above, compression (gRPC gzip), a sign of life every 10 s; the lag of a link is measured at the central.
 
 ## 6. Filters (T9.06)
 
@@ -181,6 +194,8 @@ Chosen on the **child**, which owns the data, for each link; the central shows w
   for the federation identity **and** checked against the request's declared central permission
   (the central already checked its user) — both must allow (`fed.rights.denied` with which side
   denied).
+- **A right that is taken away**, or a filter that is narrowed, counts for every batch made after it: nothing that was made before waits for a slow central. What was sent, at most 8 batches on each way, still
+  arrives. What the central has is taken away there within 2 seconds for open alarms and 7 for devices and their states, also while nothing else is sent, and later only when the central itself is slow.
 - Audit on the child records actor `AuditActor(Kind=Federation, DisplayName="M. Fati @ HQ via
   federation link", Via=linkId)`; central audit records the request too.
 - Personal data permission on the central is required to see holder names even if the child
@@ -232,7 +247,7 @@ Chosen on the **child**, which owns the data, for each link; the central shows w
 Tables `wp_federation`: `links` (id, name, role child|central, status, dials, addresses jsonb, peer site id/name, peer CA, identity_user_id, the hash of the
 invitation's secret and its end, created_at/by, paired_at, revoked_at, filter jsonb, row_version; with later parts: ownership jsonb, video mode),
 `link_states` (link_id, session, node, connected, since, seen_at, reason, said (the other site gave the reason), peer_version, protocol, clock_difference_ms, sites jsonb),
-`link_cursors` (link_id, direction, seq, log_sequence, acked_at), `fed_alarms` (central: child
+`link_cursors` (central: link_id, log, incarnation, position), `fed_alarms` (central: child
 site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summary jsonb, version).
 
 | Method and path | Permission | Description |
@@ -254,7 +269,7 @@ site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summ
 | `GET /api/v1/federation/sites/{siteId}/history/events?…` | `operate.events.view` site-scoped | Remote queries |
 
 Live topics: `federatedAlarms`, `federationLinks`. Settings: `Federation:MaxRequestBytes` (5 MB),
-`Federation:StateCoalesce` (1 s), `Federation:FallbackDefault` (2 min), `Federation:Urls` (`https://0.0.0.0:7445`, a list; empty: this site is never dialled),
+`Federation:FallbackDefault` (2 min), `Federation:Urls` (`https://0.0.0.0:7445`, a list; empty: this site is never dialled),
 `Federation:PublicAddresses` (what an invitation says, of every node; default `https://<machine>:<port>`, needed in a cluster), `Federation:InvitationLifetime` (`PT24H`).
 
 Errors: `fed.link.not_found`, `fed.link.down`, `fed.link.gap`, `fed.invitation.invalid`,
@@ -273,11 +288,13 @@ Health (HLT §5): a link that should be connected and is not for 5 min, or whose
 | 3600 | Information | Federation link {LinkId} to {Peer} connected (session {Session}, version {Version}, protocol {Protocol}) |
 | 3601 | Warning | Federation link {LinkId} disconnected: {Reason} |
 | 3602 | Warning | Federation link {LinkId} lag {LagSeconds} s ({LagRecords} records) |
-| 3603 | Error | Federation link {LinkId} gap: log retention exceeded; full resync |
+| 3603 | Error | Federation link {LinkId}: the log {Log} no longer has {Records} records that the central has not stored (log replaced: {Replaced}); it gets what is open and now, not what happened |
 | 3604 | Warning | The clock of {Peer} on federation link {LinkId} differs by {Seconds} s from the one of this node |
 | 3605 | Debug | Federation link {LinkId}: {Address} does not answer |
 | 3606 | Warning | The state of federation link {LinkId} could not be stored; the link goes on |
 | 3607 | Error | Dialling federation link {LinkId} failed; tried again |
+| 3608 | Warning | Federation link {LinkId}: sending {Log} stopped; it goes on from the same place in a few seconds |
+| 3609 | Error | Record {RecordId} cannot be read and is not sent over federation link {LinkId} |
 | 3610 | Information | Remote {Action} on {SiteId}/{Target} by {User}: {Outcome} |
 | 3620 | Information | Alarm {AlarmId} ownership {From} → {To} ({Reason}) |
 | 3630 | Information | Invitation for federation link {LinkId} created, valid until {ExpiresAt} |
@@ -301,9 +318,9 @@ Metrics: `watchpoint.federation.lag.seconds` (gauge per link), `watchpoint.feder
 |---|---|
 | FED-U-001…006 | Pairing: invitation contents/expiry, fingerprint confirmation, certificates of each site by its own CA, pinning, revocation |
 | FED-U-007…010 | Either side dials; switching off, ending and losing a link, and the reason at both sites; the order of the addresses; a silent site |
-| FED-U-011…016 | Envelope seq/ack persistence; durable consumer acks only after peer ack; resume from cursor; gap detection and full resync |
+| FED-U-011…016 | The order and the places of a log; going on where the central is; a slow central; a gap and what is open then; a record that cannot be read; a new link |
 | FED-U-017…022 | What leaves a child: the rights of the identity, alarm priorities/rules, event names/severity, state properties, personal data, the id, time and site of an item |
-| FED-U-023…026 | Coalescing and bandwidth limits with sampling counters |
+| FED-U-023…026 | The limits of events and states; what is now and how it changes; a right or a filter that changes |
 | FED-U-027…030 | Inbound projection: WP_FED stream, fed_alarms, HIS with site id, RemoteStateCache snapshot |
 | FED-U-031…035 | Rights: central site scopes; child federation identity; both-sides check; denial side reported; audit actor format |
 | FED-U-036…040 | Requests: timeouts, failure on link loss without replay, size limits, error mapping |
