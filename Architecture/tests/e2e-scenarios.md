@@ -303,6 +303,7 @@ Toxiproxy between them and the node.
 | 2 | Kill the host process (SIGKILL, the process id is in the host's timeline); `wpsim` makes events before, while and after | Within 5 s the host restarts, connection reconnects; `hostRestarted` in the connection's timeline; every event of the simulator is in the event log exactly once |
 | 3 | Kill each new process, until the host failed 5 times | Crash loop → host Faulted, connections Faulted; a rule of the site on the system event `integrations.hostCrashLoop` raises its alarm (there is no standard rule for it) |
 | 4 | Stop killing, "restart host" | Host Ready, connection Connected, events arrive |
+| 5 | Kill the node itself (SIGKILL) while `wpsim` makes events, and start it again | Connection Connected again; every event of the simulator is in the event log exactly once |
 
 ### E-034 — Remote host pairing, WAN cut and buffering
 

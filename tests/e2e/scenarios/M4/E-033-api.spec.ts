@@ -180,4 +180,18 @@ test('E-033 isolated host crash and recovery', async () => {
   await expect.poll(state, { timeout: 15_000 }).toBe('connected');
   await grant(1);
   await expect.poll(async () => (await countsOf(door.id, markers))[markers.at(-1)!], { timeout: 15_000 }).toBe(1);
+
+  // Step 5: the node dies, in the middle of the events, and the site goes on without it.
+  await grant(20);
+  await node.kill();
+  await grant(20);
+  await node.start();
+  const again = await ApiDriver.signIn(adminLogin, adminPassword);
+  await expect.poll(() => again.connectionState(connectionName), { timeout: 60_000 }).toBe('connected');
+  await grant(1);
+  await expect.poll(async () => (await countsOf(door.id, markers))[markers.at(-1)!], { timeout: 15_000 }).toBe(1);
+  await expect
+    .poll(async () => Object.values(await countsOf(door.id, markers)).every((count) => count > 0), { timeout: 15_000 })
+    .toBe(true);
+  expect(await countsOf(door.id, markers)).toEqual(Object.fromEntries(markers.map((marker) => [marker, 1])));
 });
