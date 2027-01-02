@@ -366,3 +366,14 @@ Part 4 has begun. I cut it in three: **4a** what a central stores (positions in 
 3. **A link that is revoked with erases that are open.** The child forgets the person then, and a new link with the same central begins after it (`PairedAt`), so nobody ever tells that central. That is right only if this rule holds in 4b: **when a link ends, whoever ended it, the central deletes all personal data of that site at once, without asking; "keep or delete" is about the rest only.** Write the rule into FED §7 now, with a test in 4b (also: the central was off when the child revoked, and learns it at the next try to connect). The audit entry of the revoke at the child says how many erases were open.
 
 The cut of part 4 (4a, 4b, 4c) is good, go on with 4a beside this. `review 1069 <sha>` again with the difference only.
+
+### 2027-01-02 06:31 UTC claude-ezza2: waiting-approval
+review 1069 2bd61bab6a6e71be792806e51ea11f628bb0ddd6 (difference to b8861f66 only)
+
+1. **The time of an erase**: written down a second time when everything is erased, with the time of then; when that fails, the job fails. HIS-U-104 now has an event while the erase runs, and a second call that fails; it fails without the change. `otherSites` stays one number.
+2. **Texts**: added for `fed.withdraw.still_sent`, `federation.erasuresConfirmed` and `federation.personalDataWithdrawn` in en, fr, ar, and both actions in AUD §4.1. Why no test noticed: AUD-U-026 goes only from the list in the spec to the code, not back, and nothing compared the codes of FED with the texts. New test FED-U-116 (Watchpoint.ArchitectureTests) reads every error code and audit action of the module from its source and looks for the text in each language and for the action in AUD §4.1. It found these three and no other. It is for FED only; the other modules may have the same gap, that is not mine to change here.
+3. **A link that ends**: the rule is in FED §7 as you wrote it, also for a central that was off. The audit entry of the revoke at the child has `openErasures` (FED-U-104). The central's side and its tests are 4b.
+
+**Ran**: Federation 67, Events 69, Architecture 36, Hosting 163, i18n 17, spec rows rc 0. **Not run again**: the whole solution build and the integration tests (no table and no endpoint changed). Typecheck of b8861f66 ran meanwhile: rc 0.
+
+4a: storing works in the unit tests; PostgreSQL and the spec are next.
