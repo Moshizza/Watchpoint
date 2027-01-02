@@ -152,7 +152,7 @@ It is the best product and the most dangerous code. Not now.
 | On the witness | etcd | nothing new |
 | Ports, certificates | two more ports with their own certificates | none |
 | Windows | etcd is "tier 3" | nats-server is a program we ship on Windows already |
-| Who wrote the lock | etcd and Patroni, used by many | 300 lines of ours on a class inside Patroni that is not promised to others (its methods were the same from 4.1.0 to 4.1.6) |
+| Who wrote the lock | etcd and Patroni, used by many | 300 lines of ours on a class inside Patroni that is not promised to others (its abstract methods are the same from 4.0.0 to 5.0.0) |
 | Shares its disk and processor with the log | no | yes (§4.6) |
 | After a machine with a cut network returns | goes on | the returning server makes the others choose a leader again: up to 15 s without a lock. Failsafe mode carries the primary over it, the standby is back later |
 | Circle at the start | none | The node starts NATS, then waits for the database, which waits for a majority of NATS. It closes when the node gives up waiting and ends, because NATS ends with it |
