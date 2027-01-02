@@ -23,7 +23,8 @@ public sealed class ModuleRevisionTests(PostgresContainerFixture postgres)
         "wp_scheduling.trigger_state", "wp_video.exports", "wp_scripting.kv", "wp_scripting.storage",
         "wp_automations.versions", "wp_automations.engine", "wp_automations.runs", "wp_automations.run_steps", "wp_automations.history",
         "wp_identity.sessions", "wp_identity.refresh_tokens", "wp_identity.identity_providers", "wp_identity.lockouts", "wp_identity.password_history", "wp_identity.mfa_totp", "wp_identity.mfa_recovery_codes",
-        "wp_federation.link_states", "wp_federation.erasures", "wp_federation.open_erasures",
+        "wp_federation.link_states", "wp_federation.erasures", "wp_federation.open_erasures", "wp_federation.link_cursors", "wp_federation.fed_sites",
+        "wp_federation.fed_alarms", "wp_federation.fed_events", "wp_federation.fed_states", "wp_federation.fed_devices", "wp_federation.fed_locations",
         "wp_identity.webauthn_credentials", "wp_identity.workstations", "wp_identity.workstation_enrolment_codes", "wp_identity.external_identities",
     ];
 

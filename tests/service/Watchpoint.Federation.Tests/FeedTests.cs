@@ -504,10 +504,11 @@ public sealed partial class FeedTests : IAsyncLifetime
     private async Task ChooseAsync(FederationFilter filter) =>
         (await _child.Service.SetFilterAsync(_link, filter, _child.Links.All[0].Version, Result.Success, _child.Admin, Ct)).ShouldBeSuccess();
 
+    private ChildServices Services() => new(_samples.Data.Of(_child.First.Site), _child.Links, _log, _log, _registry, _states, _states, null, _clock, _child.Erasures, _child.LinkAudit, _limit);
+
     private Connected Connect(params Position[] positions)
     {
-        var services = new ChildServices(_samples.Data.Of(_child.First.Site), _child.Links, _log, _log, _registry, _states, _states, null, _clock, _child.Erasures, _child.LinkAudit, _limit);
-        var connection = new Connected(_clock, _child, _link, positions, services);
+        var connection = new Connected(_clock, _child, _link, positions, Services());
         _connections.Add(connection);
         return connection;
     }

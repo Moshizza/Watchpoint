@@ -6,7 +6,6 @@ using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal.Central;
 using Watchpoint.Federation.Internal.Child;
 using Watchpoint.Federation.Internal.Session;
-using Watchpoint.Federation.Internal.Storage;
 using Watchpoint.Federation.Protocol;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -281,21 +280,33 @@ public sealed class ReceivedTests : IAsyncLifetime
     /// <summary>The child, at the other end of a session.</summary>
     private sealed class Site(LinkSession session, CentralLink work)
     {
-        private readonly List<ulong> _stored = [];
+        private TaskCompletionSource _answered = new();
         private Task? _writing;
 
         public LinkSession Session => session;
 
-        public IReadOnlyList<ulong> Stored => _stored;
+        public List<ulong> Stored { get; } = [];
 
+        /// <summary>Sends, and waits until all answers to it are there.</summary>
         public async Task SendAsync(Batch batch)
         {
             _writing ??= session.WriteAsync((message, _) =>
             {
-                _stored.Add(message.Stored.Position_);
+                if (message.Stored is { } place)
+                {
+                    Stored.Add(place.Position_);
+                }
+                else
+                {
+                    _answered.SetResult();
+                }
+
                 return Task.CompletedTask;
             }, CancellationToken.None);
             await work.ReceiveAsync(new Envelope { Batch = batch }, CancellationToken.None);
+            _answered = new TaskCompletionSource();
+            session.Post(new Envelope { Heartbeat = new Heartbeat() });
+            await Task.WhenAny(_answered.Task, _writing);
         }
     }
 }
