@@ -496,4 +496,17 @@ export class ApiDriver {
     await this.patch(`/api/v1/connections/${connection.id}`, { settings: { ...current.settings, ...settings } });
     return this.restartSimulator(name);
   }
+
+  /**
+   * Nothing happens at the site any more: the timeline of the seed (m2-site forces a door after 20 s) waits until the returned
+   * function plays it from its start. For a scenario that gets ready first, and how long that takes depends on the machine.
+   */
+  async quietSimulator(name: string): Promise<() => Promise<{ notBefore: number; notAfter: number }>> {
+    const { id } = await this.connection(name);
+    const { scenario } = (await this.get<{ settings: Record<string, unknown> }>(`/api/v1/connections/${id}`)).settings;
+    // One step that is a day away: without any, the simulator makes things up by itself (C-SIM §6.5).
+    const steps = [{ at: 'PT24H', device: 'door-0001', set: { 'doorPosition.position': 'closed' } }];
+    await this.setSimulatorSettings(name, { scenario: JSON.stringify({ loop: false, steps }) });
+    return () => this.setSimulatorSettings(name, { scenario });
+  }
 }

@@ -32,14 +32,11 @@ const card = (page: Page, door: string) => page.getByTestId('alarm-popup').filte
 test('ALM-I-036 a card that is closed or opened in one tab goes in the other', async () => {
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
   await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
+  // The timeline of the seed forces a door, and that alarm opens its details by itself.
+  await admin.quietSimulator('Simulator');
   await admin.device('door-0004');
-  const heldOpen = (...doors: string[]) =>
-    admin.setSimulatorSettings('Simulator', {
-      scenario: JSON.stringify({
-        loop: false,
-        steps: doors.map((device) => ({ at: 'PT1S', device, set: { 'doorPosition.position': 'heldOpen' } })),
-      }),
-    });
+  const play = (steps: unknown[]) =>
+    admin.setSimulatorSettings('Simulator', { scenario: JSON.stringify({ loop: false, steps }) });
   const { id, version: _version, ...content } = await admin.alarmRule('std.ac.door.heldOpen');
   await admin.publish('It comes up', [
     {
@@ -60,7 +57,13 @@ test('ALM-I-036 a card that is closed or opened in one tab goes in the other', a
     await expect(tab.getByTestId('alarm-console')).toBeVisible({ timeout: 30_000 });
   }
 
-  await heldOpen('door-0002', 'door-0004');
+  await play(
+    ['door-0002', 'door-0004'].map((device) => ({
+      at: 'PT1S',
+      device,
+      set: { 'doorPosition.position': 'heldOpen' },
+    })),
+  );
   for (const tab of [first, second]) {
     await expect(card(tab, 'Door 0002')).toHaveCount(1, { timeout: 30_000 });
     await expect(card(tab, 'Door 0004')).toHaveCount(1, { timeout: 15_000 });

@@ -50,13 +50,17 @@ internal sealed class HostRegistryFeed : IHostObserver
 /// </summary>
 internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository repository, TimeProvider time, ILogger<HostRegistry> logger,
     IIsolatedHostDirectory? directory = null, IRemoteHosts? remote = null, IPairingRepository? pairing = null,
-    Func<IEnumerable<Connection>>? connections = null, IAuditSink? audit = null, IWorkOwnership? ownership = null) : IHostRegistry, IHostRegistryStartup, IAsyncDisposable
+    Func<IEnumerable<Connection>>? connections = null, IAuditSink? audit = null, IWorkOwnership? ownership = null,
+    Func<IRemoteHostAdmission?>? admission = null) : IHostRegistry, IHostRegistryStartup, IAsyncDisposable
 {
     /// <summary>How long timeline entries are kept.</summary>
     public static readonly TimeSpan EventRetention = TimeSpan.FromDays(30);
 
     /// <summary>How often a node of a cluster reads the remote hosts changed on other nodes (IHO §9).</summary>
     public static readonly TimeSpan RefreshInterval = TimeSpan.FromSeconds(2);
+
+    /// <summary>How long a remote host must have had no link before another computer of its name takes its place: a working one tries again at least every minute (IHO §9).</summary>
+    public static readonly TimeSpan GoneAfter = TimeSpan.FromMinutes(5);
 
     /// <summary>How long such a read may take.</summary>
     public static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(5);
@@ -77,7 +81,13 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
     private int _disposed;
     private DateTimeOffset _lastPurge = DateTimeOffset.MinValue;
 
+    private DateTimeOffset _started;
+    private volatile bool _loaded;
+
     public event Action<HostInfo>? Changed;
+
+    /// <inheritdoc />
+    public bool Loaded => _loaded;
 
     public IReadOnlyList<HostInfo> All
     {
@@ -106,6 +116,8 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
             _revoked[thumbprint.ToUpperInvariant()] = 0;
         }
 
+        _started = time.GetUtcNow();
+        _loaded = true;
         _loop = Task.Run(() => FollowAsync(CancellationToken.None), CancellationToken.None);
         if (IsClustered)
         {
@@ -257,6 +269,11 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
                 return CommonErrors.VersionConflict(expected.ToString(System.Globalization.CultureInfo.InvariantCulture), row.RowVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
 
+            if (update.Enabled == true && row is { Enabled: false, Kind: RemoteKind } && Admit() is { IsSuccess: false } full)
+            {
+                return full.Error;
+            }
+
             var backupHost = update.ChangesBackupHost ? update.BackupHost?.Value : row.BackupHost;
             var saved = await repository.UpdateAsync(id.Value, update.Name ?? row.Name, update.Enabled ?? row.Enabled, backupHost, expected, ct).ConfigureAwait(false);
             if (saved is null)
@@ -363,13 +380,65 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
         return Result.Success();
     }
 
+    /// <summary>Whether the licence has room for one more remote host (LIC §10). Of two nodes at the same moment, both may say yes.</summary>
+    private Result Admit() => admission?.Invoke()?.Admit(_rows.Values.Count(r => r is { Kind: RemoteKind, Enabled: true })) ?? Result.Success();
+
+    /// <summary>
+    /// Whether a remote host on <paramref name="machine"/> may be paired: the licence has room, or it comes in the place of the one host of that machine
+    /// (a repaired computer), which then is switched off. Not in a cluster: a node sees its own links only, so it cannot know that the one before is gone.
+    /// </summary>
+    /// <param name="machine">The machine, or <see langword="null"/> when it is not known yet.</param>
+    /// <param name="now">Whether it is paired now: then the one before must be away.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Success or the refusal.</returns>
+    public async Task<Result> AdmitAsync(string? machine, bool now, CancellationToken ct)
+    {
+        await RefreshAsync(ct).ConfigureAwait(false);
+        return Admit() is { IsSuccess: false } full && Before(machine, now) is null ? full : Result.Success();
+    }
+
+    private HostRow? Before(string? machine, bool away) =>
+        machine is not null && !IsClustered
+            && _rows.Values.Where(r => r is { Kind: RemoteKind, Enabled: true } && string.Equals(r.Machine, machine.Trim(), StringComparison.OrdinalIgnoreCase)).ToList() is [var only]
+            && (!away || IsGone(only.Id)) ? only : null;
+
+    /// <summary>Whether this node had no link of the host for a while, its own start included: a host that only reconnects is not gone.</summary>
+    private bool IsGone(Guid id)
+    {
+        var host = remote?.Find(id);
+        var since = host?.UnavailableSince is { } lost && lost > _started ? lost : _started;
+        return host is not { State: HostState.Ready } && time.GetUtcNow() - since >= GoneAfter;
+    }
+
     /// <summary>Stores a newly paired remote host (<c>Unavailable</c> until its first session).</summary>
-    public async Task<Result<HostInfo>> AddRemoteAsync(HostRow row, CancellationToken ct)
+    /// <param name="row">The host.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The host that was switched off for it, if any.</returns>
+    public async Task<Result<HostId?>> AddRemoteAsync(HostRow row, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(row);
+        HostRow? before = null;
         await _writes.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            if (Admit() is { IsSuccess: false } full)
+            {
+                if (Before(row.Machine, away: true) is not { } old)
+                {
+                    return full.Error;
+                }
+
+                before = await repository.UpdateAsync(old.Id, old.Name, enabled: false, old.BackupHost, old.RowVersion, ct).ConfigureAwait(false);
+                if (before is null)
+                {
+                    return CommonErrors.VersionConflict(old.RowVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), "newer");
+                }
+
+                _rows[old.Id] = before;
+                remote?.Disconnect(old.Id, "disabled");
+                IntegrationLog.HostReplaced(logger, old.Id, row.Id);
+            }
+
             if (!await repository.AddAsync(row, ct).ConfigureAwait(false))
             {
                 return Error.Conflict(HostingErrors.PairingCodeInvalid, ("host", row.Id.ToString("D")));
@@ -382,9 +451,13 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
             _writes.Release();
         }
 
-        var info = Info(row.Id)!;
-        Changed?.Invoke(info);
-        return info;
+        if (before is not null && Info(before.Id) is { } replaced)
+        {
+            Changed?.Invoke(replaced);
+        }
+
+        Changed?.Invoke(Info(row.Id)!);
+        return Result.Success<HostId?>(before is null ? null : HostId.From(before.Id));
     }
 
     public async Task<Result<IReadOnlyList<HostTimelineEntry>>> TimelineAsync(HostId id, DateTimeOffset from, DateTimeOffset until, CancellationToken ct)

@@ -10,9 +10,12 @@ namespace Watchpoint.Portal.Issuance;
 /// <summary>Makes the payload of a licence from the request, the chosen lines of the orders and the licence before (spec LPT §7).</summary>
 internal static class LicenceBuilder
 {
-    /// <summary><paramref name="orders"/> are the orders of the chosen lines, the one with the edition first.</summary>
+    /// <summary>
+    /// <paramref name="orders"/> are the orders of the chosen lines, the one with the edition first; <paramref name="replaces"/> the licences that this one replaces.
+    /// </summary>
     public static Outcome<LicencePayload> Build(
-        LicenceRequestDocument request, LicenceContent content, IReadOnlyList<Order> orders, LicenceType type, Organisation customer, Organisation? partner, (string Id, int Version)? before, DateTimeOffset now)
+        LicenceRequestDocument request, LicenceContent content, IReadOnlyList<Order> orders, LicenceType type, Organisation customer, Organisation? partner, (string Id, int Version)? before, DateTimeOffset now,
+        IEnumerable<string>? replaces = null)
     {
         var issuedAt = new DateTimeOffset(now.Year, now.Month, now.Day, now.Hour, now.Minute, now.Second, TimeSpan.Zero);
         if (orders.Select(o => o.Model).Distinct().Count() != 1)
@@ -34,8 +37,10 @@ internal static class LicenceBuilder
             return Problems.LinesInvalid;
         }
 
+        var id = before?.Id ?? $"LIC-{issuedAt.Year}-{RandomNumberGenerator.GetInt32(1_000_000_000):D9}";
+        var replaced = (replaces ?? []).Where(other => other != id).Distinct(StringComparer.Ordinal).Take(LicencePayload.MostReplaced).ToList();
         return new LicencePayload(
-            before?.Id ?? $"LIC-{issuedAt.Year}-{RandomNumberGenerator.GetInt32(1_000_000_000):D9}",
+            id,
             (before?.Version ?? 0) + 1,
             issuedAt,
             new CustomerInfo(customer.Reference, customer.Name),
@@ -47,7 +52,8 @@ internal static class LicenceBuilder
             content.Edition,
             content.Quotas,
             content.Features,
-            new LicenceConstraints(null, countries));
+            new LicenceConstraints(null, countries),
+            replaced.Count == 0 ? null : replaced);
     }
 
     // The last day counts whole.

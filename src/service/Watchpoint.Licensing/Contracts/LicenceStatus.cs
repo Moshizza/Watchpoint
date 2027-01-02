@@ -27,10 +27,10 @@ public enum LicenceState
 /// <summary>The kind of a <see cref="LicenceIssue"/> (spec LIC §10).</summary>
 public enum LicenceIssueKind
 {
-    /// <summary>More seats or mobile users are in use than the licence has. It restricts nothing: they are limited where somebody signs in.</summary>
+    /// <summary>More seats, mobile users or remote hosts are in use than the licence has. It restricts nothing: they are limited where somebody signs in or a host is paired.</summary>
     QuotaExceeded,
 
-    /// <summary>Device units or remote hosts exceed their quota without a configuration change (e.g. failover, re-enabled devices on import).</summary>
+    /// <summary>Device units exceed their quota without a configuration change (e.g. failover, re-enabled devices on import).</summary>
     TemporaryOveruse,
 
     /// <summary>The running version was released after the licence's <c>supportUntil</c> date.</summary>
@@ -57,7 +57,7 @@ public enum LicenceIssueKind
     /// <summary>The system clock of the node is behind the time of the licence; it restricts nothing.</summary>
     ClockRollback,
 
-    /// <summary>A package or option feature key used is not included in the licence.</summary>
+    /// <summary>A package or option in use is not included in the licence; it restricts nothing.</summary>
     FeatureMissing,
 
     /// <summary>The automatic trial, or an imported trial or demo licence, ends within seven days.</summary>

@@ -91,6 +91,8 @@ const messages = async (admin: ApiDriver, alarm: string) =>
 test('E-040 an alarm goes to the mailboxes of a group', async () => {
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
   await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
+  // The timeline of the seed forces the same door, before the rule is changed.
+  await admin.quietSimulator('Simulator');
   await admin.device('door-0001');
 
   // Step 1: the mail server and a test message (no page yet); the rule gets its message in the editor.

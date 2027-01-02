@@ -186,6 +186,11 @@ a refused read does not.
   Same key, different body → 422 `api.idempotency.mismatch`. Concurrent duplicate while the first
   is running → 409 `api.idempotency.in_progress`.
 - An answer that says "nothing was done, send it again" (`….write.busy`, STO §7.5) is not stored: the same key then runs the request.
+- When the database went away while the request ran (`LostConnection`, STO §7.5), the write may be there: the answer `500` is stored, and the same key gets it again. When not even that can be
+  stored, the key stays "in progress" (#1066). The same holds when the handler had ended and only its answer could not be made or stored. Any other failure frees the key.
+- **A client that goes away ends nothing** (#1068). The body is read as a whole before the key is taken: what did not arrive completely is no work begun. From then on the request runs to its end, the
+  answer is stored for the same key, and only sending it is left out. `HttpContext.RequestAborted` and the `CancellationToken` of the handler therefore do not tell on these endpoints that the client is
+  gone; they end the work only when the connection is gone **and** the node stops. Then the write may be there, and the key gets `500` as above. The limits of time of the database stay.
 - Endpoints marked `.Repeatable()` (actions on alarms; cancel, approve and reject of commands) store nothing and work without the database: `HttpContext.OperationId()` makes one id of user, method,
   path and key, and what runs the request does nothing twice for it (PIP §8.3). A repeat is recognised for 10 min; another body is another action.
 - Both are marked `x-wp-idempotent` in the OpenAPI document.

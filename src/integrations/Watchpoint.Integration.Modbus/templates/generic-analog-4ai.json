@@ -27,7 +27,7 @@
       },
       "points": [
         {
-          "property": "value",
+          "property": "measurement.value",
           "table": "input",
           "address": "{ (index - 1) * 2 }",
           "dataType": "float32",

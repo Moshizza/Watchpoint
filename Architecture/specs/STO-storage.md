@@ -481,6 +481,8 @@ in the chain of exceptions they are. The rule for every write of configuration a
 - Only these codes count: with them the database itself says that it ended the transaction. When nobody knows how it ended (the connection is lost at the commit), the answer stays
   what it was (`500`, or `config.publish.unconfirmed`, CFG §7.3), never "send it again". A request that writes in several transactions may have done an earlier one:
   so the text of `storage.write.busy` asks the person to look first.
+- `LostConnection.Is` is the one place that knows how a database that went away looks. From outside nobody sees whether it was at the commit, so then nothing is run again by itself: not a request with
+  its `Idempotency-Key` (API §5.5), and not a direct write once its commit was asked for (but for the codes above), whose own revision would look like one of another node (§7.4, #1066).
 - What a collision ends *after* the commit (a reader, a follow-up) does not make a done write "busy".
 
 Who decides: `ConfigurationWriter` (1232), `RegistryWriter` (REG §6), the publish (CFG §7.3); for every other endpoint the pipeline of the API (API §4, 2038).

@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Simulator/Watchpoint.Integration.Simulator.csproj" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Mqtt/Watchpoint.Integration.Mqtt.csproj" />
+    <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Modbus/Watchpoint.Integration.Modbus.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
     <ProjectReference Include="../../service/Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
   </ItemGroup>
