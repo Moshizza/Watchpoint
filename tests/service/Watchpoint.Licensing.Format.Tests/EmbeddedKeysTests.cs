@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Shouldly;
 using Xunit;
@@ -85,4 +86,21 @@ public class EmbeddedKeysTests
     // The development key is not reachable through the set in a build without the flag, so it is read from the field.
     private static byte[] TrustedDevelopmentPublicKey() =>
         ((EmbeddedKey)typeof(EmbeddedKeys).GetField("_devKey", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!).PublicKey;
+
+    [Fact]
+    public void LIC_U_313_The_keys_of_licences_and_of_the_portals_answers_are_never_the_same()
+    {
+        var licences = EmbeddedKeys.ReleaseKeys;
+        var answers = EmbeddedKeys.AnswerKeys;
+        licences.Select(k => k.KeyId).Intersect(answers.Select(k => k.KeyId)).ShouldBeEmpty();
+        licences.Select(k => Convert.ToBase64String(k.PublicKey)).Intersect(answers.Select(k => Convert.ToBase64String(k.PublicKey))).ShouldBeEmpty();
+        (licences.Count > 0 && answers.Count == 0).ShouldBeFalse("a release for licences has a key for the answers of the portal too: see the list for a release in spec LIC §4");
+
+        // Where a list does not hold a key, its signature is worth nothing: an answer as a licence, and a licence as an answer.
+        var other = new TrustedKeys([new EmbeddedKey("answer-1", LicenceFixtures.PublicKeyOf(RandomNumberGenerator.GetBytes(32)), null, null)], forLicences: false);
+        var key = RandomNumberGenerator.GetBytes(32);
+        LicenceDocument.Parse(LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson(), keyId: "answer-1", privateKey: key), LicenceFixtures.Trusted).IsSuccess.ShouldBeFalse();
+        CheckInAnswerDocument.Verify(LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson()), other).IsSuccess.ShouldBeFalse();
+        CheckInAnswerDocument.Verify(LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson()), LicenceFixtures.Trusted).IsSuccess.ShouldBeFalse("a licence is no answer, whatever key it has");
+    }
 }

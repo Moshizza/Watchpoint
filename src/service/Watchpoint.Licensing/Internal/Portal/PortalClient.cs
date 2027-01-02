@@ -5,14 +5,12 @@ using System.Text;
 using System.Text.Json;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
 
 namespace Watchpoint.Licensing.Internal.Portal;
 
 /// <summary>What the portal says of a request: only these fields are taken from its answer.</summary>
 internal sealed record PortalRequestState(string Status, string? Licence, string? Message);
-
-/// <summary>What the portal says at a check-in.</summary>
-internal sealed record PortalCheckIn(string? Licence, bool Revoked, bool Duplicate);
 
 /// <summary>
 /// The calls to the licensing portal (spec LIC §8, §9), only to the configured <c>https</c> address: no redirect, a time
@@ -28,9 +26,11 @@ internal sealed class PortalClient : IDisposable
     private const int MaxRefusal = 16 * 1024;
 
     private readonly HttpClient? _http;
+    private readonly TrustedKeys _answers;
 
-    public PortalClient(Uri? portal, HttpMessageHandler handler)
+    public PortalClient(Uri? portal, HttpMessageHandler handler, TrustedKeys? answers = null)
     {
+        _answers = answers ?? TrustedKeys.EmbeddedAnswers;
         if (portal is null)
         {
             handler.Dispose();
@@ -41,6 +41,9 @@ internal sealed class PortalClient : IDisposable
     }
 
     public bool Configured => _http is not null;
+
+    /// <summary>Whether this build can check an answer to a check-in at all.</summary>
+    public bool HasAnswerKey => !_answers.IsEmpty;
 
     /// <summary>The configured address, or <see langword="null"/> when there is none or it is not <c>https</c>.</summary>
     public static Uri? Address(string? configured) =>
@@ -97,7 +100,12 @@ internal sealed class PortalClient : IDisposable
             _ => CheckInFailure.Unexpected,
         };
 
-    public async Task<Result<PortalCheckIn>> CheckInAsync(string body, CancellationToken ct)
+    /// <summary>Asks. An answer counts only with the signature of the portal, and only for this question (spec LIC §9).</summary>
+    /// <param name="body">The signed check-in.</param>
+    /// <param name="asked">Its fields, as the answer has to repeat them.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The answer, or why there is none.</returns>
+    public async Task<Result<CheckInAnswer>> CheckInAsync(string body, CheckInAnswer asked, CancellationToken ct)
     {
         var answer = await SendAsync(HttpMethod.Post, "api/v1/checkin", body, ct).ConfigureAwait(false);
         if (!answer.TryGetValue(out var json, out var error))
@@ -105,7 +113,10 @@ internal sealed class PortalClient : IDisposable
             return error;
         }
 
-        return new PortalCheckIn(Text(json, "licence"), Flag(json, "revoked"), Flag(json, "duplicate"));
+        return CheckInAnswerDocument.Verify(json, _answers).TryGetValue(out var signed, out _)
+            && signed with { Licence = asked.Licence, Revoked = asked.Revoked, Duplicate = asked.Duplicate } == asked
+                ? signed
+                : Error.Create(ErrorKind.Unprocessable, LicensingErrors.RequestRejected); // As any answer that is not the portal's.
     }
 
     public void Dispose() => _http?.Dispose();
@@ -114,8 +125,6 @@ internal sealed class PortalClient : IDisposable
 
     private static string? Text(JsonElement json, string name) =>
         json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-
-    private static bool Flag(JsonElement json, string name) => json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
 
     // Shown as text only; no control characters, and not endless.
     private static string? Plain(string? message)
@@ -193,7 +202,7 @@ internal sealed class PortalClient : IDisposable
                 return Unreachable();
             }
 
-            using var document = JsonDocument.Parse(buffer.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = 8 });
+            using var document = JsonDocument.Parse(buffer.AsMemory(0, length), new JsonDocumentOptions { MaxDepth = 8, AllowDuplicateProperties = false });
             return document.RootElement.ValueKind == JsonValueKind.Object ? document.RootElement.Clone() : Unreachable();
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException

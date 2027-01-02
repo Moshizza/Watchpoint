@@ -4297,7 +4297,8 @@
           "refused": "Le portail n’accepte pas cette licence pour cette installation. Contactez votre fournisseur.",
           "unexpected": "La réponse ne venait pas du portail. Vérifiez l’adresse du portail et le proxy qui y mène.",
           "revoked": "La licence a été révoquée. Contactez votre fournisseur.",
-          "key": "Ce site ne peut pas lire sa propre clé, avec laquelle il signe la vérification. Vérifiez le coffre de secrets du serveur."
+          "key": "Ce site ne peut pas lire sa propre clé, avec laquelle il signe la vérification. Vérifiez le coffre de secrets du serveur.",
+          "noAnswerKey": "Cette version de Watchpoint ne peut pas contrôler les réponses du portail ; elle ne se vérifie donc pas. Installez une version publiée."
         }
       },
       "chip": {

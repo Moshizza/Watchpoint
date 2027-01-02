@@ -112,7 +112,7 @@ public sealed class StackTests(StackFixture stack) : IClassFixture<StackFixture>
         (await copy.CheckedInAsync(licence.LicenceId)).ShouldBe("portal.checkIn.refused");
         (await stack.Portal.FlagsAsync(site)).Single().ShouldStartWith("CheckInWithOtherKey");
         (await team.StatusAsync(HttpMethod.Put, $"installations/{site.InstallationId}/duplicate", new { duplicate = true, remark = "Two sites" })).ShouldBe(HttpStatusCode.NoContent);
-        (await site.CheckInAsync(site.Sign(site.CheckIn(licence.LicenceId)))).Answer.GetProperty("duplicate").GetBoolean().ShouldBeTrue();
+        stack.Answer((await site.CheckInAsync(site.Sign(site.CheckIn(licence.LicenceId)))).Answer.GetRawText()).Duplicate.ShouldBeTrue();
     }
 
     [Fact]
