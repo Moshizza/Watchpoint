@@ -438,6 +438,35 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_213_A_short_cut_of_the_link_ends_neither_a_fault_nor_an_outage_of_a_server()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var faulty = h.Registry.AddServer(id, "faulty");
+        var offline = h.Registry.AddServer(id, "offline");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var connector = h.Host.Created.Single();
+        connector.Context.Sink.ReportServerHealth("faulty", Connectivity.Online, ["batteryLow"]);
+        connector.Context.Sink.ReportServerHealth("offline", Connectivity.Offline);
+        await connector.Context.Sink.FlushAsync(Ct);
+
+        connector.IsHostUnreachable = true;
+        connector.Context.Health.Report(ConnectorStatus.Disconnected);
+        await h.WaitForAsync(id, ConnectionState.Reconnecting);
+        connector.IsHostUnreachable = false;
+        connector.Context.Health.Report(ConnectorStatus.Connected);
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+
+        await Eventually.UntilAsync(() => Of(offline.Id).Count == 2, because: "the health after the cut is reported", ct: Ct);
+        Of(faulty.Id).Select(r => r.Connectivity).ShouldBe([Connectivity.Online, Connectivity.Unknown, Connectivity.Online]);
+        Of(faulty.Id).ShouldAllBe(r => r.Faults.SequenceEqual(new[] { "batteryLow" }), "the connector does not say it again");
+        Of(offline.Id).ShouldAllBe(r => r.Connectivity == Connectivity.Offline);
+
+        List<HealthReport> Of(ServerId server) => [.. h.Ingest.All.Where(o => o.Kind == ObservationKind.Health && o.Server == server).Select(o => o.Health!)];
+    }
+
+    [Fact]
     public async Task IRT_U_041_Watchdog_hung_command_restarts_connection()
     {
         await using var h = new ConnectionHarness();

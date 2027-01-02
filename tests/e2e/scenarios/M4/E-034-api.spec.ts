@@ -147,6 +147,10 @@ test('E-034 remote host pairing, WAN cut and buffering', async () => {
   );
   expect(times.at(0)!.at).toBeGreaterThanOrEqual(from);
   expect(times.at(-1)!.at).toBeLessThanOrEqual(until + 1000);
+  // The devices only went with their host: nobody is told, and nothing but the trap made an alarm.
+  const all = await admin.events(port.id, started, new Date(Date.now() + 1000));
+  expect(all.map((event) => event.kind).filter((kind) => kind.startsWith('health.'))).toEqual([]);
+  expect((await admin.alarms(port.id)).map((alarm) => alarm.ruleKey)).toEqual(['e2e.linkDown']);
   // The next one is heard live and raises its alarm: the second, so none of the ten made one.
   await site!.trap(index, 'linkDown');
   await expect.poll(portAlarms, { timeout: 15_000 }).toBe(2);

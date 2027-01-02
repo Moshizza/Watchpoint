@@ -229,7 +229,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     // The source time of the last value of each property that has one (guarded by _lock), as UTC ticks.
     private readonly Dictionary<(Guid Target, string Path), long> _sourceTimes = [];
     private readonly List<Waiter> _waiters = [];
-    private readonly Dictionary<string, Connectivity> _serverConnectivity = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, HealthReport> _serverHealth = new(StringComparer.Ordinal);
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _flusher;
@@ -309,12 +309,12 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         set => Volatile.Write(ref _flooding, value);
     }
 
-    /// <summary>The last connectivity the connector reported for a server.</summary>
-    public Connectivity? LastServerConnectivity(string serverNativeId)
+    /// <summary>The last health the connector reported for a server.</summary>
+    public HealthReport? LastServerHealth(string serverNativeId)
     {
         lock (_lock)
         {
-            return _serverConnectivity.TryGetValue(serverNativeId, out var c) ? c : null;
+            return _serverHealth.GetValueOrDefault(serverNativeId);
         }
     }
 
@@ -395,13 +395,13 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         ArgumentNullException.ThrowIfNull(serverNativeId);
         lock (_lock)
         {
-            _serverConnectivity[serverNativeId] = connectivity;
+            _serverHealth[serverNativeId] = new HealthReport(connectivity, faults ?? [], reason);
         }
 
         ServerHealth(serverNativeId, connectivity, faults, reason, null);
     }
 
-    // Apart from ReportServerHealth: a replayed report must not overwrite the last connectivity with its older one.
+    // Apart from ReportServerHealth: a replayed report must not overwrite the last health with its older one.
     private void ServerHealth(string serverNativeId, Connectivity connectivity, IReadOnlyList<string>? faults, string? reason, DateTimeOffset? heldAt)
     {
         var at = heldAt ?? _time.GetUtcNow();

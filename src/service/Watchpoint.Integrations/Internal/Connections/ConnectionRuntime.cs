@@ -570,8 +570,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         Transition(_state, flooding ? KernelMessage.Of("irt.connection.flooding", ("pending", pending)) : _instance is null ? _reason : null);
         var id = _connection.Id;
-        _records.Post(() => _services.Recorder.ReportRootHealthAsync(id, native => sink?.LastServerConnectivity(native) ?? Connectivity.Online,
-            flooding ? [ObservationSink.FloodingFault] : [], flooding ? "irt.connection.flooding" : null));
+        _records.Post(() => _services.Recorder.ReportRootHealthAsync(id, native => new HealthReport(sink?.LastServerHealth(native)?.Connectivity ?? Connectivity.Online,
+            flooding ? [ObservationSink.FloodingFault] : [], flooding ? "irt.connection.flooding" : null)));
     });
 
     /// <summary>The registry changed: rebuilds the device map of the running instance.</summary>
@@ -969,8 +969,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                         _rootsUnavailable = false;
                         var id = _connection.Id;
                         var connectivity = status == ConnectorStatus.Connected ? Connectivity.Online : Connectivity.Degraded;
-                        _records.Post(() => _services.Recorder.ReportRootHealthAsync(id, native => services.Sink.LastServerConnectivity(native) ?? connectivity, [],
-                            status == ConnectorStatus.Connected ? "irt.connection.connected" : "irt.connection.degraded"));
+                        var back = status == ConnectorStatus.Connected ? "irt.connection.connected" : "irt.connection.degraded";
+                        _records.Post(() => _services.Recorder.ReportRootHealthAsync(id, native => services.Sink.LastServerHealth(native) is { } last
+                            ? last with { Reason = back } : new HealthReport(connectivity, [], back)));
                     }
 
                     if (firstConnect)
@@ -996,7 +997,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 {
                     _rootsUnavailable = true;
                     var connection = _connection.Id;
-                    _records.Post(() => _services.Recorder.ReportRootHealthAsync(connection, _ => Connectivity.Unknown, [], message?.Key));
+
+                    // A server that is offline stays offline and a fault stays: a short cut must not end their alarms and raise them anew.
+                    _records.Post(() => _services.Recorder.ReportRootHealthAsync(connection, native => services.Sink.LastServerHealth(native) is { } last
+                        ? last.Connectivity == Connectivity.Offline ? null : last with { Connectivity = Connectivity.Unknown, Reason = message?.Key }
+                        : new HealthReport(Connectivity.Unknown, [], message?.Key)));
                 }
 
                 break;
