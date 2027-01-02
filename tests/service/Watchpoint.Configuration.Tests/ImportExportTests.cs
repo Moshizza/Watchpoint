@@ -73,6 +73,24 @@ public sealed class ImportExportTests
     private static string Text(JsonElement content, string pointer) => JsonPointers.TryGet(content, pointer, out var value) ? value.ToString() : "<missing>";
 
     [Fact]
+    public async Task CFG_U_187_Devices_that_a_script_defines_stay_out_of_an_export()
+    {
+        var h = Fixture();
+        h.Source.Put(Server, Id(22), 1, $$"""{"type":"virtual.server@1.0.0","connectionId":"{{Id(41)}}","locationId":"{{Id(11)}}"}""");
+        h.Source.Put(Device, Id(53), 1, DeviceJson("Count", 22, 11));
+        h.Source.Put(Link, Id(61), 1, $$"""{"from":"{{Id(50)}}","to":"{{Id(53)}}","kind":"controls"}""");
+
+        var types = (await h.ImportExport.ExportAsync(new ExportRequest(Types: [Server, Device, Link]), Alice, _ct)).ShouldBeSuccess();
+        Refs(types).Where(r => r.Type is Server or Device or Link).Select(r => r.Id).ShouldBe([Id(20), Id(21), Id(50), Id(51), Id(52), Id(60)], ignoreOrder: true);
+        var place = (await h.ImportExport.ExportAsync(new ExportRequest(UnderLocation: Id(11)), Alice, _ct)).ShouldBeSuccess();
+        Refs(place).ShouldNotContain(r => r.Id == Id(22) || r.Id == Id(53) || r.Id == Id(61));
+
+        // Asked for by name: the bundle says that something is missing.
+        var chosen = (await h.ImportExport.ExportAsync(new ExportRequest(Objects: [new ConfigObjectRef(Device, Id(50)), new ConfigObjectRef(Device, Id(53))]), Alice, _ct)).ShouldBeSuccess();
+        (chosen.Incomplete, Refs(chosen).Any(r => r.Id == Id(53))).ShouldBe((true, false));
+    }
+
+    [Fact]
     public async Task CFG_U_107_Exports_and_imports_leave_a_trace_and_no_export_leaves_without()
     {
         var h = Fixture();

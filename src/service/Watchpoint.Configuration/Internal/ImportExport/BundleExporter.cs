@@ -32,6 +32,7 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
         }
 
         var live = await LiveAsync(ct).ConfigureAwait(false);
+        var ofScripts = TakeOutOfScripts(live);
         var selected = new HashSet<ConfigObjectRef>();
         foreach (var name in request.Types ?? [])
         {
@@ -40,6 +41,11 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
 
         foreach (var obj in request.Objects ?? [])
         {
+            if (ofScripts.Contains(obj))
+            {
+                continue;
+            }
+
             if (!live.ContainsKey(obj))
             {
                 return Error.Create(ErrorKind.NotFound, ConfigurationErrors.EntryInvalid, ("reason", "not_found"), ("type", obj.Type), ("id", obj.Id));
@@ -73,7 +79,7 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
             return unavailable;
         }
 
-        var bundle = new ConfigBundle(time.GetUtcNow(), Site(live), objects) { Files = used, Incomplete = leftOut };
+        var bundle = new ConfigBundle(time.GetUtcNow(), Site(live), objects) { Files = used, Incomplete = leftOut || (request.Objects ?? []).Any(ofScripts.Contains) };
         if (used.Count > 0 && !BundlePackage.Fits(bundle, ConfigBundleJson.Write(bundle).LongLength))
         {
             return BundlePackage.TooLarge();
@@ -143,16 +149,28 @@ internal sealed class BundleExporter(IConfigObjectTypeRegistry types, IConfigura
             }
         }
 
-        // The script is the source of its devices: another site gets the script, which defines them there (SCR §8).
-        var servers = live.Values.Select(v => v.Item1).Where(d => d.Ref.Type == "registry.server" && Text(d, "type") is { } type && type.StartsWith(ScriptServers.Type + "@", StringComparison.Ordinal))
-            .Select(d => d.Ref.Id.ToString("D")).ToHashSet(StringComparer.Ordinal);
-        foreach (var gone in live.Keys.Where(r => servers.Count > 0 && (r.Type == "registry.server" ? servers.Contains(r.Id.ToString("D"))
-            : r.Type == "registry.device" && servers.Contains(Text(live[r].Item1, "serverId") ?? string.Empty))).ToList())
+        return live;
+    }
+
+    /// <summary>
+    /// Takes the devices out that scripts define, with their servers and links: the script is their source, and defines them again where it goes (SCR §8).
+    /// </summary>
+    /// <returns>What was taken out.</returns>
+    private static HashSet<ConfigObjectRef> TakeOutOfScripts(Dictionary<ConfigObjectRef, (ConfigDocument Document, IReadOnlyList<ConfigObjectRef> References)> live)
+    {
+        HashSet<ConfigObjectRef> gone = [.. live.Values.Select(v => v.Document)
+            .Where(d => d.Ref.Type == "registry.server" && Text(d, "type")?.StartsWith(ScriptServers.Type + "@", StringComparison.Ordinal) == true).Select(d => d.Ref)];
+        if (gone.Count > 0)
         {
-            live.Remove(gone);
+            gone.UnionWith(live.Where(v => v.Key.Type == "registry.device" && v.Value.References.Any(gone.Contains)).Select(v => v.Key).ToList());
+            gone.UnionWith(live.Where(v => v.Key.Type == "registry.link" && v.Value.References.Any(gone.Contains)).Select(v => v.Key).ToList());
+            foreach (var reference in gone)
+            {
+                live.Remove(reference);
+            }
         }
 
-        return live;
+        return gone;
     }
 
     private static string? Text(ConfigDocument document, string field) =>

@@ -105,14 +105,16 @@ function ServersTree(props: { selectedId: string | undefined; onSelect(path: str
     );
     const groups = new Map<string, NavNode[]>();
     for (const server of servers.data?.items ?? []) {
-      groups.set(server.connectionId, [
-        ...(groups.get(server.connectionId) ?? []),
+      // A server of a script has no connection (SCR §8): these stand together.
+      const group = server.type.id === 'virtual.server' ? 'scripts' : server.connectionId;
+      groups.set(group, [
+        ...(groups.get(group) ?? []),
         { id: `srv:${server.id}`, label: deviceTitle(server, culture), kind: 'server', hasChildren: true },
       ]);
     }
     return [...groups].map(([connectionId, children]) => ({
       id: `conn:${connectionId}`,
-      label: names.get(connectionId) ?? t('navigator.connection'),
+      label: names.get(connectionId) ?? t(connectionId === 'scripts' ? 'navigator.scripts' : 'navigator.connection'),
       kind: 'connection',
       hasChildren: true,
       children,

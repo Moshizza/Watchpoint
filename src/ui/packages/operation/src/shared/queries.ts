@@ -67,6 +67,7 @@ export function useDeviceSearch(text: string) {
 
 export interface ServerRow {
   id: string;
+  type: { id: string; version: string };
   connectionId: string;
   name: LocalizedName | null;
   displayName: string | LocalizedName | null;

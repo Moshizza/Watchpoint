@@ -92,6 +92,7 @@ describe('navigator', () => {
           items: [
             {
               id: 'srv-1',
+              type: { id: 'generic.server', version: '1.0.0' },
               connectionId: 'conn-1',
               name: null,
               displayName: 'NVR 1',
@@ -127,6 +128,45 @@ describe('navigator', () => {
     await user.click(within(nav).getAllByRole('button', { name: 'Expand' })[0] as HTMLElement);
     expect(await within(nav).findByText('Channel 1')).not.toBeNull();
     expect(devicesRequests(h).some((q) => q.get('parent') === 'cam-1')).toBe(true);
+  });
+
+  it('UIO-U-214 the servers of scripts stand together and not under a connection', async () => {
+    const user = userEvent.setup();
+    const server = (id: string, type: string, connectionId: string) => ({
+      id,
+      type: { id: type, version: '1.0.0' },
+      connectionId,
+      name: null,
+      displayName: id,
+      vendorName: '',
+      nativeId: 'n',
+      locationId: 'loc-a',
+      enabled: true,
+      maintenance: false,
+    });
+    await renderOperation({
+      signedIn: true,
+      routes: {
+        ...tree,
+        'GET /api/v1/servers': () => ({
+          items: [
+            server('counter', 'virtual.server', 'script-1'),
+            server('NVR 1', 'generic.server', 'conn-1'),
+            server('weather', 'virtual.server', 'script-2'),
+          ],
+          nextCursor: null,
+        }),
+        'GET /api/v1/connections': () => ({ items: [{ id: 'conn-1', name: 'ONVIF site' }], nextCursor: null }),
+      },
+    });
+    await user.click(await screen.findByRole('radio', { name: 'Servers' }));
+    const nav = await screen.findByRole('tree', { name: 'Servers' });
+    const scripts = (await within(nav).findByText('Scripts')).closest('[role="treeitem"]') as HTMLElement;
+    expect(within(nav).getAllByRole('treeitem')).toHaveLength(2);
+    await user.click(within(scripts).getByRole('button', { name: 'Expand' }));
+    expect(within(nav).getByText('counter')).not.toBeNull();
+    expect(within(nav).getByText('weather')).not.toBeNull();
+    expect(within(nav).queryByText('NVR 1')).toBeNull();
   });
 
   it('UIO-U-016 selecting a node shows the device list for that scope', async () => {

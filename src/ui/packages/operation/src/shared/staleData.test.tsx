@@ -9,6 +9,7 @@ import { problem, renderOperation, type Handler, type HarnessOptions } from '../
 
 const server = {
   id: 'srv-1',
+  type: { id: 'generic.server', version: '1.0.0' },
   connectionId: 'c',
   name: null,
   displayName: 'NVR 1',
