@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Requests;
 using Watchpoint.Portal.Sites;
 using Watchpoint.Portal.Storage;
@@ -26,10 +27,8 @@ internal sealed class CheckInEntry
     public string? Address { get; init; }
 }
 
-internal sealed record CheckInAnswer(string? Licence, bool Revoked, bool Duplicate);
-
 /// <summary>The daily check-in of the sites with an online-validated licence (spec LPT §8).</summary>
-internal sealed class CheckInService(PortalDbContext db, SiteRegister sites, TimeProvider time)
+internal sealed class CheckInService(PortalDbContext db, SiteRegister sites, AnswerKey answers, TimeProvider time)
 {
     public const int Kept = 30;
     private const int MostInADay = 24;
@@ -37,11 +36,18 @@ internal sealed class CheckInService(PortalDbContext db, SiteRegister sites, Tim
     private static readonly TimeSpan _skew = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan _tooSoon = TimeSpan.FromHours(12);
 
-    public async Task<Outcome<CheckInAnswer>> CheckInAsync(string body, string? address, CancellationToken ct)
+    /// <returns>The signed answer.</returns>
+    public async Task<Outcome<string>> CheckInAsync(string body, string? address, CancellationToken ct)
     {
         if (SiteDocuments.ReadCheckIn(body) is not var (checkIn, sentAt, signed))
         {
             return Problems.CheckInInvalid;
+        }
+
+        // Before anything is written: a check-in that gets no answer must not count as one.
+        if (!answers.IsReady)
+        {
+            return Problems.CheckInUnavailable;
         }
 
         var now = time.GetUtcNow();
@@ -99,10 +105,10 @@ internal sealed class CheckInService(PortalDbContext db, SiteRegister sites, Tim
         await transaction.CommitAsync(ct);
 
         var current = licences[0];
-        return new CheckInAnswer(
+        return answers.Sign(new CheckInAnswer(checkIn.InstallationId, checkIn.LicenceId, checkIn.Version, checkIn.SentAt, checkIn.Nonce,
             current.RevokedAt is null && (current.LicenceId, current.Version) != (checkIn.LicenceId, checkIn.Version) ? current.Document : null,
             current.RevokedAt is not null,
-            installation.DuplicateSince is not null);
+            installation.DuplicateSince is not null));
     }
 
     // A copied machine has the same key and checks in daily too. One site comes sooner only when it did not get an answer.

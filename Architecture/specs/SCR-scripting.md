@@ -145,7 +145,8 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
   version too, which decides the identity, §7). A version that fails to load (top-level error, `scr.limit.cpu` at registration, refused import) is
   discarded and the previous one keeps running. Handlers are registered by the top-level code only
   (`on.<kind>(…, fn)` → id `<kind>:<n>`); exported functions are handlers `export:<name>`.
-- `opt.scripting` licence feature required (LIC gate); without it publish is refused.
+- `opt.scripting` licence feature required (LIC gate); without it publish is refused and nothing is started. On a restricted site what was published goes on, also after
+  a restart, and nothing new is published (LIC §10).
 
 ## 7. Script API (T8.04)
 

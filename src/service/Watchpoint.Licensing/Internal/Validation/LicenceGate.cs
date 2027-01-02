@@ -42,6 +42,13 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
     }
 
     /// <inheritdoc />
+    public bool MayGoOn(string feature)
+    {
+        ArgumentNullException.ThrowIfNull(feature);
+        return validator.CachedQuotas is null || validator.CachedFeatures.Contains(feature);
+    }
+
+    /// <inheritdoc />
     public QuotaCheck CheckQuota(QuotaName quota, decimal projected)
     {
         var used = QuotaUsed(quota);

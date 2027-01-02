@@ -13,7 +13,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Npgsql;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Portal.Accounts;
+using Watchpoint.Portal.CheckIn;
 using Watchpoint.Portal.Notifications;
 using Watchpoint.Portal.SignIn;
 using Watchpoint.Portal.Storage;
@@ -48,6 +51,8 @@ internal sealed class PortalHarness : IAsyncDisposable
                 ["Portal:SiteRequestsPerHour"] = "10000",
                 ["Portal:Mail:Host"] = "mail.example.com",
             });
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Portal:CheckIn:KeyId"] = AnswerKeyId, ["Portal:CheckIn:Key"] = Convert.ToBase64String(_answers.PrivateKey) });
+            builder.Services.AddSingleton(new ProductAnswerReader(Read));
             builder.Configuration.AddInMemoryCollection(settings);
             builder.Services.AddSingleton<TimeProvider>(Time);
             builder.Services.AddSingleton<IMailSender>(Mails);
@@ -55,6 +60,15 @@ internal sealed class PortalHarness : IAsyncDisposable
             services?.Invoke(builder.Services);
         });
     }
+
+    public const string AnswerKeyId = "answer-test-run";
+    private readonly (byte[] PublicKey, byte[] PrivateKey) _answers = Signatures.NewKeyPair();
+
+    /// <summary>Reads an answer to a check-in as a site does.</summary>
+    public Result<CheckInAnswer> Read(string body) => Read(body, Convert.ToBase64String(_answers.PublicKey));
+
+    public static Result<CheckInAnswer> Read(string body, string publicKey) =>
+        CheckInAnswerDocument.Verify(body, new TrustedKeys([new EmbeddedKey(AnswerKeyId, Convert.FromBase64String(publicKey), null, null)], forLicences: false));
 
     public string Owner { get; }
 

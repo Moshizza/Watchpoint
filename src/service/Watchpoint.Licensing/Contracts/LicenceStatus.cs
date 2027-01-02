@@ -89,6 +89,12 @@ public enum LicenceIssueKind
 
     /// <summary>The term of the licence ends within thirty days; it restricts nothing.</summary>
     TermEnding,
+
+    /// <summary>A licence for this hardware was issued for another installation; it restricts nothing.</summary>
+    OtherInstallation,
+
+    /// <summary>One client is signed in from two addresses at the same time; it restricts nothing.</summary>
+    ClientAtTwoAddresses,
 }
 
 /// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>
@@ -118,7 +124,11 @@ public sealed record LicenceSummary(
     string Edition,
     LicenceModelKind ModelKind,
     DateTimeOffset? ValidUntil,
-    IReadOnlyList<NodeFootprintMatch> NodeMatches);
+    IReadOnlyList<NodeFootprintMatch> NodeMatches)
+{
+    /// <summary>Gets a value indicating whether the licence checks in with the portal (spec LIC §9).</summary>
+    public bool Online { get; init; }
+}
 
 /// <summary>One node's footprint match result, for the nodes table of the UI panel (spec LIC §11).</summary>
 /// <param name="NodeId">The node id.</param>

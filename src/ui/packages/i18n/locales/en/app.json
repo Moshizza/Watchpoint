@@ -4272,6 +4272,35 @@
       "features": "Features",
       "noFeatures": "No optional feature is in use.",
       "rehost": "Ask for a new licence",
+      "weak": {
+        "line": "{node}: {count} of 5 hardware parts can be named for the licence. Missing: {parts}.",
+        "few": "With so few parts, the change of one of them needs a new licence.",
+        "help": "What gives the licence more to go by: a security chip in the server, or a licence that checks in online. Both make the parts unimportant.",
+        "board": "Mainboard: the Watchpoint package for Linux names it at each start of the service. Without the package it stays missing.",
+        "disk": "Disk: a virtual disk has a serial number only when the virtual machine gives it one.",
+        "parts": {
+          "board": "mainboard",
+          "cpu": "processor",
+          "os": "operating system",
+          "disk": "disk",
+          "nic": "network card"
+        }
+      },
+      "checkIn": {
+        "last": "Last check-in with the portal: {time}",
+        "none": "This licence has not checked in with the portal yet.",
+        "portalMissing": "This licence has to check in with the portal every day, and no portal is set on this server. Without a check-in the site is restricted after 30 days. Set the https address of the portal (Licensing:PortalUrl) on the server, or ask for a licence that works without the portal.",
+        "failed": "The last check-in failed. {reason}",
+        "reasons": {
+          "unreachable": "The portal did not answer. It is asked again by itself; if this stays so, check the connection of this server to the internet.",
+          "clock": "The clock of this server is wrong: it is more than five minutes away from the time of the portal. Set the time of the server right.",
+          "refused": "The portal does not accept this licence for this installation. Contact your supplier.",
+          "unexpected": "The answer did not come from the portal. Check the address of the portal and the proxy on the way to it.",
+          "revoked": "The licence was revoked. Contact your supplier.",
+          "key": "This site cannot read its own key, with which it signs the check-in. Check the secret store of the server.",
+          "noAnswerKey": "This version of Watchpoint cannot check the answers of the portal, so it does not check in. Install a released version."
+        }
+      },
       "chip": {
         "matches": "The security chip has the licensed key",
         "differs": "This entry names a key that the security chip of this server does not have",
@@ -4298,6 +4327,7 @@
         "footprintMismatch": "This node’s hardware no longer matches",
         "chipKey": "The security chip of this server no longer has the licensed key: the chip was cleared or switched off, or the mainboard was changed. Ask for a new licence for this server.",
         "chipUnusable": "The security chip of this server does not answer, or Watchpoint may not use it. Restart the server; if that does not help, ask for a new licence for it.",
+        "partsUnreadable": "Parts of this node’s hardware could not be read. That does not mean they were changed; this ends by itself as soon as they can be read again. If it stays, restart the server.",
         "nodeNotLicensed": "A node is not licensed",
         "missing": "There is no licence",
         "tampered": "Licence data was altered: import a newly issued licence",
@@ -4311,7 +4341,9 @@
         "featureMissing": "A feature in use is not licensed",
         "trialEnding": "The trial ends soon",
         "termEnding": "The licence ends soon: import the renewed one before its end",
-        "unverifiable": "This version cannot verify the licence"
+        "unverifiable": "This version cannot verify the licence",
+        "otherInstallation": "The licence was issued for another installation of Watchpoint; nothing is restricted. If this site was installed anew, send a request so that the next licence names this installation.",
+        "clientAtTwoAddresses": "One client is in use from two addresses at the same time; nothing is restricted. Look in the list of sessions whether it is really one computer."
       },
       "models": {
         "perpetual": "Perpetual",

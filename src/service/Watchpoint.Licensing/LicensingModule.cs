@@ -69,6 +69,8 @@ public static class LicensingModule
         services.TryAddSingleton<IFeatureUsageSource, NotYetAvailableFeatureUsageSource>();
         services.TryAddSingleton<UsageCalculator>();
         services.TryAddSingleton<SecondCount>();
+        services.TryAddSingleton<ClientAddresses>();
+        services.TryAddSingleton(sp => new FirstVersion(() => sp.GetService<IVersionService>()));
         services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceValidator>(sp, sp.GetRequiredService<LicensingOptions>()));
         services.TryAddSingleton<Watchpoint.Cluster.Contracts.INodeStanding>(sp => new NodeStanding(sp.GetRequiredService<LicenceValidator>()));
         services.TryAddSingleton<ILicenceGate>(sp => new LicenceGate(sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<TimeProvider>()));

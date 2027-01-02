@@ -10,8 +10,8 @@ company's sign-in provider (OpenID Connect, with a second factor), and an HSM or
 (list: licensing portal specification §7).
 
 1. Build the images with `build.sh <tag>` (needs the .NET SDK, Node, pnpm and Docker, in the versions of the repository), and copy `compose.yaml` into a folder on the machine that only the administrator may read.
-2. Run `prepare.sh <that folder>`. It makes the folder `secrets` with the passwords of the database and the certificates with which portal and
-   signer know each other. They are valid for three years.
+2. Run `prepare.sh <that folder>`. It makes the folder `secrets` with the passwords of the database, the certificates with which portal and
+   signer know each other (valid for three years), and the key with which the portal signs its answers to check-ins (`answer-key`).
 3. Write into `secrets` what only you know: `token-pin`, `sign-in-secret` (the client secret of the provider) and `mail-password`.
    No secret belongs in a setting or on a command line.
 4. Copy `portal.example.env` to `portal.env` and `signer.example.env` to `signer.env`, and fill them in.
@@ -26,6 +26,15 @@ company's sign-in provider (OpenID Connect, with a second factor), and an HSM or
 Make the key **in** the token, with the maker's tool: Ed25519, the label is the key id (for example `lic-2027-1`), not readable in plain. Make an
 encrypted copy into a second token at once and keep it offline: when the only token breaks, the key is gone. The public half goes into a
 release of Watchpoint. Only after sites have that release name the key in `Portal__Signer__KeyId`.
+
+The answers to check-ins have another key, `secrets/answer-key`, which makes no licence. This shows its public half:
+
+```bash
+docker compose run --rm --no-deps portal answer-key
+```
+
+It goes into a release too, under the id in `Portal__CheckIn__KeyId`. Until sites have that release, no online licence can check in with them;
+so this comes before the first online licence is issued. The portal says at its start when the product does not know the key.
 
 The signer can use a key file instead (`make-key`), but only for trying things out: in production it refuses to start with one.
 
@@ -117,6 +126,8 @@ The signer writes 6053 when it starts without its file. That is right at the fir
 - **New version**: build, write the new `TAG` into `.env`, take the copies, `docker compose up --detach --wait`.
 - **New signing key**: make it in the token, bring its public half into a release, wait until sites have the release, change
   `Portal__Signer__KeyId`, start again. Old licences stay valid.
+- **New key for the answers to check-ins**: write the output of `openssl rand -base64 32` into a new file, bring its public half into a release beside
+  the old one, wait until the sites have the release, and only then change `secrets/answer-key` and `Portal__CheckIn__KeyId` together.
 - **New certificates between portal and signer** (before three years are over): run `prepare.sh` for an empty folder and take from its
   `secrets` only `portal.crt`, `portal.key`, `signer.crt`, `signer.key` and the two `*-fingerprint.env`; then
   `docker compose up --detach --force-recreate portal signer`.

@@ -40,7 +40,8 @@ internal sealed class OutMessage
 }
 
 /// <summary>What an enqueue did to the queue limits.</summary>
-/// <param name="Overflowed">Coalescable subscriptions whose pending messages were dropped: each needs <c>ResyncAsync("overflow")</c>.</param>
+/// <param name="Overflowed">Coalescable subscriptions whose pending messages were dropped: each needs <c>ResyncAsync("overflow")</c>,
+/// and nothing of it is queued until then.</param>
 /// <param name="Overloaded">The non-coalescable messages alone exceed the limit: the connection must close.</param>
 internal readonly record struct EnqueueResult(IReadOnlyList<string> Overflowed, bool Overloaded)
 {
@@ -51,12 +52,17 @@ internal readonly record struct EnqueueResult(IReadOnlyList<string> Overflowed, 
 /// The ordered outbound queue of one connection (spec API §8.6). Deltas of coalescable subscriptions with the same key are
 /// merged and move to the tail (so sequences stay in order); the dequeue side holds the message rate at
 /// <c>MessagesPerSecond</c>; above <c>OutboundQueueMax</c> pending messages coalescable subscriptions are dropped for a resync.
+/// What such a subscription sends before that resync is dropped too: it would take the position of the client past the
+/// messages it never got, and a reconnect would resume from there.
 /// </summary>
 internal sealed class OutboundQueue(int max, int messagesPerSecond, TimeProvider time)
 {
     private readonly Lock _lock = new();
     private readonly LinkedList<OutMessage> _list = [];
     private readonly Dictionary<(string Subscription, string Key), OutMessage> _keyed = [];
+
+    /// <summary>The subscriptions whose messages were dropped and whose resync is not queued yet.</summary>
+    private readonly HashSet<string> _awaitingResync = new(StringComparer.Ordinal);
     private TaskCompletionSource _available = NewSignal();
     private readonly TaskCompletionSource _closingSignal = NewSignal();
     private OutMessage? _closing;
@@ -79,6 +85,11 @@ internal sealed class OutboundQueue(int max, int messagesPerSecond, TimeProvider
     {
         lock (_lock)
         {
+            if (_awaitingResync.Contains(subscriptionId))
+            {
+                return EnqueueResult.None;
+            }
+
             for (var i = 0; i < chunks.Count; i++)
             {
                 Add(new OutMessage { Kind = OutKind.Snapshot, SubscriptionId = subscriptionId, Coalescable = coalescable, Sequence = sequence, Bytes = chunks[i], Chunk = i, ChunkCount = chunks.Count });
@@ -92,6 +103,11 @@ internal sealed class OutboundQueue(int max, int messagesPerSecond, TimeProvider
     {
         lock (_lock)
         {
+            if (_awaitingResync.Contains(subscriptionId))
+            {
+                return EnqueueResult.None;
+            }
+
             if (coalescable && key is not null && _keyed.TryGetValue((subscriptionId, key), out var pending))
             {
                 item = pending.Item is ILiveDeltaItem older && older.GetType() == item.GetType() ? older.Merge(item) : item;
@@ -116,7 +132,18 @@ internal sealed class OutboundQueue(int max, int messagesPerSecond, TimeProvider
         lock (_lock)
         {
             Drop(subscriptionId);
+            _awaitingResync.Remove(subscriptionId);
             Add(new OutMessage { Kind = OutKind.Resync, SubscriptionId = subscriptionId, Reason = reason });
+        }
+    }
+
+    /// <summary>Whether messages of the subscription were dropped and its resync is still to come.</summary>
+    /// <param name="subscriptionId">The subscription.</param>
+    public bool AwaitsResync(string subscriptionId)
+    {
+        lock (_lock)
+        {
+            return _awaitingResync.Contains(subscriptionId);
         }
     }
 
@@ -145,6 +172,7 @@ internal sealed class OutboundQueue(int max, int messagesPerSecond, TimeProvider
         lock (_lock)
         {
             Drop(subscriptionId);
+            _awaitingResync.Remove(subscriptionId);
         }
     }
 
@@ -260,6 +288,7 @@ internal sealed class OutboundQueue(int max, int messagesPerSecond, TimeProvider
         foreach (var id in overflowed)
         {
             Drop(id);
+            _awaitingResync.Add(id);
         }
 
         return new EnqueueResult(overflowed, _list.Count > max);

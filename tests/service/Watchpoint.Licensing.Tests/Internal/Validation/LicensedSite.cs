@@ -115,7 +115,10 @@ internal sealed class LicensedSite : IDisposable
 
     private bool Subscription { get; }
 
-    private bool NamesKeys { get; init; }
+    public bool NamesKeys { get; set; }
+
+    /// <summary>The installation that the next licence names.</summary>
+    public Guid LicensedInstallation { get; set; } = ImportHarness.Site;
 
     private bool Online { get; }
 
@@ -198,7 +201,7 @@ internal sealed class LicensedSite : IDisposable
         return Licence = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(
             issuedAt: Text(Time.GetUtcNow()),
             type: Online ? "onlineValidated" : "hardwareBound",
-            installationId: ImportHarness.Site.ToString(),
+            installationId: LicensedInstallation.ToString(),
             modelJson: Subscription ? $$"""{"kind":"subscription","termEnd":"{{Text(TermEnd)}}"}""" : """{"kind":"perpetual"}""",
             quotasJson: $$"""{"deviceUnits":{{Units}},"nodes":2{{MoreQuotas}}}""",
             version: ++_version,
@@ -340,7 +343,7 @@ internal sealed class SiteNode : IDisposable
             new FakeFeatureUsageSource(), Clock, cluster: Site.Members, users: Site.Users, records: Records);
         Validator = new LicenceValidator(database, _hardware, Records, Usage, new InstallationIdProvider(ImportHarness.Site, Path.Combine(_folder, "installation-id")),
             new LongAgo(), Clock, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted, trial: false, options: new LicensingOptions { NodeId = _id }, footprints: _footprints, cluster: Site.Members,
-            second: new SecondCount(Site.Stored, Site.Classes), chip: _keys);
+            second: new SecondCount(Site.Stored, Site.Classes), chip: _keys, clients: new ClientAddresses(Site.Sessions, Clock));
         Guard = new LicenceGuard(Validator, LicenceDbFixtures.Trusted);
         Seats = new SeatGuard(Guard, () => Site.Sessions, () => Usage);
         _importer = new LicenceImporter(database, Validator, Records, LicenceDbFixtures.Trusted, new RecordingAudit(), Clock, NullLogger<LicenceImporter>.Instance);
@@ -376,11 +379,15 @@ internal sealed class SiteNode : IDisposable
     }
 
     /// <summary>The node has other hardware and says so to the others, as it does before each evaluation.</summary>
-    public Task MoveAsync(Footprint hardware)
+    public Task MoveAsync(Footprint hardware, FootprintReading? reading = null)
     {
         _hardware.Now = hardware;
+        _hardware.Reading = reading;
         return _footprints.RecordAsync(Ct);
     }
+
+    /// <summary>The disk that a request names for this node.</summary>
+    public async Task<string?> NamedDiskAsync() => (await _footprints.ReadAsync([_id], Ct))[_id].Footprint.Get(FootprintComponentKind.Disk);
 
     /// <summary>The clock was ahead by so much for a day, so that it counted, and is right again.</summary>
     public async Task WrongClockAsync(TimeSpan ahead)
@@ -452,7 +459,9 @@ internal sealed class SiteNode : IDisposable
     {
         public Footprint Now { get; set; } = FakeFootprintCollector.MatchingFootprint;
 
-        public Result<Footprint> Collect() => Now;
+        public FootprintReading? Reading { get; set; }
+
+        public Result<FootprintReading> Collect() => Reading ?? FootprintReading.Of(Now);
 
         public VirtualisationKind Virtualisation() => VirtualisationKind.None;
     }

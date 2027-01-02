@@ -13,6 +13,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Footprints;
 using Watchpoint.Licensing.Internal.Notices;
@@ -29,10 +30,13 @@ namespace Watchpoint.Licensing.Tests.Internal.Activation;
 public sealed class LicensingApiTests : IAsyncLifetime
 {
     private readonly ImportHarness _node = new();
+    private readonly Guid _nodeId = Guid.CreateVersion7();
+    private readonly FakeFootprintCollector _hardware = new();
     private readonly Tokens _tokens = new();
     private readonly Permissions _permissions = new();
     private readonly Portal.FakePortal _portal = new();
     private readonly Notices.FakeWarningPort _warnings = new();
+    private Uri? _address = Portal.FakePortal.Address;
     private WebApplication _app = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -48,20 +52,21 @@ public sealed class LicensingApiTests : IAsyncLifetime
         services.AddSingleton<ISessionRegistry>(new UsageCalculation.FakeSessionRegistry());
         services.AddSingleton<IPermissionEvaluator>(_permissions);
         services.AddSingleton<IDbContextFactory<LicensingDbContext>>(_node.Database);
-        services.AddSingleton<IFootprintCollector>(new FakeFootprintCollector());
+        services.AddSingleton<IFootprintCollector>(_hardware);
         services.AddSingleton<IChip>(new FakeChip { Key = FakeChip.NewKey("api") });
         services.AddSingleton<ChipKeys>();
         services.AddSingleton<ILicenceGate>(new LicenceGate(_node.Validator, _node.Time));
         services.AddSingleton(_node.Importer);
+        services.AddSingleton(new NodeFootprints(_node.Database, _hardware, _node.Time, new LicensingOptions { NodeId = _nodeId.ToString() }));
         services.AddSingleton(_node.Validator);
         services.AddSingleton(sp => new LicenceRequests(_node.Database,
-            new NodeFootprints(_node.Database, new FakeFootprintCollector(), _node.Time, new LicensingOptions()),
+            sp.GetRequiredService<NodeFootprints>(),
             new UsageCalculator(new UsageCalculation.FakeRegistryReader(), new UsageCalculation.FakeLicenceClassResolver(),
                 new UsageCalculation.FakeSessionRegistry(), new UsageCalculation.FakeMobileUserSightings(),
                 new UsageCalculation.FakeRemoteHostsSource(), new UsageCalculation.FakeFeatureUsageSource(), _node.Time),
             new InstallationIdProvider(ImportHarness.Site, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))),
             new UsageCalculation.FakeRegistryReader(), new InstallationKey(_node.Database, new Requests.FakeSecretVault(), _node.Audit), _node.Audit, _node.Time));
-        services.AddSingleton(sp => new PortalClient(Portal.FakePortal.Address, _portal));
+        services.AddSingleton(sp => new PortalClient(_address, _portal));
         services.AddSingleton(sp => new OnlineRequests(_node.Database, sp.GetRequiredService<PortalClient>(),
             new InstallationKey(_node.Database, new Requests.FakeSecretVault(), _node.Audit), _node.Importer, _node.Audit, _node.Time));
         services.AddSingleton<Watchpoint.Audit.Contracts.IAuditSink>(_node.Audit);
@@ -70,7 +75,7 @@ public sealed class LicensingApiTests : IAsyncLifetime
         services.AddSingleton<LicenceWarnings>();
         services.AddSingleton<ILicenceStepUp>(new OnceStepUp((token, _) => token.StartsWith("proof", StringComparison.Ordinal)
             ? Result.Success() : IdentityErrors.StepUpRequired(), _node.Time));
-        services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.0.0", [], []), isProduction: false);
+        services.AddWatchpointApi(builder.Configuration, new SystemInfo(_nodeId, "node-1", "development", "1.0.0", [], []), isProduction: false);
         _app = builder.Build();
         _app.UseWatchpointApi();
         _app.MapWatchpointApi();
@@ -97,6 +102,90 @@ public sealed class LicensingApiTests : IAsyncLifetime
         licence = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson()),
         stepUpToken = stepUp,
     };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LIC_U_288_A_licence_that_needs_the_portal_says_at_the_import_and_on_its_page_when_none_is_set(bool configured)
+    {
+        _address = configured ? Portal.FakePortal.Address : null;
+        using var client = Client();
+        async Task<JsonElement> CheckInAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct)).GetProperty("checkIn");
+        async Task<bool> ImportAsync(string type, string proof)
+        {
+            using var answer = await client.PostAsJsonAsync("/api/v1/licensing/licence", new
+            {
+                licence = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(licenceId: type, type: type, installationId: ImportHarness.Site.ToString("D"))),
+                stepUpToken = proof,
+            }, Ct);
+            answer.StatusCode.ShouldBe(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync(Ct));
+            return (await answer.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("portalMissing").GetBoolean();
+        }
+
+        (await ImportAsync("hardwareBound", "proof-1")).ShouldBeFalse();
+        (await CheckInAsync()).ValueKind.ShouldBe(JsonValueKind.Null, "it never checks in");
+
+        // What the licence before it left.
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            db.CheckIns.Add(new CheckInRecord { Id = 1, LicenceId = "before", LastSuccessAt = _node.Time.GetUtcNow(), Failure = CheckInFailure.Clock });
+            await db.SaveChangesAsync(Ct);
+        }
+
+        (await ImportAsync("onlineValidated", "proof-2")).ShouldBe(!configured);
+        var checkIn = await CheckInAsync();
+        checkIn.GetProperty("portalMissing").GetBoolean().ShouldBe(!configured);
+        checkIn.GetProperty("lastSuccessAt").ValueKind.ShouldBe(JsonValueKind.Null);
+        checkIn.GetProperty("failure").ValueKind.ShouldBe(JsonValueKind.Null);
+
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            await db.CheckIns.ExecuteUpdateAsync(c => c.SetProperty(r => r.LicenceId, "onlineValidated"), Ct);
+        }
+
+        checkIn = await CheckInAsync();
+        checkIn.GetProperty("lastSuccessAt").GetDateTimeOffset().ShouldBe(_node.Time.GetUtcNow());
+        checkIn.GetProperty("failure").GetString().ShouldBe("clock");
+
+        _permissions.Allow = false;
+        (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct)).GetProperty("checkIn").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task LIC_U_282_A_node_with_fewer_than_five_parts_is_named_on_the_page_and_in_the_request()
+    {
+        using var client = Client();
+        await _node.Validator.ValidateAsync(Ct);
+        async Task<JsonElement> StatusAsync() => (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct)).GetProperty("weakNodes");
+        async Task<JsonElement> RequestAsync()
+        {
+            var answer = await client.PostAsJsonAsync("/api/v1/licensing/requests", new { kind = "activation" }, Ct);
+            answer.StatusCode.ShouldBe(HttpStatusCode.OK);
+            return await answer.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        }
+
+        (await RequestAsync()).GetProperty("weakNodes").GetArrayLength().ShouldBe(0);
+        (await StatusAsync()).GetArrayLength().ShouldBe(0);
+
+        var parts = new Dictionary<string, string?>(FakeFootprintCollector.MatchingFootprint.Components) { ["board"] = null, ["disk"] = null };
+        _hardware.Reading = new FootprintReading(new Footprint(1, parts), [], new Dictionary<FootprintComponentKind, PartAbsence>
+        {
+            [FootprintComponentKind.Board] = PartAbsence.NotAllowed,
+            [FootprintComponentKind.Disk] = PartAbsence.Missing,
+        });
+        var request = await RequestAsync();
+        var stored = await client.GetFromJsonAsync<JsonElement>($"/api/v1/licensing/requests/{request.GetProperty("id").GetString()}", Ct);
+        foreach (var weak in new[] { request.GetProperty("weakNodes"), stored.GetProperty("weakNodes"), await StatusAsync() })
+        {
+            var node = weak.EnumerateArray().ShouldHaveSingleItem();
+            node.GetProperty("name").GetString().ShouldBe("node-1");
+            node.GetProperty("missing").EnumerateArray().Select(m => m.GetString()).ShouldBe(["board", "disk"]);
+        }
+
+        var absent = (await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/footprints", Ct)).GetProperty("absent");
+        absent.GetProperty("board").GetString().ShouldBe("notAllowed");
+        absent.GetProperty("disk").GetString().ShouldBe("missing");
+    }
 
     [Fact]
     public async Task LIC_U_077_Import_and_details_need_config_licence_and_the_import_a_step_up()

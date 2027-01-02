@@ -137,6 +137,18 @@ public class LicenceGateTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_290_An_option_that_a_licence_does_not_have_does_not_go_on_either()
+    {
+        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(edition: "essential",
+            featuresJson: """["opt.reports.scheduled"]""")));
+        var validator = BuildValidator();
+        using var gate = new LicenceGate(validator, _time);
+        await validator.ValidateAsync(CancellationToken.None);
+
+        (gate.MayGoOn("opt.scripting"), gate.MayGoOn("opt.reports.scheduled")).ShouldBe((false, true));
+    }
+
+    [Fact]
     public async Task LIC_U_045_CheckQuota_reports_used_projected_limit_and_allowed()
     {
         var document = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"deviceUnits":10}"""));

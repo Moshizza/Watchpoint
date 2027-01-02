@@ -38,6 +38,9 @@ internal static partial class ApiLog
     [LoggerMessage(EventId = 2015, Level = LogLevel.Warning, Message = "Live subscription {SubscriptionId} to {Topic} could not deliver a change; it gets a fresh snapshot")]
     public static partial void LiveDeliveryFailed(ILogger logger, string subscriptionId, string topic, Exception exception);
 
+    [LoggerMessage(EventId = 2016, Level = LogLevel.Warning, Message = "Live subscription {SubscriptionId} to {Topic} sent no resync after an overflow; it is asked again")]
+    public static partial void LiveResyncMissing(ILogger logger, string subscriptionId, string topic);
+
     [LoggerMessage(EventId = 2037, Level = LogLevel.Debug, Message = "Live connection {ConnectionId}: call of {Method} refused with {Code}")]
     public static partial void LiveCallRefused(ILogger logger, string connectionId, string method, string code);
 

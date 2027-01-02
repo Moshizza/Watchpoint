@@ -16,7 +16,8 @@ namespace Watchpoint.Licensing.Internal.Activation;
 /// <param name="LicenceId">The licence.</param>
 /// <param name="Version">Its version.</param>
 /// <param name="ClockReset">Whether the clock guard started again from the current time.</param>
-internal sealed record ImportedLicence(string LicenceId, int Version, bool ClockReset);
+/// <param name="Online">Whether it has to check in with the portal.</param>
+internal sealed record ImportedLicence(string LicenceId, int Version, bool ClockReset, bool Online);
 
 /// <summary>
 /// Imports a <c>.wplic</c> document (spec LIC §9). The text is untrusted. A refused document changes nothing; an accepted
@@ -175,7 +176,7 @@ internal sealed class LicenceImporter(
             LicensingLog.ValidationFailed(logger, ex);
         }
 
-        return new ImportedLicence(payload.LicenceId, payload.Version, reset);
+        return new ImportedLicence(payload.LicenceId, payload.Version, reset, payload.Type == LicenceType.OnlineValidated);
     }
 
     private DateTimeOffset? IssuedAt(LicenceRecord row) =>
