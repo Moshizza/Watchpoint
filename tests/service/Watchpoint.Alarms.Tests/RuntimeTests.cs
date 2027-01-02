@@ -108,6 +108,11 @@ internal sealed class FakeOperations(AlarmActionHandler handler, FakePartitions 
         var before = partitions.Records.Count;
         var answer = await partitions.RunAsync(partition, emitter => name == raises?.Name
             ? raises.Run(emitter, new PartitionOperation(id, request, recorded)) : handler.Run(emitter, new PartitionOperation(id, request, recorded)), ct);
+        if (answer is null)
+        {
+            throw new PipelineException(PipelineErrors.OperationNotYet());
+        }
+
 
         // As the worker: it appends what was emitted, and then says what was refused.
         var refused = partitions.Records.Skip(before).Where(r => LogRefuses(r.Kind)).ToList();
@@ -1087,7 +1092,7 @@ public sealed class SystemAlarmTests : AlarmRig
         public Task<bool> Raise(AutomationAlarm alarm) =>
             new AutomationAlarmHandler(_runtime, new FakeRights(), TimeProvider.System, _log).Run(
                 new FakeEmitter(AutomationAlarmHandler.PartitionOf(alarm), _t0, []),
-                new PartitionOperation(alarm.Id.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(alarm, AlarmJson.Info<AutomationAlarm>()))).Written.ShouldNotBeNull();
+                new PartitionOperation(alarm.Id.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(alarm, AlarmJson.Info<AutomationAlarm>())))!.Written.ShouldNotBeNull();
 
         public async Task StartAsync()
         {

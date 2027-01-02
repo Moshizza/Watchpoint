@@ -142,6 +142,14 @@ public sealed class CommandsTests : IDisposable
         (await refusal).Code.Value.ShouldBe(told);
     }
 
+    [Fact(DisplayName = "SCR_U_135: what went wrong for good is told at once, and that it may still happen")]
+    public async Task SCR_U_135_failed()
+    {
+        _site.Commands.Answer = (_, _) => throw new PipelineException(PipelineErrors.OperationFailed());
+        (await _site.RefusalAsync("commands.send", "Main entrance", "openable.open").WaitAsync(TimeSpan.FromSeconds(10), SiteHarness.Ct)).Code.Value.ShouldBe(ScriptErrors.ApiNotConfirmed);
+        _site.Commands.Requests.Count.ShouldBe(1);
+    }
+
     [Fact(DisplayName = "SCR_U_118: the log answers the second time: one command")]
     public async Task SCR_U_118_same_key()
     {

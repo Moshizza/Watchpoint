@@ -28,8 +28,8 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
 
     // Partition → the lease it is held under, and which load of its state it has. Another lease than the one here means that
     // another node may have had it in between; another load means that a stored snapshot replaced what was applied to it.
-    private readonly Dictionary<int, Hold> _live = [];
-    private readonly Dictionary<int, Hold> _gained = [];
+    private readonly ConcurrentDictionary<int, Hold> _live = [];
+    private readonly ConcurrentDictionary<int, Hold> _gained = [];
 
     // Partition → the last alarm record of the system stream shown of it. Set by the work on the partition itself: that work also runs when the round that
     // queued it has ended, and the next round reads the record again.
@@ -65,7 +65,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         {
             if (!(_live.TryGetValue(partition, out var lease) && Holds(partition, lease)))
             {
-                _live.Remove(partition);
+                _live.TryRemove(partition, out _);
                 if (_ownership.OwnsPartition(partition))
                 {
                     _gained[partition] = new Hold(_ownership.PartitionFence(partition), evaluators.Loads(partition));
@@ -131,7 +131,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
                 await partitions.RunLocalAsync(partition, () => _shown.AddOrUpdate(partition, position, (_, shown) => Math.Min(shown, position)), ct).ConfigureAwait(false);
             }
 
-            foreach (var held in (Dictionary<int, Hold>[])[_gained, _live])
+            foreach (var held in (ConcurrentDictionary<int, Hold>[])[_gained, _live])
             {
                 await RunAsync(held, partition, _ =>
                 {
@@ -145,6 +145,11 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
 
         AppliedSequence = position;
     }
+
+    /// <summary>Whether this node knows the system alarms of a partition it runs: what was in the stream when it gained the partition is read. Any thread.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>Whether it does.</returns>
+    public bool IsLive(int partition) => _live.TryGetValue(partition, out var hold) && Holds(partition, hold);
 
     /// <summary>Gets a value indicating whether other nodes can have system alarms.</summary>
     public bool Shared => _ownership.IsClustered;
@@ -324,7 +329,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     }
 
     /// <summary>Runs work on a partition that is in <paramref name="held"/>; when it is lost meanwhile, it leaves the set and nothing fails.</summary>
-    private async Task RunAsync(Dictionary<int, Hold> held, int partition, Func<IAlarmEmitter, int> work, CancellationToken ct)
+    private async Task RunAsync(ConcurrentDictionary<int, Hold> held, int partition, Func<IAlarmEmitter, int> work, CancellationToken ct)
     {
         if (!held.TryGetValue(partition, out var hold))
         {
@@ -356,7 +361,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
             }
         }
 
-        held.Remove(partition);
+        held.TryRemove(partition, out _);
     }
 
     private ReplayedRequests Replayed(int partition) => _replayed.GetOrAdd(partition, _ => new ReplayedRequests());

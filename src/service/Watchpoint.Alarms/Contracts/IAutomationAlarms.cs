@@ -32,7 +32,7 @@ public sealed record AutomationAlarm(
 public interface IAutomationAlarms
 {
     /// <summary>
-    /// Raises an alarm; in a cluster it waits until it is in the log, a single node shows it at once and the record follows. One that exists already, also closed in the last 24 hours, is not raised again. The failures of one
+    /// Raises an alarm. It is shown at once and the record follows; in a cluster the answer waits for the record, because another node may run the partition before. One that exists already, also closed in the last 24 hours, is not raised again. The failures of one
     /// automation are one alarm as long as it is open, and are counted.
     /// </summary>
     /// <param name="alarm">The alarm.</param>

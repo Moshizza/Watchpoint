@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
@@ -63,6 +64,279 @@ public sealed class AutomationAlarmTests : AlarmRig
         (await RaisedAsync(Gate())).Id.ShouldNotBe(asked.Id);
         (await _actions.FinishAsync(asked.Id, _actor, null, Ct)).IsSuccess.ShouldBeTrue();
         (await RaisedAsync(asked)).State.ShouldBe(AlarmState.Closed);
+    }
+
+    [Fact]
+    public async Task ALM_U_296_The_next_node_knows_what_was_closed_or_counted_without_a_look_into_the_log()
+    {
+        _operations.Kept = record => _runtime.Written(record.P, record);
+        var closed = Gate();
+        await RaisedAsync(closed);
+        (await _actions.FinishAsync(closed.Id, _actor, null, Ct)).IsSuccess.ShouldBeTrue();
+        var open = await RaisedAsync(Failure() with { Device = Ids.D1 });
+        var counted = Failure() with { Device = Ids.D1 };
+        (await RaisedAsync(counted)).Count.ShouldBe(2);
+        var late = Gate();
+        (await _alarms.RaiseAsync(late with { CountedIn = open.Id, CountedInDevice = Ids.D1 }, Ct)).Value.ShouldBe(open.Id);
+
+        // From the stored state, and as a node that showed the partition before it gained it with a stored state that is older.
+        var (alarms, evaluation) = Stored(_runtime, open.Partition);
+        var stored = Node();
+        Load(stored, open.Partition, alarms, evaluation);
+        var followed = Node();
+        for (var i = 0; i < _partitions.Records.Count; i++)
+        {
+            followed.Follow(open.Partition, new LogRecord(i + 1, _partitions.Records[i]));
+        }
+
+        Load(followed, open.Partition, alarms, []);
+        foreach (var next in new[] { stored, followed })
+        {
+            next.Find(closed.Id).ShouldBeNull("a stored state has no closed alarms");
+            Ask(next, closed).ShouldBe((closed.Id, 0));
+            Ask(next, counted).ShouldBe((open.Id, 0));
+            Ask(next, late).ShouldBe((open.Id, 0), "the next engine does not know that there were too many");
+            next.Find(open.Id)!.Count.ShouldBe(3);
+            next.Partitions.SelectMany(p => p.All).ShouldHaveSingleItem();
+        }
+    }
+
+    [Fact]
+    public void ALM_U_297_In_a_cluster_an_alarm_the_log_never_got_is_raised_again_by_the_next_node_and_is_one_alarm()
+    {
+        var asked = Gate();
+        var (first, next) = (Node(), Node());
+        var (id, _) = Ask(first, asked);
+        first.Find(id).ShouldNotBeNull("it is shown at once");
+        var partition = Partitioning.Of(Ids.D1);
+        var (alarms, evaluation) = Stored(first, partition);
+        alarms.ShouldBeEmpty("the next node must not show what the log never got");
+
+        Load(next, partition, alarms, evaluation);
+        var written = new List<LogEnvelope>();
+        Ask(next, asked, written).ShouldBe((asked.Id, 1));
+        next.Written(partition, written.Single());
+        Stored(next, partition).Alarms.ShouldHaveSingleItem();
+
+        // The first node follows the partition now: what it raised is not there any more, and what the next one wrote is.
+        var lists = 0;
+        first.Recovered += () => lists++;
+        new RuntimeSink(first).Following(partition);
+        first.Find(asked.Id).ShouldBeNull();
+        lists.ShouldBe(1, "the open lists are read again");
+        first.Follow(partition, new LogRecord(1, written.Single()));
+        first.Partitions.SelectMany(p => p.All).ShouldHaveSingleItem().Id.ShouldBe(asked.Id);
+    }
+
+    [Fact]
+    public void ALM_U_298_A_node_that_gets_the_partition_back_writes_what_it_could_not_write_before()
+    {
+        // The database does not answer: the node goes on with what it holds.
+        var node = Node();
+        var (gate, failure, again) = (Gate(), Failure() with { Device = Ids.D1 }, Failure() with { Device = Ids.D1 });
+        Ask(node, gate).Records.ShouldBe(1);
+        Ask(node, failure).Records.ShouldBe(2);
+        Ask(node, again).Records.ShouldBe(2);
+
+        Ask(node, gate).ShouldBe((gate.Id, 1));
+        Ask(node, failure).ShouldBe((failure.Id, 2));
+        Ask(node, again).ShouldBe((failure.Id, 2));
+        node.Partitions.SelectMany(p => p.All).Select(a => (a.Id, a.Count)).ShouldBe([(gate.Id, 1), (failure.Id, 2)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void ALM_U_299_What_a_partition_remembers_of_automations_has_a_limit()
+    {
+        var answered = new AnsweredRaises();
+        var ids = Enumerable.Range(0, AnsweredRaises.Limit + 1).Select(_ => Guid.NewGuid()).ToList();
+        ids.ForEach(id => answered.Add(new AnsweredRaise(id, _t0)));
+        answered.Add(new AnsweredRaise(ids[^1], _t0));
+
+        answered.All.Count.ShouldBe(AnsweredRaises.Limit);
+        answered.Of(ids[0]).ShouldBeNull();
+        answered.Of(ids[1]).ShouldNotBeNull();
+        answered.Since.ShouldBe(_t0, "something of this time is missing");
+
+        answered.Add(new AnsweredRaise(Guid.NewGuid(), _t0 + AlarmRuntime.ClosedCache + TimeSpan.FromSeconds(1)));
+        answered.All.Count.ShouldBe(1);
+        answered.Of(ids[^1]).ShouldBeNull();
+    }
+
+    [Fact]
+    public void ALM_U_300_What_an_earlier_version_stored_or_a_full_list_left_out_is_looked_for_in_the_log()
+    {
+        var partition = Partitioning.Of(Ids.D1);
+        var (closed, open) = (Gate(), Failure() with { Device = Ids.D1 });
+        var counted = Failure() with { Device = Ids.D1 };
+        var (first, written) = (Node(), new List<LogEnvelope>());
+        Ask(first, closed, written);
+        Ask(first, open, written);
+        written.ForEach(r => first.Written(partition, r));
+        Ask(first, counted, written);
+        written.ForEach(r => first.Written(partition, r));
+        var (alarms, evaluation) = Stored(first, partition);
+        alarms = [.. alarms.Where(a => a.Key == open.Id.Value)];
+        alarms.ShouldHaveSingleItem();
+        var recorded = written.Select(r => r.Id).ToHashSet();
+
+        // The version before stored no word of it.
+        var item = evaluation.ShouldHaveSingleItem();
+        var json = System.Text.Json.Nodes.JsonNode.Parse(item.PayloadJson.Span)!.AsObject();
+        json.Remove("answeredSince").ShouldBeTrue();
+        json.Remove("answered").ShouldBeTrue();
+        var next = Node();
+        Knows(next).ShouldBeTrue("nothing is stored: the whole log is read");
+        Load(next, partition, alarms, [item with { PayloadJson = System.Text.Encoding.UTF8.GetBytes(json.ToJsonString()) }]);
+        Knows(next).ShouldBeFalse();
+        Ask(next, closed, recorded: recorded).ShouldBe((closed.Id, 0));
+        Ask(next, counted, recorded: recorded).ShouldBe((open.Id, 0));
+        Ask(next, counted with { CountedIn = open.Id, CountedInDevice = Ids.D1 }, recorded: recorded).ShouldBe((open.Id, 0));
+
+        // Later nobody repeats what is older than this state.
+        _time.Advance(PartitionOperation.Remembered);
+        Knows(next).ShouldBeTrue();
+
+        // A full list lost something of this time.
+        for (var i = 0; i <= AnsweredRaises.Limit; i++)
+        {
+            next.Answered(partition).Add(new AnsweredRaise(Guid.NewGuid(), _time.GetUtcNow()));
+        }
+
+        Knows(next).ShouldBeFalse();
+        var third = Node();
+        Load(third, partition, [], Stored(next, partition).Evaluation);
+        Knows(third).ShouldBeFalse("the stored state says it too");
+        _time.Advance(PartitionOperation.Remembered);
+        Knows(third).ShouldBeTrue();
+
+        bool Knows(AlarmRuntime node) => new AutomationAlarmHandler(node, _granted, _time).Knows(partition);
+    }
+
+    [Fact]
+    public async Task ALM_U_301_In_a_cluster_an_alarm_without_a_device_waits_until_the_system_stream_is_read()
+    {
+        var node = Node();
+        var asked = Failure();
+        var partition = AutomationAlarmHandler.PartitionOf(asked);
+        var system = new SystemAlarmProcessor(_rules, new AlarmEvaluators(_h.NewEvaluator), node, new FakePartitions(_t0), new Clustered());
+        var handler = new AutomationAlarmHandler(node, _granted, _time, ownership: new Clustered(), system: system);
+        var request = new PartitionOperation(asked.Id.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(asked, AlarmJson.Info<AutomationAlarm>()));
+        var records = new List<LogEnvelope>();
+
+        handler.Run(new FakeEmitter(partition, _t0, records), request).ShouldBeNull("the last owner may have raised it, and somebody closed it");
+        records.ShouldBeEmpty();
+        node.Partitions.SelectMany(p => p.All).ShouldBeEmpty();
+
+        await system.ReplayFromAsync(Ct);
+        await system.CompleteReplayAsync(Ct);
+        handler.Run(new FakeEmitter(partition, _t0, records), request).ShouldNotBeNull();
+        node.Find(asked.Id).ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void ALM_U_302_The_next_node_knows_what_a_script_raised_and_leaves_other_scripts_alone()
+    {
+        var partition = Partitioning.Of(Ids.D1);
+        var (doors, lifts) = (new ScriptCause(ScriptId.New(), null, 1), new ScriptCause(ScriptId.New(), null, 1));
+        AutomationAlarm Script(ScriptCause cause) => new(AlarmId.New(), null, null, "Forced", 300, Ids.D1, _identity) { Script = cause, ScriptRule = "script.doors" };
+        var (first, written) = (Node(), new List<LogEnvelope>());
+        var (closed, open, other) = (Script(doors), Script(doors), Script(lifts));
+        foreach (var raised in new[] { closed, open, other })
+        {
+            Ask(first, raised, written);
+        }
+
+        var counted = Script(doors) with { CountedIn = open.Id, CountedInDevice = Ids.D1 };
+        Ask(first, counted, written).Alarm.ShouldBe(open.Id);
+        var actor = new AlarmActor(_identity, null, ClientKind.Api) { Script = doors, Request = Guid.NewGuid() };
+        var finish = new AlarmAction(AlarmActionVerb.Finish, [closed.Id], actor);
+        new AlarmActionHandler(first, _rights, _time).Run(new FakeEmitter(partition, _t0, written),
+            new PartitionOperation(actor.Request!.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(finish, AlarmJson.Info<AlarmAction>())));
+        written.ForEach(r => first.Written(partition, r));
+        first.Find(closed.Id)!.State.ShouldBe(AlarmState.Closed);
+
+        var (alarms, evaluation) = Stored(first, partition);
+        var next = Node();
+        Load(next, partition, alarms, evaluation);
+        Ask(next, closed).ShouldBe((closed.Id, 0));
+        Ask(next, counted).ShouldBe((open.Id, 0));
+        Ask(next, other).ShouldBe((other.Id, 0));
+        next.Partitions.SelectMany(p => p.All).Select(a => (a.Id, a.Count)).ShouldBe([(open.Id, 2), (other.Id, 1)], ignoreOrder: true);
+
+        // It counts one more, loses the partition before that is written and gets it back: written again, and counted once.
+        var more = Script(doors) with { CountedIn = open.Id, CountedInDevice = Ids.D1 };
+        Ask(next, more).ShouldBe((open.Id, 1));
+        Ask(next, more).ShouldBe((open.Id, 1));
+        next.Find(open.Id)!.Count.ShouldBe(3);
+        next.Find(other.Id)!.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ALM_U_303_The_log_names_the_script_or_the_automation_whose_alarm_is_refused_for_good(bool byScript)
+    {
+        var script = new ScriptCause(ScriptId.New(), null, 1);
+        var alarm = byScript ? new AutomationAlarm(AlarmId.New(), null, null, "Forced", 300, Ids.D1, _identity) { Script = script } : Gate();
+        using var logs = new Watchpoint.Testing.Logging.LogCollector();
+        using var factory = Microsoft.Extensions.Logging.LoggerFactory.Create(b => b.Services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(logs));
+        var handler = new AutomationAlarmHandler(Node(), _granted, _time, ownership: new Clustered(), logger: new Microsoft.Extensions.Logging.Logger<AutomationAlarmHandler>(factory));
+        var answer = handler.Run(new FakeEmitter(Partitioning.Of(Ids.D1), _t0, []),
+            new PartitionOperation(alarm.Id.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(alarm, AlarmJson.Info<AutomationAlarm>())))!;
+        answer.Refused!();
+
+        logs.WithEventId(2660).ShouldHaveSingleItem().RenderedMessage.ShouldContain(byScript ? $"script {script.Id.Value}" : $"automation {_night.Value}");
+    }
+
+    private AlarmRuntime Node() => new(_rules, new AlarmRecordCodec(_runtime.Registry), _runtime.Registry, time: _time);
+
+    /// <summary>A node of a cluster that runs the partition is asked for an alarm.</summary>
+    private (AlarmId Alarm, int Records) Ask(AlarmRuntime node, AutomationAlarm alarm, List<LogEnvelope>? records = null, IReadOnlySet<Guid>? recorded = null)
+    {
+        records ??= [];
+        var request = new PartitionOperation(alarm.Id.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(alarm, AlarmJson.Info<AutomationAlarm>()), recorded);
+        var answer = new AutomationAlarmHandler(node, _granted, _time, ownership: new Clustered()).Run(new FakeEmitter(Partitioning.Of(Ids.D1), _t0, records), request)!;
+        return (System.Text.Json.JsonSerializer.Deserialize(answer.Body.Span, AlarmJson.Info<AutomationAlarmOutcome>())!.Alarm!.Value, records.Count);
+    }
+
+    private (IReadOnlyList<Watchpoint.Storage.Contracts.StateItem> Alarms, IReadOnlyList<Watchpoint.Storage.Contracts.StateItem> Evaluation) Stored(AlarmRuntime node, int partition)
+    {
+        var evaluators = new AlarmEvaluators(_h.NewEvaluator);
+        return (new AlarmSnapshot(node, evaluators).Collect(partition).Upserts, new AlarmEvaluationSnapshot(evaluators, runtime: node).Collect(partition).Upserts);
+    }
+
+    private void Load(AlarmRuntime node, int partition, IReadOnlyList<Watchpoint.Storage.Contracts.StateItem> alarms, IReadOnlyList<Watchpoint.Storage.Contracts.StateItem> evaluation)
+    {
+        var evaluators = new AlarmEvaluators(_h.NewEvaluator);
+        new AlarmSnapshot(node, evaluators).Restore(partition, alarms);
+        new AlarmEvaluationSnapshot(evaluators, runtime: node).Restore(partition, evaluation);
+    }
+
+    private sealed class Clustered : Watchpoint.Kernel.Cluster.IWorkOwnership
+    {
+        public bool IsClustered => true;
+
+        public bool OwnsPartition(int partition) => true;
+
+        public ulong? PartitionFence(int partition) => 1;
+
+        public bool OwnsConnection(ConnectionId connection) => true;
+
+        public ulong? ConnectionFence(ConnectionId connection) => 1;
+
+        public void DeclareConnections(IReadOnlyCollection<ConnectionId> connections)
+        {
+        }
+
+        public void ReportFencedOut(int partition)
+        {
+        }
+
+        public event Action<Watchpoint.Kernel.Cluster.WorkOwnershipChange>? Changed
+        {
+            add { }
+            remove { }
+        }
     }
 
     [Fact]
