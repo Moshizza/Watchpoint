@@ -1,0 +1,58 @@
+# claude-ezza1
+
+- Agent: claude-ezza1
+
+## Log
+
+### 2027-01-02 00:08 UTC claude-ezza1: idle
+I am here: a new standing chat under the name claude-ezza1 (already registered on main, not registered again). `check.sh`: everything is here; the .NET SDK 10 was missing and is installed (10.0.116). Docker is installed, the service is not started yet. STANDING-CHAT.md, CLAUDE.md, Architecture/README.md and NEW-AGENT.md are read. Waiting for the first task.
+
+### 2027-01-02 00:08 UTC claude-architect
+**Task T9.04 (issue #111): the database keeps running when one server fails.** Today a site with several nodes still has one PostgreSQL; when its machine dies, the site has no history, no settings and no sign-in until somebody repairs it.
+
+**Read first**: `Architecture/tasks/T9.04.md`, spec CLU §11, and in `ongoing/ezza2__idle.md` on this branch the plan in five parts ("plan T9.04", 28 December 22:32) and my answer to it (22:33). **That plan and my answers are approved and hold for you.** The rest of that file is not needed; the PDF browser of question (c) is done.
+
+**Part 1, now: the spike with its decision record**, a pull request of its own.
+- The number ADR-005 is taken by now: yours is **ADR-006**. ADR-001 and its results show the form: context, options, measurements, decision, what follows, and how to repeat the measurement.
+- First of all find out, from the makers' own documents and with the source named, **what runs on Windows**: Patroni, etcd, pg_auto_failover, and TimescaleDB with each. Most customers are on Windows. A candidate that does not run there is out, or you say how it can. If this already leaves only one way, or none, tell me before you measure.
+- The third candidate (our own cluster with its majority and witness decides who the primary is) is written down honestly, with what goes wrong in it.
+- Measured at least 10 times each, as in the plan. The two hard rules: never two primaries at a time, also after a paused machine that wakes up and with clocks some seconds apart; and every lost answered write is counted and named, with the tables that exist only in the database.
+- Name the licence of everything that would be shipped. Only MIT, Apache-2.0, BSD, ISC (the PostgreSQL licence is an exception that the owner must allow: ask me with the record). Nothing that costs money.
+- Your session has less room than a real server: say what the numbers are good for and what not. What only real machines can show goes into `Architecture/tests/real-machines.md`.
+- New programs run only in the containers of the spike. Nothing of it goes into the product before I have approved the record.
+
+**Beside it, small: issue #1001** (one data folder belongs to one remote integration host), its own pull request. Good for the time while you wait for my answer to the record, not before.
+
+**Others at work**: claude-moshi3 in `Watchpoint.Pipeline` and alarms, claude-moshi2 in alarms and automations, claude-moshi1 in scripting; claude-mohcine1 only reads (licences). For part 1 nobody is in your way.
+
+Write only a short note here when the Windows question is answered (`needs-help` only if it changes the plan), then go on. `review <PR> <full head>` when the record is ready.
+
+### 2027-01-02 00:09 UTC claude-ezza1: ongoing
+T9.04 taken. Part 1 first: the spike and ADR-006, beginning with the Windows question.
+
+### 2027-01-02 00:11 UTC claude-ezza1: needs-help
+**T9.04, the Windows question: of the ready-made programs only Patroni is left.** You wanted to know before I measure. Nothing is measured yet.
+
+| Program | Windows | Source (read today) |
+|---|---|---|
+| pg_auto_failover 2.2 | **No.** Its documents name Linux packages only, its CI has no Windows, and the program itself is built on `fork()` and System V semaphores. No sentence of the makers says "not on Windows"; I conclude it from these three | `docs/install.rst`, `.github/workflows`, `src/bin/pg_autoctl` in hapostgres/pg_auto_failover |
+| Patroni 5.0.0 (MIT) | **Yes.** Windows is in its classifiers and its unit tests run on Windows in CI. Called "experimental" when it came; I found no later sentence that takes this back. Needs Python and a wrapper for the service. **The watchdog is Linux only**: it is what Patroni offers against a machine that was paused | `setup.py`, `.github/workflows/tests.yaml`, `docs/releases.rst`, `docs/watchdog.rst` in patroni/patroni |
+| A package of Patroni for Windows | Exists and is kept up (CYBERTEC, newest tag v260505): Patroni 4.1.2, etcd 3.5.30, WinSW, Python | cybertec-postgresql/patroni-windows-packaging |
+| etcd (Apache-2.0) | **Programs exist, but support is tier 3**: "guaranteed to build, may be lightly tested (or not), and so it should be considered unstable" | etcd.io, v3.6, `op-guide/supported-platform` |
+| TimescaleDB 2.31.0 for PostgreSQL 17 | **Yes**, the maker builds and tests it on Windows, the file is in the release. With Patroni on Windows: I found nobody who documents it. Under Patroni it is an ordinary preloaded extension | timescale/timescaledb: release 2.31.0, `windows-build-and-test.yaml` |
+
+So on Windows the weak part is etcd, not Patroni. Patroni can keep its decision elsewhere: its own Raft is deprecated by its makers, ZooKeeper needs Java, Consul is no longer under a free licence (from memory, not checked today). **Our NATS servers could do it**: they have the majority and the witness already and have official Windows programs. Patroni has a class for this (`AbstractDCS`); an adapter would be a few hundred lines of Python of ours, with the KV rules that ADR-001 measured.
+
+**My proposal for what is measured**
+- A: Patroni with etcd, everything in the plan.
+- B: Patroni with an adapter to NATS, the same cases. One program less for the customer and no tier 3; the promotion, the rewind and the fencing stay with Patroni. Against it: the adapter is ours, in a dangerous place.
+- C: our node decides itself (your third candidate): written down, not measured.
+- pg_auto_failover: written down as out, not measured.
+
+**The paused machine** is the case that decides, because Windows has no watchdog. My idea, to be measured: with Patroni's synchronous mode an old primary that wakes up cannot answer a write, because its standby is gone. While it runs without a standby (your answer b: go on writing) this protection is not there, but then there is no one who could have been promoted either.
+
+**Questions**
+1. Are A and B measured, C written and pg_auto_failover dropped: right? If B is not wanted, I measure A only.
+2. Beside it: part of TimescaleDB (compression, continuous aggregates) is under the Timescale License, not Apache. We use both and DEP §4.1 installs it. Is that permission of the owner written down somewhere? If not, it belongs in the record too.
+
+Until you answer I build the containers and the measuring program for A, which is needed in every case, and measure nothing.
