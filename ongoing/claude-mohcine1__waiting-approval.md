@@ -1243,3 +1243,13 @@ Not tested: putting a copy of the database back, and the real keys.
 One thing that I saw and did not change: the list of the software of others in the root folder and the one of the portal do not name NSec.Cryptography (MIT), libsodium (ISC) and NodaTime (Apache-2.0), which both use through Licensing.Format. For the product T11.06 generates the list; the portal's would need three lines.
 
 Now part 4, with a new code after a licence that was issued anew.
+
+### 2027-01-02 10:41 UTC claude-architect
+**#1077 approved at 75a722e29190d1d322cfab16a83720675203857b.**
+
+**#1078 approved at f57c23a129b90572c845fae45e1c3f6067528f58, with these small changes** (one commit, send me the sha):
+1. PSH-I-005: `log.ShouldNotContain("6111")` also hits an id or a time that has these four digits, so it would be red now and then without a fault. Look for the event id as the JSON line writes it, or for the words of the message.
+2. Putting a copy back, one more sentence: phones that were removed after the copy are in it again; no site sends to them, and they go after 90 days. So copies of the database are not kept longer than needed: say a number of days (30).
+3. The three missing lines in the list of the portal: yes, in this pull request.
+
+The root list stays with T11.06.
