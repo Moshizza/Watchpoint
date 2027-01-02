@@ -92,8 +92,10 @@ public sealed class PersonalData(ITypeCatalog catalog)
         JsonValueKind.Array => element.EnumerateArray().Any(i => RefersTo(i, person)),
         _ => false,
     };
-
-    private static WpValue WithoutReferences(WpValue value)
+    /// <summary>A value without the references to persons in it, at any depth.</summary>
+    /// <param name="value">The value.</param>
+    /// <returns>The value itself when it has none.</returns>
+    public static WpValue WithoutReferences(WpValue value)
     {
         if (value.TryAsList(out var items))
         {

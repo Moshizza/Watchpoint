@@ -1,4 +1,5 @@
 using JournalEvent = Watchpoint.Events.Contracts.JournalEvent;
+using Watchpoint.Events.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
@@ -8,7 +9,7 @@ using Watchpoint.Pipeline.Contracts;
 namespace Watchpoint.Events.Internal.Live;
 
 /// <summary>Projects log records straight to journal events for the live topic (spec EVT §8).</summary>
-internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSourceResolver sources, PersonalData personalData)
+internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSourceResolver sources, PersonalData personalData) : IEventProjector
 {
     /// <summary>Whether a record kind is part of the journal.</summary>
     /// <param name="kind">The record kind.</param>
@@ -18,6 +19,8 @@ internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSou
         kind is RecordKinds.Event or HistoryRecordKinds.SysEvent or HistoryRecordKinds.OperatorNote
         || (kind.StartsWith("alarm.", StringComparison.Ordinal) && kind != HistoryRecordKinds.AlarmNotificationStatus)
         || kind.StartsWith("command.", StringComparison.Ordinal);
+
+    JournalEvent? IEventProjector.Project(LogRecord record) => Project(record);
 
     /// <summary>Projects a record.</summary>
     /// <param name="record">The record.</param>

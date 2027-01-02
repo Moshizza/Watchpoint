@@ -1,0 +1,160 @@
+using System.Globalization;
+using System.Text.Json;
+using Google.Protobuf;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Events.Contracts;
+using Watchpoint.Federation.Contracts;
+using Watchpoint.Federation.Protocol;
+using Watchpoint.History.Contracts;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
+using Watchpoint.Rights.Contracts;
+using Watchpoint.State.Contracts;
+
+namespace Watchpoint.Federation.Internal.Child;
+
+/// <summary>What this site knows, as <see cref="Outgoing"/> reads it.</summary>
+internal sealed record SiteData(
+    ILogRecordTypeRegistry Records, IEventProjector Events, ISystemEventCatalogue SystemEvents, IAlarmQuery Alarms, IAlarmHistoryReader AlarmRules, IRegistryReader Registry,
+    PersonalData Personal, IUserDirectory Users, IRightsEvaluator Rights, LocalSite Site);
+
+/// <summary>
+/// The only place where something of this site becomes an item for another one (spec FED §6, §7): the filter of the link and the rights of its identity decide whether, and
+/// personal data goes along only when both allow it. What no rule names stays here.
+/// </summary>
+internal sealed class Outgoing(SiteData data, FederationFilter filter, Sight sight)
+{
+    private const int MaxText = 2_000;
+
+    public FederationFilter Filter => filter;
+
+    public Sight Sight => sight;
+
+    /// <summary>The item of a record of the log, or <see langword="null"/> when it does not leave the site.</summary>
+    public Item? Of(LogRecord record)
+    {
+        var kind = record.Envelope.Kind;
+        return kind.StartsWith("alarm.", StringComparison.Ordinal)
+            ? HistoryRecordKinds.AlarmKinds.Contains(kind) ? Alarm(record) : null
+            : kind is RecordKinds.Event or HistoryRecordKinds.SysEvent or HistoryRecordKinds.OperatorNote ? Event(record) : null;
+    }
+
+    /// <summary>An alarm as it is open now.</summary>
+    public Item? Of(Alarm alarm)
+    {
+        var device = alarm.Source.Device?.Value;
+        if (!FilterRules.Lets(filter.Alarms, alarm.RuleId.Value, alarm.Priority) || !sight.Alarm(device, alarm.Priority))
+        {
+            return null;
+        }
+
+        var (key, args) = Title(alarm.Title, alarm.RuleKey, device);
+        return Make(ItemKinds.Alarm, alarm.Id.Value, alarm.LastOccurrenceAt, new AlarmDocument(
+            alarm.Id.Value, "open", alarm.RuleId.Value, alarm.RuleKey, data.AlarmRules.RuleName(alarm.RuleKey), Enum.Parse<AlarmHistoryState>(alarm.State.ToString()), alarm.Priority, alarm.Count, key, args,
+            device, alarm.RaisedAt, alarm.LastOccurrenceAt, alarm.AcknowledgedAt, Operator(alarm.AcknowledgedBy?.Value, device), alarm.ResolvedAt, alarm.ClosedAt, Operator(alarm.ClosedBy?.Value, device),
+            null, null, alarm.EscalationLevel));
+    }
+
+    /// <summary>The state of a device.</summary>
+    public Item? Of(DeviceState state)
+    {
+        if (filter.States is null || state.Kind != EntityKind.Device || !sight.Device(DeviceId.From(state.EntityId)))
+        {
+            return null;
+        }
+
+        var properties = new Dictionary<string, PropertyDocument>(StringComparer.Ordinal);
+        foreach (var (path, property) in state.Properties.Where(p => FilterRules.Lets(filter.States, p.Key.Value)))
+        {
+            var value = property.Value is { } v && !SeesPersonal(state.EntityId) ? data.Personal.Clear(state.Type, path, v) : property.Value;
+            properties[path.Value] = new PropertyDocument(value, state.ServerUnavailable ? Quality.Stale : property.Quality, property.SourceTime ?? property.ReceivedTime);
+        }
+
+        return Make(ItemKinds.State, state.EntityId, state.UpdatedAt, new StateDocument(
+            state.EntityId, state.Summary.State, state.Summary.UnderlyingState, state.Health.Connectivity, state.Health.Faults, state.ServerUnavailable, properties, state.UpdatedAt));
+    }
+
+    /// <summary>A device with its place: without the notes, addresses and fields that people wrote.</summary>
+    public Item? Of(Device device, DateTimeOffset at) => !sight.Device(device.Id) ? null : Make(ItemKinds.Device, device.Id.Value, at, new DeviceDocument(
+        device.Id.Value, device.DisplayName?.Default ?? device.VendorName, device.Type.Id.Value, device.Type.Version.ToString(), device.LocationId.Value, device.Enabled, device.Maintenance));
+
+    public Item? Of(Location location, DateTimeOffset at) => !sight.Location(location.Id) ? null : Make(ItemKinds.Location, location.Id.Value, at, new LocationDocument(
+        location.Id.Value, location.ParentId?.Value, location.Name, JsonNamingPolicy.CamelCase.ConvertName(location.Kind.ToString()), location.SortOrder));
+
+    public Item Make<T>(string kind, Guid id, DateTimeOffset at, T document)
+    {
+        var item = new Item { Kind = kind, Id = id.ToString("D"), At = at.ToUnixTimeMilliseconds(), Document = ByteString.CopyFrom(Documents.Write(document)) };
+        item.SitePath.Add(data.Site.Id.Value.ToString("D"));
+        return item;
+    }
+
+    private Item? Alarm(LogRecord record)
+    {
+        var e = record.Envelope;
+        var body = record.BodyAs<AlarmTransitionBody>(data.Records);
+        if (!FilterRules.Lets(filter.Alarms, body.RuleId, body.Priority) || !sight.Alarm(body.SourceId, body.Priority))
+        {
+            return null;
+        }
+
+        // The title of an alarm that is over is not in its records: the name of its rule stands for it.
+        var title = data.Alarms.Get(AlarmId.From(body.Id)).TryGetValue(out var alarm, out _) ? alarm.Title : null;
+        var (key, args) = Title(title, body.RuleKey, body.SourceId);
+        var text = SeesPersonal(body.SourceId) ? body.Report ?? Detail(body, "text") ?? Detail(body, "reason") : null;
+        return Make(ItemKinds.Alarm, e.Id, e.Ts, new AlarmDocument(
+            body.Id, e.Kind["alarm.".Length..], body.RuleId, body.RuleKey, data.AlarmRules.RuleName(body.RuleKey), body.EffectiveState, body.Priority, body.Count, key, args, body.SourceId, body.RaisedAt,
+            body.LastOccurrenceAt, body.AcknowledgedAt, Operator(body.AcknowledgedBy, body.SourceId), body.ResolvedAt, body.ClosedAt, Operator(body.ClosedBy, body.SourceId),
+            Operator(body.Actor?.User, body.SourceId), Cut(text), body.EscalationLevel));
+    }
+
+    private Item? Event(LogRecord record)
+    {
+        if (data.Events.Project(record) is not { } e || !FilterRules.Lets(filter.Events, e.Kind, e.Severity) || !sight.Event(e.Source))
+        {
+            return null;
+        }
+
+        var device = e.Source is { IsServer: false } source ? source.EntityId : (Guid?)null;
+        IReadOnlyDictionary<string, WpValue> payload = e.Payload;
+        var args = e.Title.Args;
+        IReadOnlyList<string> personal = e.PersonalDataFields;
+        if (!SeesPersonal(device))
+        {
+            // A note is free text; a field that says whom a system event is about can be a person.
+            HashSet<string> hidden = [.. personal, .. PersonalData.References, .. data.SystemEvents.Find(e.Kind)?.SubjectFields ?? []];
+            payload = e.Category == EventCategory.Operator
+                ? new Dictionary<string, WpValue>()
+                : e.Payload.Where(p => !hidden.Contains(p.Key)).ToDictionary(p => p.Key, p => PersonalData.WithoutReferences(p.Value), StringComparer.Ordinal);
+            args = args.Where(a => a.Key == "device" && device is not null ? !e.Payload.ContainsKey("device") || !hidden.Contains("device") : payload.ContainsKey(a.Key)).ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal);
+            personal = [];
+        }
+
+        return Make(ItemKinds.Event, e.Id, e.ReceivedTime, new EventDocument(
+            e.Id, e.Kind, e.Category, e.Severity, e.SourceTime, e.ReceivedTime,
+            e.Source is { } s ? new SourceDocument(s.EntityId, s.IsServer, s.DisplayName, s.TypeId, s.LocationId?.Value, s.LocationNames) : null,
+            e.Origin is { Type: RecordOriginType.User, Id: var user } ? Operator(user, device) : null, e.Title.Key, Texts(args), payload, personal));
+    }
+
+    private bool SeesPersonal(Guid? device) => filter.PersonalData && sight.Personal(device);
+
+    private OperatorDocument? Operator(Guid? user, Guid? device) => user is not { } id ? null
+        : new OperatorDocument(SeesPersonal(device) && data.Users.Get(UserId.From(id)).TryGetValue(out var known, out _) ? known.DisplayName : null);
+
+    /// <summary>The title an alarm is shown with. The name can be a text that an automation made of an event, and the other arguments come from the event itself.</summary>
+    private (string Key, IReadOnlyDictionary<string, string> Args) Title(Message? title, string rule, Guid? device) => title is not null && SeesPersonal(device)
+        ? (title.Key, Texts(title.Args))
+        : ("alarms.title", new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = data.AlarmRules.RuleName(rule)?.Default ?? rule });
+
+    private static Dictionary<string, string> Texts(IReadOnlyDictionary<string, object?> args) => args.Where(a => a.Value is not null)
+        .ToDictionary(a => a.Key, a => Cut(Convert.ToString(a.Value, CultureInfo.InvariantCulture))!, StringComparer.Ordinal);
+
+    private static string? Detail(AlarmTransitionBody body, string name) =>
+        body.Detail is { ValueKind: JsonValueKind.Object } detail && detail.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    private static string? Cut(string? text) => text is { Length: > MaxText } ? text[..MaxText] : text;
+}
