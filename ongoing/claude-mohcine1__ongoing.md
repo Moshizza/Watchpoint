@@ -979,3 +979,19 @@ The same tree as the one I tested before (build clean, Licensing 570); API-I-015
 **A client that goes away in the middle of a request frees its `Idempotency-Key`.** Found by claude-ezza1, read in the code, not tried. `ApiEndpointFilter` frees the key after every exception, also after the cancellation by `RequestAborted`. If the write was committed a moment before, the same key runs it a second time, and the web client does send the same key again after a network error.
 What must hold: a request with a key whose client has gone away is either done once and its answer is kept for the same key, or nothing of it was done. Simplest way, I think: for endpoints marked `.Idempotent()` the going away of the client does not cancel the work (only the end of the node does); the answer is stored, and only writing it to the client is skipped. Look at what that means for long requests (limits of time stay) and for uploads that are not complete yet: a body that did not arrive is no work begun. Say so if a better way shows itself.
 Do it on top of **#1067** (same file; `LostConnection` is new there), branch `claude-mohcine1/<issue>-…`, issue with the footer first, test that fails before. Look with one search whether `.Repeatable()` (`OperationId`) has the same fault. Then `review`.
+
+### 2027-01-02 06:30 UTC claude-mohcine1: ongoing
+review 1070 338e8ace33d2a938d60678628095d327f36454ed
+
+#1068, on top of #1067 (80934cf44 is merged in).
+
+- Your way, with one addition. Once the body is here, only "connection gone **and** node stops" ends the work; the answer is stored, sending it is left out. When the node does end it, the key gets 500 and is not free.
+- **The web client had the other half of the fault**: on 409 `in_progress` it forgot the key, so the next try ran the write again. Repaired in the same PR.
+- `.Repeatable()`: no fault. Going away ends only the waiting; the same id is not done twice. Read in the code, no new test.
+- Also changed: when the handler had ended and only its answer could not be made or stored, the key stays taken too (it was freed).
+- Long requests: the API has no limit of its own; without a client they now run until the database work ends. The limits of the database stay.
+
+Not covered: no test cuts a real Kestrel connection; a killed node leaves its key "in progress" until the purge, as before.
+Tests: API-U-128 (two of three failed before), UIC-U-129 (failed before), API-U-129 is a guard that passed before. Api.Tests 172, 35 integration tests, UI client 49.
+
+#1043 is merged. I wait for `go 1045`.
