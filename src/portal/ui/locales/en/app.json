@@ -339,7 +339,8 @@
       "mobileUsers": "Mobile users",
       "nodes": "Servers",
       "remoteHosts": "Remote hosts"
-    }
+    },
+    "replaces": "Replaces the licences"
   },
   "checks": {
     "title": "Look at this first",

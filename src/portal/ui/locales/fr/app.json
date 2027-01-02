@@ -339,7 +339,8 @@
       "mobileUsers": "Utilisateurs mobiles",
       "nodes": "Serveurs",
       "remoteHosts": "Hôtes distants"
-    }
+    },
+    "replaces": "Remplace les licences"
   },
   "checks": {
     "title": "À regarder d’abord",

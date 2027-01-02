@@ -357,6 +357,7 @@ function LicenceOf({ view, draft }: { view: View; draft: Draft }) {
           [t(draft.model.kind === 'perpetual' ? 'licence.supportUntil' : 'licence.until'), format.day(until)],
           [t('review.type'), draft.type && t(`review.types.${draft.type}`)],
           [t('orders.countries'), draft.countries?.map((country) => format.country(country)).join(', ')],
+          [t('review.replaces'), draft.replaces.join(', ') || undefined],
         ]}
       />
       <Table

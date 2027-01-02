@@ -54,6 +54,23 @@ public class LicenceDocumentTests
     }
 
     [Fact]
+    public void LIC_U_321_The_licences_that_one_replaces_are_read_and_written_and_a_licence_without_them_stays_as_it_was()
+    {
+        LicencePayload? Read(string extra) => LicenceDocument.Parse(LicenceFixtures.SignedDocument(LicenceFixtures.PayloadJson(extra: extra)), LicenceFixtures.Trusted)
+            .TryGetValue(out var document, out _) ? document.Payload : null;
+
+        var with = Read(""","replaces":["LIC-2026-000001","LIC-2026-000002"]""")!;
+        with.Replaces.ShouldBe(["LIC-2026-000001", "LIC-2026-000002"]);
+        LicenceFile.ReadPayload(LicenceFile.Canonical(with))!.Replaces.ShouldBe(with.Replaces);
+
+        var without = Read("")!;
+        without.Replaces.ShouldBeNull();
+        LicenceFile.Canonical(without).ShouldNotContain("replaces");
+        Read(""","replaces":"LIC-2026-000001" """).ShouldBeNull();
+        Read(""","replaces":[null]""").ShouldBeNull();
+    }
+
+    [Fact]
     public void LIC_U_232_The_key_of_a_chip_is_read_and_written_and_a_licence_without_one_stays_as_it_was()
     {
         var key = NodeFootprint.ChipKeyOf([1, 2, 3]);

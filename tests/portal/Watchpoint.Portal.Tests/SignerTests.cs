@@ -25,6 +25,7 @@ public sealed partial class SignerTests
     {
         string? Refused(LicencePayload payload) => SigningPolicy.Check(LicenceFile.Canonical(payload), _now).Refused;
         Refused(Good).ShouldBeNull();
+        Refused(Good with { Replaces = ["LIC-2026-000777", "LIC-2026-000778"] }).ShouldBeNull();
         Refused(Good with { Partner = null, Constraints = new LicenceConstraints() }).ShouldBeNull();
         Refused(Good with { IssuedAt = _now.AddMinutes(5) }).ShouldBeNull();
         var few = new Footprint(1, new Dictionary<string, string?> { ["board"] = "a", ["cpu"] = "b", ["os"] = null });
@@ -37,7 +38,8 @@ public sealed partial class SignerTests
             (Good with { Site = new("x", "") }, "site"), (Good with { Nodes = [] }, "nodes"), (Good with { Nodes = [new("n", few)] }, "nodes"),
             (Good with { Nodes = [new("n", Good.Nodes[0].Footprint with { V = 2 })] }, "nodes"), (Good with { Edition = "gold" }, "edition"),
             (Good with { Quotas = Good.Quotas with { DeviceUnits = -1 } }, "quotas"), (Good with { Quotas = Good.Quotas with { Nodes = null } }, "quotas"),
-            (Good with { Features = ["a", "a"] }, "features"), (Good with { Features = [""] }, "features"), (Good with { Constraints = new(null, []) }, "constraints"),
+            (Good with { Replaces = ["LIC-1"] }, "replaces"), (Good with { Replaces = [Good.LicenceId] }, "replaces"), (Good with { Replaces = [] }, "replaces"),
+            (Good with { Replaces = ["LIC-2026-000777", "LIC-2026-000777"] }, "replaces"), (Good with { Features = ["a", "a"] }, "features"), (Good with { Features = [""] }, "features"), (Good with { Constraints = new(null, []) }, "constraints"),
         })
         {
             Refused(payload).ShouldBe(field);

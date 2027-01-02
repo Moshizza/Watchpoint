@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
@@ -109,6 +110,77 @@ public sealed class LicenceImporterTests : IDisposable
         earlier.Error.Code.Value.ShouldBe(LicensingErrors.Superseded);
         earlier.Error.Args["version"].ShouldBe(3);
         (await _node.Importer.ImportAsync(Licence("LIC-A", version: 3), _user, Ct)).ShouldBeSuccess();
+    }
+
+    [Fact]
+    public async Task LIC_U_322_A_replaced_licence_is_refused_and_the_newest_one_never()
+    {
+        static string Issued(string id, int day, int version = 1, params string[] replaces) => LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(
+            licenceId: id, version: version, issuedAt: $"2026-01-0{day}T10:00:00Z", replaces: replaces));
+        Task<Result<ImportedLicence>> ImportAsync(string licence) => _node.Importer.ImportAsync(licence, _user, Ct);
+        async Task RefusedAsync(string licence, string by)
+        {
+            var refused = await ImportAsync(licence);
+            refused.IsSuccess.ShouldBeFalse();
+            (refused.Error.Code.Value, refused.Error.Args["by"]).ShouldBe((LicensingErrors.Replaced, by));
+        }
+
+        _node.Time.Advance(TimeSpan.FromDays(10));
+        var (first, second, third) = (Issued("LIC-A", 2), Issued("LIC-B", 3, 1, "LIC-A"), Issued("LIC-C", 4, 1, "LIC-B", "LIC-C"));
+        (await ImportAsync(first)).ShouldBeSuccess();
+        (await ImportAsync(second)).ShouldBeSuccess();
+        await RefusedAsync(first, "LIC-B");
+        (await ImportAsync(second)).ShouldBeSuccess();
+
+        // Over two renewals, of which the last one names only the one before.
+        (await ImportAsync(third)).ShouldBeSuccess();
+        await RefusedAsync(first, "LIC-B");
+        await RefusedAsync(second, "LIC-C");
+        (await ImportAsync(third)).ShouldBeSuccess();
+
+        // The licences are gone from the database: the record of the site still knows.
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            await db.Licences.ExecuteDeleteAsync(Ct);
+        }
+
+        await RefusedAsync(first, "LIC-B");
+        await RefusedAsync(second, "LIC-C");
+        (await ImportAsync(third)).ShouldBeSuccess();
+
+        // A number that is used again, for a licence issued later, is the newest one.
+        (await ImportAsync(Issued("LIC-A", 5, 2, "LIC-C"))).ShouldBeSuccess();
+        await RefusedAsync(third, "LIC-A");
+    }
+
+    [Fact]
+    public async Task LIC_U_323_What_the_last_licence_replaces_is_also_known_when_an_older_version_imported_it()
+    {
+        // That version stored the licence, and did not read the field.
+        (await _node.Importer.ImportAsync(Licence("LIC-B", issuedAt: "2026-01-03T10:00:00Z"), _user, Ct)).ShouldBeSuccess();
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            var row = await db.Licences.AsTracking().SingleAsync(Ct);
+            row.Document = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(licenceId: "LIC-B", issuedAt: "2026-01-03T10:00:00Z", replaces: ["LIC-A"]));
+            await db.SaveChangesAsync(Ct);
+        }
+
+        var refused = await _node.Importer.ImportAsync(Licence("LIC-A"), _user, Ct);
+
+        refused.Error.Code.Value.ShouldBe(LicensingErrors.Replaced);
+    }
+
+    [Fact]
+    public void LIC_U_324_Two_copies_of_the_record_keep_what_either_says_was_replaced()
+    {
+        var day = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero);
+        var a = new SiteRecord { Count = 2, Replaced = { ["LIC-A"] = new Replacement("LIC-B", day) } };
+        var b = new SiteRecord { Count = 1, Replaced = { ["LIC-A"] = new Replacement("LIC-C", day.AddDays(1)), ["LIC-D"] = new Replacement("LIC-C", day) } };
+
+        foreach (var merged in new[] { SiteRecord.Merge(a, b), SiteRecord.Merge(b, a) })
+        {
+            merged.Replaced.OrderBy(r => r.Key, StringComparer.Ordinal).Select(r => (r.Key, r.Value.By)).ShouldBe([("LIC-A", "LIC-C"), ("LIC-D", "LIC-C")]);
+        }
     }
 
     [Fact]
