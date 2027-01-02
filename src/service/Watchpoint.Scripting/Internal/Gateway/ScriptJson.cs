@@ -71,6 +71,12 @@ internal sealed record ScriptEventRecord(Guid Id, DateTimeOffset Time, string Pa
 /// <summary>A <c>PropertyChange</c>.</summary>
 internal sealed record ScriptPropertyChange(DateTimeOffset Time, ScriptEntity Source, string Property, JsonNode? Value, JsonNode? Previous, Quality Quality);
 
+/// <summary>A <c>ScheduleTick</c>.</summary>
+internal sealed record ScriptScheduleTick(DateTimeOffset Time, string? Edge);
+
+/// <summary>A <c>ScriptMessage</c>.</summary>
+internal sealed record ScriptMessage(DateTimeOffset Time, string Channel, string From, JsonElement Payload);
+
 /// <summary>An <c>AlarmChange</c>.</summary>
 internal sealed record ScriptAlarmChange(DateTimeOffset Time, string Transition, ScriptAlarm Alarm);
 
@@ -145,6 +151,8 @@ internal static class ScriptJson
 [JsonSerializable(typeof(ScriptAlarmRef))]
 [JsonSerializable(typeof(ScriptEventRecord))]
 [JsonSerializable(typeof(ScriptPropertyChange))]
+[JsonSerializable(typeof(ScriptScheduleTick))]
+[JsonSerializable(typeof(ScriptMessage))]
 [JsonSerializable(typeof(ScriptAlarmChange))]
 [JsonSerializable(typeof(ScriptAlarm[]))]
 [JsonSerializable(typeof(JsonNode))]

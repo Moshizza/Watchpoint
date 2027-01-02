@@ -24,6 +24,8 @@ public sealed partial class ScriptingModule : IWatchpointModule
         ArgumentNullException.ThrowIfNull(context);
         services.AddWatchpointScripting(hosting: IntegrationRuntimeModule.BindHosts(context.Configuration.GetSection("Hosts"))).AddScriptApi().AddScriptObjects();
         services.AddSingleton<IScriptCalendars, Calendars>();
+        services.AddSingleton(sp => new LeasedTimeTriggers(sp, Watchpoint.Scripting.ScriptingModule.Lease, new TimesOwner(sp)));
+        services.AddSingleton<IScriptTimes, Times>();
         services.TryAddSingleton<IScriptingLicence>(sp => new Licence(sp.GetService<ILicenceGate>()));
         services.AddSingleton<IScriptObserver, Reports>();
         services.AddSingleton<IScriptHttpTargets>(sp => new ScriptHttpTargets(context.Configuration, context.Node, sp.GetRequiredService<TimeProvider>(), sp.GetService<IClusterMembership>()));
@@ -36,6 +38,41 @@ public sealed partial class ScriptingModule : IWatchpointModule
         public bool Exists(string key) => calendars.Get(key).IsSuccess;
 
         public bool IsActive(string key, DateTimeOffset at) => calendars.IsActive(key, at);
+    }
+
+    /// <summary>The schedules of scripts as time triggers of SCH (SCR §8).</summary>
+    private sealed class Times(LeasedTimeTriggers clock) : IScriptTimes
+    {
+        public const string Owner = "scripts";
+
+        public string? Refusal(ScriptTimes times) => times is not ScriptTimes.Cron cron ? null
+            : !TimeTriggerService.IsCron(cron.Expression) ? "the expression cannot be read"
+            : !TimeTriggerService.EverFires(SpecOf(times)) ? "this time never comes" : null;
+
+        public IDisposable Register(string key, ScriptTimes times, Action<DateTimeOffset> came) => clock.Triggers.Register(Owner, key, SpecOf(times), MissedPolicy.Skip, (fired, _) =>
+        {
+            came(fired.ScheduledAt);
+            return ValueTask.CompletedTask;
+        });
+
+        private static TriggerSpec SpecOf(ScriptTimes times) => times switch
+        {
+            ScriptTimes.Cron cron => new TriggerSpec.Cron(cron.Expression, cron.TimeZone),
+            ScriptTimes.Calendar calendar => new TriggerSpec.CalendarEdge(calendar.Key, Enum.Parse<EdgeKind>(calendar.Edge, ignoreCase: true)),
+            _ => throw new InvalidOperationException(times.GetType().Name),
+        };
+    }
+
+    /// <summary>Also a new time zone of the site (spec SCH §5).</summary>
+    private sealed class TimesOwner(IServiceProvider services) : ITriggerOwner
+    {
+        public string Owner => Times.Owner;
+
+        public Task RegisterTriggersAsync(CancellationToken ct)
+        {
+            Watchpoint.Scripting.ScriptingModule.RegisterTimes(services);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class Licence(ILicenceGate? gate) : IScriptingLicence
@@ -95,6 +132,9 @@ public sealed partial class ScriptingModule : IWatchpointModule
 
         public Task ExecuteAsync(CancellationToken ct)
         {
+            // First who listens to the schedules, then the scripts that have them.
+            Watchpoint.Scripting.ScriptingModule.RegisterTimes(services);
+            services.GetRequiredService<LeasedTimeTriggers>().Start();
             Watchpoint.Scripting.ScriptingModule.Start(services);
             return Task.CompletedTask;
         }

@@ -40,17 +40,17 @@ internal sealed record QuotaLimits(int? PerHour, int? PerDay, int? PerRecipientP
     /// <summary>Gets what the other priorities may use of the day: 20 % of it, and at least 20 messages, are kept for Critical.</summary>
     public int? PerDayForOthers => PerDay is { } day ? Math.Max(0, day - Math.Max(LeastReserve, (int)Math.Ceiling(day * 0.2))) : null;
 
-    /// <summary>What messages about the licence may use of a limit: a tenth of it, at least one.</summary>
-    public static int? ForLicence(int? limit) => limit is { } l ? Math.Max(1, l / 10) : null;
+    /// <summary>What messages that give way (<see cref="NotificationKind.GivesWay"/>) may use of a limit, those about the licence and those of scripts each: a tenth of it, at least one.</summary>
+    public static int? ShareOf(int? limit) => limit is { } l ? Math.Max(1, l / 10) : null;
 
-    /// <summary>Up to where a limit may be used with a message about the licence: a quarter stays free.</summary>
+    /// <summary>Up to where a limit may be used with such a message: a quarter stays free.</summary>
     public static int? WithQuarterFree(int? limit) => limit is { } l ? (int)(l * 3L / 4) : null;
 
-    /// <summary>Gets up to where the day may be used with a message about the licence: what is kept for Critical stays free, too.</summary>
-    public int? LicencePerDay => PerDayForOthers is { } others ? Math.Min(others, WithQuarterFree(PerDay)!.Value) : null;
+    /// <summary>Gets up to where the day may be used with such a message: what is kept for Critical stays free, too.</summary>
+    public int? SharePerDay => PerDayForOthers is { } others ? Math.Min(others, WithQuarterFree(PerDay)!.Value) : null;
 
-    /// <summary>Gets whether a message about the licence can go out at all, when nothing else is sent.</summary>
-    public bool LicenceFits => LicencePerDay is not <= 0 && WithQuarterFree(PerHour) is not <= 0 && WithQuarterFree(PerRecipientPerHour) is not <= 0;
+    /// <summary>Gets whether such a message can go out at all, when nothing else is sent.</summary>
+    public bool ShareFits => SharePerDay is not <= 0 && WithQuarterFree(PerHour) is not <= 0 && WithQuarterFree(PerRecipientPerHour) is not <= 0;
 
     public static QuotaLimits Of(ChannelDocument channel)
     {
@@ -83,7 +83,7 @@ internal sealed class QuotaGate(
     public const string EventKind = "notifications.quotaReached";
 
     /// <summary>Why a message waits, in its <c>error</c>.</summary>
-    public const string Flood = "flood", Quota = "quota", Room = "licence_room";
+    public const string Flood = "flood", Quota = "quota", Room = "licence_room", ScriptRoom = "script_room";
 
     /// <summary>How long a message that is not summarised waits for room.</summary>
     public static readonly TimeSpan LongestWait = TimeSpan.FromHours(24);
@@ -130,8 +130,8 @@ internal sealed class QuotaGate(
                 }
             }
 
-            var full = kind.IsLicence
-                ? await TakeForLicenceAsync(db, channel, message.Address, now, ct).ConfigureAwait(false)
+            var full = kind.GivesWay
+                ? await TakeShareAsync(db, kind, channel, message.Address, now, ct).ConfigureAwait(false)
                 : await TakeQuotaAsync(db, channel, message.Address, critical, now, ct).ConfigureAwait(false);
             if (full is not { } reached)
             {
@@ -148,7 +148,7 @@ internal sealed class QuotaGate(
             limit = reached;
         }
 
-        if (kind.IsLicence)
+        if (kind.GivesWay)
         {
             // The quota is not used up, and nobody is warned of it: these messages wait so that the others have room.
             if (now - message.CreatedAt > LongestWait)
@@ -157,7 +157,7 @@ internal sealed class QuotaGate(
             }
 
             await using var later = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            return await WaitAsync(later, message, MessageStatus.Queued, NextHour(now), Room, now, ct).ConfigureAwait(false) ? Admission.Waits : Admission.Lost;
+            return await WaitAsync(later, message, MessageStatus.Queued, NextHour(now), kind.IsLicence ? Room : ScriptRoom, now, ct).ConfigureAwait(false) ? Admission.Waits : Admission.Lost;
         }
 
         await AnnounceAsync(instance, limit, critical, now, ct).ConfigureAwait(false);
@@ -195,20 +195,21 @@ internal sealed class QuotaGate(
     }
 
     /// <summary>
-    /// Counts one message about the licence (spec NOT §11). A quota can be a limit of the provider or of the costs, so it is never exceeded for one; and the room is for
-    /// the alarms: these messages take a tenth of each limit at most, and only while a quarter of it stays free.
+    /// Counts one message that gives way (spec NOT §11). A quota can be a limit of the provider or of the costs, so it is never exceeded for one; and the room is for
+    /// the alarms: those about the licence and those of scripts each take a tenth of each limit at most, and only while a quarter of it stays free.
     /// </summary>
     /// <returns>As <see cref="TakeQuotaAsync"/>.</returns>
-    private static async Task<string?> TakeForLicenceAsync(NotificationsDbContext db, ChannelDocument channel, string address, DateTimeOffset now, CancellationToken ct)
+    private static async Task<string?> TakeShareAsync(NotificationsDbContext db, NotificationKind kind, ChannelDocument channel, string address, DateTimeOffset now, CancellationToken ct)
     {
         // Their own counters first, then those of all in the order of TakeQuotaAsync: nobody waits for the other in a circle.
+        var own = kind.IsLicence ? "licence" : "script";
         var limits = QuotaLimits.Of(channel);
         var (day, hour) = (Start(now, TimeSpan.FromDays(1)), Start(now, TimeSpan.FromHours(1)));
         (string Limit, string Scope, DateTimeOffset Start, int? Below)[] counters =
         [
-            ("day", Key("licenceDay", channel.InstanceId), day, QuotaLimits.ForLicence(limits.PerDay)),
-            ("hour", Key("licenceHour", channel.InstanceId), hour, QuotaLimits.ForLicence(limits.PerHour)),
-            ("day", Key("day", channel.InstanceId), day, limits.LicencePerDay),
+            ("day", Key(own + "Day", channel.InstanceId), day, QuotaLimits.ShareOf(limits.PerDay)),
+            ("hour", Key(own + "Hour", channel.InstanceId), hour, QuotaLimits.ShareOf(limits.PerHour)),
+            ("day", Key("day", channel.InstanceId), day, limits.SharePerDay),
             ("hour", Key("hour", channel.InstanceId), hour, QuotaLimits.WithQuarterFree(limits.PerHour)),
         ];
         foreach (var counter in counters)

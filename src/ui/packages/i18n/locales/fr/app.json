@@ -626,6 +626,14 @@
             "description": "Permettre à un script d'émettre les événements qu'il déclare. Ils peuvent déclencher des alarmes et d'autres actions, et figurent dans le journal."
           }
         }
+      },
+      "notifications": {
+        "send": {
+          "script": {
+            "label": "Envoyer des notifications depuis des scripts",
+            "description": "Permettre à un script d'envoyer des e-mails, des SMS et des notifications push aux utilisateurs, groupes, contacts et plannings d'astreinte du site. Ils partent après ceux des alarmes."
+          }
+        }
       }
     },
     "family": {

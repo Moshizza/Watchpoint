@@ -19,6 +19,9 @@ namespace Watchpoint.Scripting;
 /// <summary>Registration of scripting (SCR): the script host process, its link and <see cref="IScriptHost"/>.</summary>
 public static class ScriptingModule
 {
+    /// <summary>The lease of the node that runs the scripts of the site (SCR §6).</summary>
+    public const string Lease = ScriptRunner.Lease;
+
     /// <summary>
     /// Registers <see cref="IScriptHost"/> and the script host link server. Optional: <see cref="IScriptApiDispatcher"/> (T8.04),
     /// <see cref="IScriptingLicence"/> (LIC; without it deployment is refused), <see cref="IScriptObserver"/>s.
@@ -101,6 +104,14 @@ public static class ScriptingModule
         services.GetRequiredService<ScriptRunner>().Begin();
     }
 
+    /// <summary>Registers the times of the scripts that run on this node with <see cref="IScriptTimes"/>. The host calls it before they begin, and now and then: the time zone of the site can change.</summary>
+    /// <param name="services">The service provider.</param>
+    public static void RegisterTimes(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<ScheduleTriggers>().Register();
+    }
+
     /// <summary>
     /// Registers the gateway that answers the API calls of scripts (SCR §7): <see cref="IScriptApiDispatcher"/>. It needs the modules whose things scripts reach.
     /// </summary>
@@ -119,12 +130,15 @@ public static class ScriptingModule
         services.AddSingleton<IScriptApiArea, CommandsArea>();
         services.AddSingleton<IScriptApiArea, AlarmsArea>();
         services.AddSingleton<IScriptApiArea, EventsArea>();
+        services.AddSingleton<IScriptApiArea, MessagesArea>();
+        services.AddSingleton<IScriptApiArea, NotifyArea>();
         services.AddSingleton<IScriptApiArea, TimeArea>();
         services.AddSingleton<IScriptApiArea, StorageArea>();
         services.AddSingleton<IScriptApiArea, HttpArea>();
         services.AddSingleton<TriggerTable>();
         services.AddSingleton<TriggerCalls>();
         services.AddSingleton<TriggerMatcher>();
+        services.AddSingleton<ScheduleTriggers>();
         services.AddHostedService<TriggerFollower>();
         services.AddSingleton<IScriptApiDispatcher>(sp => ActivatorUtilities.CreateInstance<ScriptApiGateway>(sp, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Watchpoint.Scripting")));
         return services;

@@ -54,8 +54,8 @@ internal sealed class DeliveryWorker(
         var batch = await outbox.ClaimAsync(instance, time.GetUtcNow(), options.Value.BatchSize, options.Value.ClaimLease, ct).ConfigureAwait(false);
         if (queued + batch.Count == 0)
         {
-            // Messages about the licence only when there is nothing else to do, and one at a time: an alarm never waits behind several of them.
-            batch = await outbox.ClaimAsync(instance, time.GetUtcNow(), 1, options.Value.ClaimLease, ct, licence: true).ConfigureAwait(false);
+            // Messages about the licence and those of scripts only when there is nothing else to do, and one at a time: an alarm never waits behind several of them.
+            batch = await outbox.ClaimAsync(instance, time.GetUtcNow(), 1, options.Value.ClaimLease, ct, givingWay: true).ConfigureAwait(false);
         }
 
         foreach (var message in batch)

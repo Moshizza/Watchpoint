@@ -951,10 +951,16 @@
       "alarms": "The script raises more than {max} alarms in one minute.",
       "events": "The script emits more than {max} events in one minute.",
       "event_size": "The payload of an event may have at most {kilobytes} KB.",
+      "messages": "The script sends more than {max} messages to other scripts in one minute.",
+      "message_size": "A message to other scripts may have at most {kilobytes} KB.",
+      "notifications": "The script sends more than {max} notifications in one minute.",
       "chain": "Scripts started each other more than {max} times in a row; the chain was stopped."
     },
     "module": {
       "not_allowed": "The script imports a module that is not allowed."
+    },
+    "notify": {
+      "nobody": "None of those named can receive this notification: they have no address for it, are switched off, or the group is empty."
     },
     "payload": {
       "too_large": "The data is larger than 1 MiB."

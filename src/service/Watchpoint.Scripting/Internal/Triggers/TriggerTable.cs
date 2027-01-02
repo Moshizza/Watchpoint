@@ -17,6 +17,9 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
     private TaskCompletionSource _changed = New();
     private volatile TriggerIndex _index = TriggerIndex.Empty;
 
+    /// <summary>Raised after <see cref="Current"/> changed.</summary>
+    public event Action? Replaced;
+
     /// <summary>Gets who listens to what.</summary>
     public TriggerIndex Current => _index;
 
@@ -64,6 +67,8 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
             _scripts[script.ScriptId] = listeners;
             Publish();
         }
+
+        Replaced?.Invoke();
     }
 
     /// <summary>The script does not run here any more.</summary>
@@ -72,17 +77,21 @@ internal sealed class TriggerTable(ScriptSchemas schemas, ILogger<TriggerTable> 
     {
         lock (_gate)
         {
-            if (_scripts.Remove(script))
+            if (!_scripts.Remove(script))
             {
-                Publish();
+                return;
             }
+
+            Publish();
         }
+
+        Replaced?.Invoke();
     }
 
     /// <summary>Why a handler never starts; <see langword="null"/> when it can.</summary>
     private string? Refusal(string kind, JsonElement arguments)
     {
-        if (!TriggerIndex.Kinds.Contains(kind) || schemas.Trigger(kind, arguments) is not { } wrong)
+        if (!TriggerIndex.Knows(kind) || schemas.Trigger(kind, arguments) is not { } wrong)
         {
             return "there is no such trigger";
         }
@@ -134,23 +143,27 @@ internal sealed class TriggerIndex
         Sys = [.. kinds.Where(k => k == HistoryRecordKinds.SysEvent || k.StartsWith("alarm.", StringComparison.Ordinal))];
     }
 
-    /// <summary>Gets the triggers that come from the log.</summary>
-    public static IReadOnlyCollection<string> Kinds => _members.Keys;
-
     /// <summary>Gets the kinds of records wanted of the log of the devices; empty when nobody listens.</summary>
     public IReadOnlyList<string> Log { get; }
 
     /// <summary>Gets those of the log of the system.</summary>
     public IReadOnlyList<string> Sys { get; }
 
+    /// <summary>Whether there is such a trigger.</summary>
+    /// <param name="kind">The member of <c>on</c>.</param>
+    /// <returns>Whether there is.</returns>
+    public static bool Knows(string kind) => _members.ContainsKey(kind) || kind is ScheduleTriggers.Kind or MessagesArea.Kind;
+
     /// <summary>Who listens.</summary>
     /// <param name="kind">The member of <c>on</c>.</param>
-    /// <param name="of">The path, the property, the transition or the outcome.</param>
+    /// <param name="of">The path, the property, the transition, the outcome or the channel; empty for a schedule.</param>
     /// <returns>The handlers.</returns>
     public IReadOnlyList<Listener> Of(string kind, string of) => _listeners.TryGetValue((kind, of), out var found) ? found : [];
 
     private static IEnumerable<string> WordsOf(Listener listener) =>
-        !listener.Filter.TryGetProperty(_members[listener.Kind], out var words) ? TriggerMatcher.Outcomes.Values.Distinct()
+        listener.Kind == ScheduleTriggers.Kind ? [string.Empty]
+        : listener.Kind == MessagesArea.Kind ? [listener.Filter.GetString()!]
+        : !listener.Filter.TryGetProperty(_members[listener.Kind], out var words) ? TriggerMatcher.Outcomes.Values.Distinct()
         : words.ValueKind == JsonValueKind.Array ? words.EnumerateArray().Select(w => w.GetString()!) : [words.GetString()!];
 
     private static IEnumerable<string> RecordsOf(string kind, string of) => kind switch
@@ -158,6 +171,7 @@ internal sealed class TriggerIndex
         "event" => [RecordKinds.Event, HistoryRecordKinds.SysEvent],
         "property" => [RecordKinds.Property],
         "alarm" => ["alarm." + of],
+        ScheduleTriggers.Kind or MessagesArea.Kind => [],
         _ => TriggerMatcher.Outcomes.Where(o => o.Value == of).Select(o => o.Key),
     };
 }

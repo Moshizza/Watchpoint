@@ -42,12 +42,27 @@ internal sealed class NotificationReach(RecipientResolver recipients, Notificati
         return [.. who.Select(w => w is RecipientRef.Contact c ? contacts.GetValueOrDefault(c.Id)?.Name ?? string.Empty : NameOf(w))];
     }
 
+    public async Task<IReadOnlyList<RecipientRef>> FindAsync(RecipientType type, string idOrName, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(idOrName);
+        var id = Guid.TryParseExact(idOrName, "D", out var parsed) ? parsed : (Guid?)null;
+        var snapshot = await config.GetAsync(ct).ConfigureAwait(false);
+        IEnumerable<RecipientRef> found = type switch
+        {
+            RecipientType.User => recipients.Find(id, idOrName) is { } user ? [new RecipientRef.User(user)] : [],
+            RecipientType.Group => (groups?.List() ?? []).Where(g => id is { } i ? g.Id.Value == i : g.Name.Default == idOrName).Select(g => new RecipientRef.Group(g.Id)),
+            RecipientType.Contact => snapshot.Contacts.Where(c => id is { } i ? c.Key.Value == i : c.Value.Name == idOrName).Select(c => new RecipientRef.Contact(c.Key)),
+            _ => snapshot.Rosters.Where(r => id is { } i ? r.Key.Value == i : r.Value.Document.Name == idOrName).Select(r => new RecipientRef.Roster(r.Key)),
+        };
+        return [.. found];
+    }
+
     public async Task<IReadOnlyList<ReadyChannel>> ChannelsAsync(CancellationToken ct)
     {
         var snapshot = await config.GetAsync(ct).ConfigureAwait(false);
         StoredChannel?[] single = [MessageFactory.Instance(snapshot, ChannelKind.Email, string.Empty), MessageFactory.Instance(snapshot, ChannelKind.Sms, string.Empty)];
         return [.. single.OfType<StoredChannel>().Concat(snapshot.Channels.Values.Where(c => c.Document is { Kind: ChannelKind.Webhook, Enabled: true })
-            .OrderBy(c => c.Document.InstanceId, StringComparer.Ordinal)).Select(c => new ReadyChannel(c.Document.Kind, c.Document.InstanceId, QuotaLimits.Of(c.Document).LicenceFits))];
+            .OrderBy(c => c.Document.InstanceId, StringComparer.Ordinal)).Select(c => new ReadyChannel(c.Document.Kind, c.Document.InstanceId, QuotaLimits.Of(c.Document).ShareFits))];
     }
 
     public async Task<IReadOnlyList<NotificationMessageDto>> MessagesAsync(IReadOnlyCollection<Guid> requests, CancellationToken ct) =>

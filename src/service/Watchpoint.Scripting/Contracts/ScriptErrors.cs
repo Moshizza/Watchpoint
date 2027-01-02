@@ -45,6 +45,18 @@ public static class ScriptErrors
     /// <summary>The payload of an event is larger than it may be (args <c>kilobytes</c>). Nothing was emitted.</summary>
     public const string LimitEventSize = "scr.limit.event_size";
 
+    /// <summary>The script sends too many messages to other scripts (args <c>max</c>, within a minute).</summary>
+    public const string LimitMessages = "scr.limit.messages";
+
+    /// <summary>The payload of a message is larger than it may be (args <c>kilobytes</c>). Nobody got it.</summary>
+    public const string LimitMessageSize = "scr.limit.message_size";
+
+    /// <summary>The script sends too many notifications (args <c>max</c>, within a minute).</summary>
+    public const string LimitNotifications = "scr.limit.notifications";
+
+    /// <summary>None of those the script named can get a notification: no address, switched off, or an empty group.</summary>
+    public const string NotifyNobody = "scr.notify.nobody";
+
     /// <summary>A payload (argument, result, API call) over 1 MiB.</summary>
     public const string PayloadTooLarge = "scr.payload.too_large";
 

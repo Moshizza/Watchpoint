@@ -103,7 +103,10 @@ internal sealed class SiteNames(IRegistryReader registry)
     /// <returns>The error.</returns>
     public static Error NotFound(string name) => Error.NotFound(ScriptErrors.ApiNotFound, ("name", name));
 
-    private static Error Ambiguous(string name) => Error.Conflict(ScriptErrors.ApiAmbiguousName, ("name", name));
+    /// <summary>More than one thing has this name.</summary>
+    /// <param name="name">The name.</param>
+    /// <returns>The error.</returns>
+    public static Error Ambiguous(string name) => Error.Conflict(ScriptErrors.ApiAmbiguousName, ("name", name));
 
     private IReadOnlyList<DeviceId> Named(string name)
     {

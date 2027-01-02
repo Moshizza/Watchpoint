@@ -201,6 +201,13 @@
       ],
       "sms": "{{message.text}}"
     },
+    "script.message": {
+      "subject": "{{message.subject}}",
+      "lines": [
+        "{{message.text}}"
+      ],
+      "sms": "{{message.text}}"
+    },
     "contact.verification": {
       "subject": "Your Watchpoint verification code",
       "lines": [
