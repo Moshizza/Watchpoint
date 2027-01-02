@@ -540,7 +540,9 @@ their devices. Isolated hosts belong to one machine and are not followed.
   connection gets another instance (it stopped within the hold) or the node starts a new session (it restarted). They count
   towards the limits below, and are dropped as the oldest like any row.
 - A remote host does not use the queue of an isolated one (§5.3, #890): at most one batch waits in memory for the file, and a flush completes when
-  its reports are in it (link down) or acknowledged (link up). So no number of reports loses anything; only the limits below do.
+  its reports are in it (link down) or acknowledged (link up). So no number of reports loses anything; only the limits below do. While the link is down
+  nothing waits in memory: each report is written at once (#77), also when its connector does not flush. So a host that is killed meanwhile keeps it, and it is
+  sent as a late one when the link is back, which raises no alarm (`Hosts:ReplayAlarmCutoff`).
 - Each row has an id (UUID v7, `Observation.id`), the same on every resend; the node derives the observation id
   from it, the host id and the connection id (SHA-256, kept a UUID v7 with the same time), so the event log drops a copy it
   already has (2 minutes, PIP §7) but an id of one host or connection never suppresses a record of another. Without an id
