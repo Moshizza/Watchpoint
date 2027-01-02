@@ -534,7 +534,9 @@ banner is a line of the page: it makes no sound and covers no alarm.
   are told (§10).
 - *Warnings* (§10): recipients (offered is what the caller may read; the names of those chosen come with the settings), channels and whether each is set up, with the way to the
   notifications page, days, what is told, *Send a test*; and for each person and channel why nothing can be sent, or the last warning and the last test: waiting, handed
-  over, not delivered, with the reason and the next attempt.
+  over, not delivered, with the reason and the next attempt. The reason is a sentence in the language of the person: no connection, no answer in time, no secure
+  connection, sign-in, settings, too large, modem, not taken, or only that it could not be sent. The words of the channel (NOT §7.1) stand below it for the technician (#1023).
+- Every value of `LicenceModelKind` has a text in each language.
 - Banners in both sides of the desktop client and web client via live `system` topic
   (the code and the date, API §8.5).
 

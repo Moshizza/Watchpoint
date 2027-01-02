@@ -190,6 +190,30 @@ describe('alarm rule editor', () => {
     expectNoUntranslatedText(scope);
   });
 
+  it('UIF-U-254 after a device or a location is chosen or taken away the focus stays in that field', async () => {
+    await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    await formOpen(await screen.findByTestId('rule-scope'));
+    const user = userEvent.setup();
+
+    const devices = screen.getByTestId('scope-devices');
+    const search = within(devices).getByRole('textbox');
+    await user.type(search, 'Camera');
+    (await within(devices).findByRole('button', { name: 'Camera 1' })).focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(search);
+    await user.click(await within(devices).findByRole('button', { name: /^Remove.*Camera 1/ }));
+    expect(document.activeElement).toBe(search);
+
+    const locations = screen.getByTestId('scope-locations');
+    const place = within(locations).getByRole('combobox');
+    await user.selectOptions(place, within(place).getAllByRole('option').at(-1) as HTMLElement);
+    within(locations).getByRole('button', { name: 'Add' }).focus();
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(place);
+    await user.click(within(locations).getByRole('button', { name: /^Remove/ }));
+    expect(document.activeElement).toBe(place);
+  });
+
   it('UIF-U-075 trigger builder generates the CEL condition', async () => {
     const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
     const trigger = await screen.findByTestId('rule-trigger');

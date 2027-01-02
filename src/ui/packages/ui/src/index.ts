@@ -3,6 +3,7 @@ export const packageName = '@watchpoint/ui';
 export * from './colours.ts';
 export * from './tokens.ts';
 export * from './utils.ts';
+export * from './keptFocus.ts';
 export * from './components/AppShell.tsx';
 export * from './components/StateBadge.tsx';
 export * from './components/DeviceIcon.tsx';

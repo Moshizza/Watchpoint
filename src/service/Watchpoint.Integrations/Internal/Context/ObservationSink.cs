@@ -345,16 +345,19 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     }
 
     public void ReportEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null, DateTimeOffset? sourceTime = null) =>
-        Event(device, eventPath, payload, sourceTime, replayed: false);
+        Event(device, eventPath, payload, sourceTime, null, replayed: false);
+
+    public void ReportKeyedEvent(DeviceKey device, string eventPath, string key, DateTimeOffset sourceTime, IReadOnlyDictionary<string, WpValue>? payload = null) =>
+        Event(device, eventPath, payload, sourceTime, key, replayed: false);
 
     /// <inheritdoc/>
-    public void ReportReplayedEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset sourceTime) =>
-        Event(device, eventPath, payload, sourceTime, replayed: true);
+    public void ReportReplayedEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset sourceTime, string? key) =>
+        Event(device, eventPath, payload, sourceTime, key, replayed: true);
 
-    private void Event(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset? sourceTime, bool replayed)
+    private void Event(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset? sourceTime, string? key, bool replayed)
     {
         var at = sourceTime ?? _time.GetUtcNow();
-        if (!TryDevice(device, () => Event(device, eventPath, payload, at, replayed), out var id))
+        if (!TryDevice(device, () => Event(device, eventPath, payload, at, key, replayed), out var id))
         {
             return;
         }
@@ -367,7 +370,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
 
         Enqueue(new Observation
         {
-            Id = NewId(),
+            Id = sourceTime is { } time && !string.IsNullOrEmpty(key) ? EventIds.Of(_connection, device, eventPath, key, time, payload) : NewId(),
             Kind = ObservationKind.Event,
             Device = id,
             Event = path,

@@ -552,6 +552,8 @@ their devices. Isolated hosts belong to one machine and are not followed.
   (an older host), with one of a wrong length, or with one whose time is more than 5 minutes from the node's clock, the sink
   gives its own; the report is kept. The last rule is for the event journal, which finds an event by the time in its id
   (EVT §11a): rows that waited longer in the buffer, or come from a host with a wrong clock, are not deduplicated.
+- An event with a key (`EventReport.key`, INT S7) gets its id from the key instead, whatever `Observation.id` says and however long the row waited:
+  the node's sink makes it, with the node's connection id in it. An older host sends no key and an older node ignores it: then it is as above.
 - Limits `Hosts:BufferMaxMb` (default 512) and `BufferMaxAge` (default 7 days), set on the node and sent to the host in
   `Welcome` (`HostLimits.buffer_max_bytes`, `buffer_max_age_seconds`). Events older than the age limit are dropped
   (checked at most once a minute). Beyond the size limit: property and health reports are first **coalesced

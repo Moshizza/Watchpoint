@@ -675,4 +675,122 @@ describe('licence panel', () => {
       expectNoUntranslatedText(part);
     },
   );
+
+  it('UIF-U-254 after a choice the focus stays in the field, by keyboard and by mouse', async () => {
+    const user = userEvent.setup();
+    await open();
+    const field = await screen.findByTestId('warning-recipients');
+    const search = within(field).getByRole('searchbox', { name: 'Who is warned' });
+    await user.type(search, 'inst');
+    (await within(field).findByRole('button', { name: /^Installer/ })).focus();
+    await user.keyboard('{Enter}');
+    await within(field).findByRole('button', { name: /^Remove.*Installer/ });
+    expect(document.activeElement).toBe(search);
+
+    // Somebody is taken away: on to the next one, and after the last one to the search.
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    expect(document.activeElement).toBe(within(field).getByRole('button', { name: /^Remove.*Installer/ }));
+    await user.keyboard('{Enter}');
+    expect(document.activeElement).toBe(search);
+
+    await user.click(search);
+    await user.click(await within(field).findByRole('button', { name: /^Installer/ }));
+    expect(document.activeElement).toBe(search);
+  });
+
+  it('UIF-U-259 after a choice the list is closed, and opens again by key, by typing and by a click', async () => {
+    const user = userEvent.setup();
+    await open();
+    const field = await screen.findByTestId('warning-recipients');
+    const search = within(field).getByRole('searchbox', { name: 'Who is warned' });
+    const entry = (name: string) => within(field).queryByRole('button', { name: new RegExp(`^${name}`) });
+    const closed = () => {
+      expect([entry('Office'), entry('Installer')]).toEqual([null, null]);
+      expect(document.activeElement).toBe(search);
+    };
+
+    // The last one that is taken away leaves it closed too.
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    closed();
+    await user.click(search);
+    await user.click(await within(field).findByRole('button', { name: /^Office/ }));
+    closed();
+    await user.keyboard('{ArrowDown}');
+    expect(entry('Installer')).not.toBeNull();
+
+    await user.click(entry('Installer') as HTMLElement);
+    closed();
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    await user.click(search);
+    await user.click(await within(field).findByRole('button', { name: /^Office/ }));
+    closed();
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Installer/ }));
+    await user.click(within(field).getByRole('button', { name: /^Remove.*Office/ }));
+    closed();
+    await user.keyboard('i');
+    expect(await within(field).findByRole('button', { name: /^Installer/ })).toBeTruthy();
+  });
+
+  it.each([
+    ['en' as const, en],
+    ['fr' as const, fr],
+    ['ar' as const, ar],
+  ])(
+    'UIF-U-255 why a message did not go out is said in the language, beside the original words: %s',
+    async (culture, bundle) => {
+      const texts = bundle.config.licence.warnings.errors;
+      const errors: [string, string][] = [
+        ['SocketException: Connection refused', texts.connection],
+        ['no connection: ConnectionError', texts.connection],
+        ['no connection: ConnectionError: Connection refused (hooks.example.com:443)', texts.connection],
+        [
+          'no connection: SecureConnectionError: The SSL connection could not be established, see inner exception.',
+          texts.secure,
+        ],
+        ['timeout', texts.timeout],
+        ['SslHandshakeException: bad certificate', texts.secure],
+        ['AuthenticationException: 535', texts.signIn],
+        ['http 401', texts.signIn],
+        ['smtp 550: no mailbox', texts.refused],
+        ['twilio 21211', texts.refused],
+        ['modem noNetwork', texts.modem],
+        ['message.too_large', texts.tooLarge],
+        ['signing secret unavailable: secrets.not_found', texts.settings],
+        ['a word nobody knows yet', texts.other],
+      ];
+      await renderConfig({
+        permissions: ['config.licence'],
+        initialEntries: ['/config/licence'],
+        culture,
+        routes: licenceRoutes({
+          'GET /api/v1/licensing/warnings': warningsAnswer({
+            ...warnings,
+            people: errors.map(([error], index) => ({
+              recipient: { kind: 'user', id: String(index) },
+              name: `Person ${String(index)}`,
+              problem: null,
+              channels: [
+                {
+                  channel: 'email',
+                  problem: null,
+                  warning: { status: 'failed', at: '2026-12-25T08:00:00Z', nextAttemptAt: null, error },
+                  test: null,
+                },
+              ],
+            })),
+          }),
+        }),
+      });
+
+      const rows = within(await screen.findByTestId('warned-people'))
+        .getAllByRole('row')
+        .slice(1);
+      errors.forEach(([error, text], index) => {
+        const row = within(rows[index] as HTMLElement);
+        expect(row.getByText(text)).toBeDefined();
+        expect(row.getByText(error).getAttribute('dir')).toBe('ltr');
+      });
+      expectNoUntranslatedText(screen.getByTestId('licence-warnings'));
+    },
+  );
 });

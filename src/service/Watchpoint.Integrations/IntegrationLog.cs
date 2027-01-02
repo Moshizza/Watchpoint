@@ -265,4 +265,10 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1913, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: {Count} reports of its connector were lost because they came faster than this node takes them; further losses are logged once an hour")]
     public static partial void ReportsLost(ILogger logger, Guid connectionId, long count);
+
+    [LoggerMessage(EventId = 1917, Level = LogLevel.Information, Message = "Connection {ConnectionId}: {Count} events read again after a restart were in the event log already and are not recorded a second time")]
+    public static partial void EventsRecordedBefore(ILogger logger, Guid connectionId, int count);
+
+    [LoggerMessage(EventId = 1918, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the event log since {From} holds too much to compare all of it with the events read again after the restart; {Count} events were compared, and one after them may be recorded twice")]
+    public static partial void EventsNotAllChecked(ILogger logger, Guid connectionId, int count, DateTimeOffset from);
 }

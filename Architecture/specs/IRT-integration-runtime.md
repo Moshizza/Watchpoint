@@ -751,6 +751,25 @@ Two places before the sink's buffer can lose reports: the queue of an isolated h
 `ConnectionStatus.Losses` has how many since the node started and when the last one was. The connection is a warning in the health for an hour after it
 (HLT §5), and the log says it (1913) at once and then at most once an hour, with the number since the last time. The losses of a remote host's buffer are said for the host (IHO §10).
 
+### 8.5 Events read again (#1060)
+
+An instance that starts from a stored cursor may read events an earlier one has recorded already (INT S4). Those with a key have the same record
+id (INT S7), and `RecordedEvents`, between the sink and the ingest, drops them before they reach the log: so nobody who follows it has to know.
+
+- Only an event whose source time is earlier than 10 minutes after the start of the instance can be one. The first such event has the **events** of the
+  log read from its source time (10 minutes earlier, for the clock of the device) to the end, once for the instance; an older event later has the part
+  from its time on read again. Later on nothing
+  is read and nothing looked up: in the first ten minutes after the start each event with a key is compared with what was read, after that none.
+- The reading goes to the end the log has at that moment and no further, and keeps only the ids of this connection. It ends after 30 s in all or with
+  1,000,000 ids; the reports of the connection wait meanwhile. Past a limit, events that were not compared are recorded, maybe twice (1918).
+- Measured with 1,000,000 records since the cursor, on a 4-core machine busy with other tests: with 1,000 events among them 0.2–0.9 s and no memory
+  worth naming; when all are events of this connection, about 30 s, so at the limit of time, and 37 MB while the instance lives.
+- It belongs to the instance: it is the same after a start of the node, a restart of the connection and a takeover by another node.
+- If the log cannot be read, the sink tries the batch
+  again: nothing is recorded unchecked.
+- What was dropped counts as unchanged, and is logged (1917).
+- The duplicate window of the log (2 minutes, PIP §5.1) stays for the same id sent twice by the same instance or its host.
+
 ## 9. Settings
 
 | Key | Default |
@@ -864,7 +883,7 @@ Live stream topic `connections` (API §8): status changes.
   of the secrets to delete stay until they are deleted, and the next start of the node finishes what was cut short.
 - **Store** (cursors): a rollback puts the copy back only when it is certain the new version never reached `Connected`: the
   record does not say so and the trial was started once. That it connected is stored before any store write it makes after
-  reporting it, so before a cursor can move. Re-read events are not deduplicated, so otherwise the store stays as it is:
+  reporting it, so before a cursor can move. Of the events read again only those with a key are dropped (INT S7), so otherwise the store stays as it is:
   nothing is lost (INT S4) and nothing recorded twice.
 - **Cursor the older version cannot read**: the package author's duty (INT §7.3). The connector starts from now and reports
   `cursorGap`; the upgrade gets `eventsMissingSince` (the start of the upgrade) and log 1885 says events may be missing.
@@ -1019,6 +1038,8 @@ Live stream topic `connections` (API §8): status changes.
 | 1911 (#884) | Information | Connection {ConnectionId}: the first states of its devices are taken ({Count} in {Seconds} s) |
 | 1912 (#883) | Warning | Connection {ConnectionId} was not deleted ({Reason}); it is as before with its servers and devices, and can be deleted again |
 | 1913 (#890) | Warning | Connection {ConnectionId}: {Count} reports of its connector were lost because they came faster than this node takes them; further losses are logged once an hour |
+| 1917 (#1060) | Information | Connection {ConnectionId}: {Count} events read again after a restart were in the event log already and are not recorded a second time |
+| 1918 (#1060) | Warning | Connection {ConnectionId}: the event log since {From} holds too much to compare all of it with the events read again after the restart; {Count} events were compared, and one after them may be recorded twice |
 | 1914 (#1031) | Information | Remote host {Before} is switched off: {HostId} was paired in its place, and the licence has no room for both |
 | 1900 (T9.02s) | Warning | The packages of the other nodes could not be read; this node keeps what it has |
 | 1901 (T9.02s) | Warning | Package {PackageId} {Version} could not be fetched; trying again |
