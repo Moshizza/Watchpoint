@@ -154,6 +154,33 @@ public sealed class ConfigurationWriterTests : IDisposable
         (await _writer.WriteAsync(ConfigurationParts.Alarms, (write, ct) => RunAsync(write, false, ct), Ct)).Value.ShouldBe(2);
     }
 
+    [Theory]
+    [InlineData("40001")]
+    [InlineData("40P01")]
+    public async Task STO_U_050_A_direct_write_that_the_database_ends_at_its_commit_is_busy_and_runs_again_only_when_the_part_has_moved(string state)
+    {
+        // The database says that nothing is written.
+        _provider.CommitFailure = () => new FinalNameTests.StateException(state);
+        (await _writer.WriteAsync(ConfigurationParts.Alarms, CommitAsync, Ct)).Error.Code.Value.ShouldBe("storage.write.busy");
+        _runs.ShouldBe(1);
+
+        // The other one was a node that wrote the part: the check has to see that.
+        _provider.CommitFailure = () =>
+        {
+            _provider.CommitFailure = null;
+            _provider.Revisions.Raise(ConfigurationParts.Alarms);
+            return new FinalNameTests.StateException(state);
+        };
+        (await _writer.WriteAsync(ConfigurationParts.Alarms, CommitAsync, Ct)).Value.ShouldBe(3);
+
+        async Task<Result<int>> CommitAsync(IConfigurationWrite write, CancellationToken ct)
+        {
+            _runs++;
+            await write.CommitAsync(ct);
+            return _runs;
+        }
+    }
+
     [Fact]
     public async Task STO_U_038_Direct_writes_of_a_part_take_turns_on_a_node_of_its_own_too()
     {
