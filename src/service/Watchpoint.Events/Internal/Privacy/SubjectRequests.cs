@@ -20,7 +20,7 @@ namespace Watchpoint.Events.Internal.Privacy;
 /// </summary>
 internal sealed class SubjectRequests(
     IHistoryPrivacy history, IJobRegistry jobs, ExportFiles files, IEventLogStatistics log, IAuditSink audit, IUserNames users, TimeProvider time, IStatePrivacy state,
-    ILogger<SubjectRequests> logger, INodeVersions? versions = null)
+    ILogger<SubjectRequests> logger, INodeVersions? versions = null, ISubjectErasureRelay? relay = null)
 {
     public const string SearchKind = "privacy.search";
     public const string ExportKind = "privacy.export";
@@ -99,7 +99,10 @@ internal sealed class SubjectRequests(
         {
             var window = await EventLogWindowAsync(stop).ConfigureAwait(false);
 
-            // First what everybody sees now: from here on an old report does not bring the person back.
+            // Before anything else: an erase that breaks off is asked again, and one that is done was told to all.
+            var others = relay is null ? 0 : await relay.KeepAsync(person, stop).ConfigureAwait(false);
+
+            // Then what everybody sees now: from here on an old report does not bring the person back.
             var live = await state.EraseSubjectAsync(person, stop).ConfigureAwait(false);
             var erased = await history.EraseSubjectAsync(
                 person,
@@ -111,7 +114,7 @@ internal sealed class SubjectRequests(
                 stop).ConfigureAwait(false);
             trace.Rows = erased.Rows;
             var now = time.GetUtcNow();
-            return Json(new { personRef = person, erased.Days, erased.Rows, liveValues = live, eventLogUntil = now + window, backupsUntil = now + _backups });
+            return Json(new { personRef = person, erased.Days, erased.Rows, liveValues = live, otherSites = others, eventLogUntil = now + window, backupsUntil = now + _backups });
         }));
     }
 

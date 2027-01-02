@@ -12,6 +12,7 @@ internal abstract class Feed(LinkSession session, string name, TimeProvider time
     private static readonly TimeSpan _again = TimeSpan.FromSeconds(5);
 
     private CancellationTokenSource _look = new();
+    private TaskCompletionSource _begins = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private volatile FeedWindow? _window;
 
     /// <summary>Gets the name of the way in a <see cref="Position"/>.</summary>
@@ -24,7 +25,15 @@ internal abstract class Feed(LinkSession session, string name, TimeProvider time
     /// <summary>What may leave has changed: what is being sent is given up, and it begins anew with all that is now.</summary>
     public void Restart() => Volatile.Read(ref _look).Cancel();
 
-    public void Stored(Position position)
+    /// <summary>The same, and waits until nothing of before is sent any more.</summary>
+    public async Task RestartAsync(CancellationToken ct)
+    {
+        var begins = Volatile.Read(ref _begins).Task;
+        Restart();
+        await begins.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    public virtual void Stored(Position position)
     {
         if (position.Log == name)
         {
@@ -42,6 +51,7 @@ internal abstract class Feed(LinkSession session, string name, TimeProvider time
 #pragma warning restore CA2000
             await using var ends = ct.Register(look.Cancel).ConfigureAwait(false);
             Volatile.Write(ref _look, look);
+            Interlocked.Exchange(ref _begins, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
             try
             {
                 await SendAsync(look.Token).ConfigureAwait(false);

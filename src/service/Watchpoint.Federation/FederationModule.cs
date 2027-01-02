@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Events.Contracts;
 using Watchpoint.Federation.Contracts;
 using Watchpoint.Federation.Internal;
 using Watchpoint.Federation.Internal.Child;
@@ -46,9 +47,12 @@ public static class FederationModule
         services.AddSingleton<IFederationLinks>(sp => sp.GetRequiredService<LinkStore>());
         services.AddSingleton<LinkStates>();
         services.AddSingleton<IFederationConnections>(sp => sp.GetRequiredService<LinkStates>());
+        services.AddSingleton<ErasureStore>();
+        services.AddSingleton<ISubjectErasureRelay>(sp => sp.GetRequiredService<ErasureStore>());
         services.AddSingleton<SiteData>();
         services.AddSingleton(sp => new ChildServices(sp.GetRequiredService<SiteData>(), sp.GetRequiredService<LinkStore>(), sp.GetRequiredService<ILogConsumerFactory>(), sp.GetRequiredService<IEventLogReader>(),
-            sp.GetRequiredService<IRegistryReader>(), sp.GetRequiredService<IStateReader>(), sp.GetRequiredService<IStateChangeFeed>(), sp.GetService<IHealthReader>(), sp.GetRequiredService<TimeProvider>()));
+            sp.GetRequiredService<IRegistryReader>(), sp.GetRequiredService<IStateReader>(), sp.GetRequiredService<IStateChangeFeed>(), sp.GetService<IHealthReader>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ErasureStore>(), sp.GetRequiredService<LinkAudit>(), sp.GetService<IPersonalDataLimit>()));
         services.AddSingleton<ILinkWorks>(sp => new LinkWorks(sp.GetRequiredService<ChildServices>, sp.GetRequiredService<ILogger<LinkWorks>>()));
         services.AddSingleton<LinkSessions>();
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();

@@ -21,6 +21,9 @@ internal static partial class FederationLog
     [LoggerMessage(EventId = 3609, Level = LogLevel.Error, Message = "Record {RecordId} cannot be read and is not sent over federation link {LinkId}")]
     public static partial void RecordNotSent(ILogger logger, Exception exception, Guid recordId, Guid linkId);
 
+    [LoggerMessage(EventId = 3610, Level = LogLevel.Information, Message = "The central of federation link {LinkId} has confirmed {Count} erases")]
+    public static partial void ErasuresConfirmed(ILogger logger, int count, Guid linkId);
+
     [LoggerMessage(EventId = 3604, Level = LogLevel.Warning, Message = "The clock of {Peer} on federation link {LinkId} differs by {Seconds} s from the one of this node")]
     public static partial void ClockDiffers(ILogger logger, string peer, Guid linkId, int seconds);
 
