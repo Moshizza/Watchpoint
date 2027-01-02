@@ -163,6 +163,7 @@ Small things, for whoever works near them:
 - 2 January, 08:45 UTC: **#1062** (#1060, events read again are recorded once; on #1034) read at cd9a6d6a: one fault asked (looking for an event by id went through the whole history), then once the E2E project and E-033 with kill -9. #1059: the four points are repaired, `review` comes; it also repairs that a command went to the first unit with the same device key.
 - 2 January, 08:50 UTC: **#1065 approved** at 17ac2abc59a58a6a41e17c608388cc5f9663d6b7 (place after #1063; for 3c: each cut of removed ids its own piece). claude-moshi4 works on `go 1064`.
 - 2 January, 08:55 UTC: **#1067 approved** at 80934cf447336dbb454ec93f08dce3bb3c7c34aa (next after #1064, which is in its run at ef1a4345).
+- 2 January, 09:05 UTC: **#1059 approved** at 3f1280792067b1d2dca4505bb4f740cef497a8c6 (after #1055; look at MODB-I-005, SNMP-I-001 to 006 in the run).
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
