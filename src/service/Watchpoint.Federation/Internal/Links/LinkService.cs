@@ -72,7 +72,7 @@ internal sealed class LinkService(
             return error;
         }
 
-        await audit.WriteAsync("linkInvited", link, actor).ConfigureAwait(false);
+        await audit.WriteAsync("federation.linkInvited", link, actor).ConfigureAwait(false);
         FederationLog.Invited(logger, link.Id.Value, invitation.ExpiresAt);
         await listener.SyncAsync(CancellationToken.None).ConfigureAwait(false);
         return new CreatedInvitation(link, invitation.Write());
@@ -160,7 +160,7 @@ internal sealed class LinkService(
         if (added.TryGetValue(out var link, out _))
         {
             LogPaired(link);
-            await audit.WriteAsync("linkPaired", link, actor).ConfigureAwait(false);
+            await audit.WriteAsync("federation.linkPaired", link, actor).ConfigureAwait(false);
         }
 
         return added;
@@ -231,7 +231,7 @@ internal sealed class LinkService(
         if (!again)
         {
             LogPaired(link);
-            await audit.WriteAsync("linkPaired", link).ConfigureAwait(false);
+            await audit.WriteAsync("federation.linkPaired", link).ConfigureAwait(false);
         }
 
         return new PairAnswer(null, Shown(site.Name), null);
@@ -267,15 +267,15 @@ internal sealed class LinkService(
             identity = user;
         }
 
-        return await SetStatusAsync(id, FederationLinkStatus.Paired, "linkConfirmed", actor, [FederationLinkStatus.Unconfirmed], r => r.IdentityUserId = identity?.Value, ct)
+        return await SetStatusAsync(id, FederationLinkStatus.Paired, "federation.linkConfirmed", actor, [FederationLinkStatus.Unconfirmed], r => r.IdentityUserId = identity?.Value, ct)
             .ConfigureAwait(false);
     }
 
     public Task<Result<FederationLink>> SuspendAsync(FederationLinkId id, UserId actor, CancellationToken ct) =>
-        SetStatusAsync(id, FederationLinkStatus.Suspended, "linkSuspended", actor, [FederationLinkStatus.Paired], null, ct);
+        SetStatusAsync(id, FederationLinkStatus.Suspended, "federation.linkSuspended", actor, [FederationLinkStatus.Paired], null, ct);
 
     public Task<Result<FederationLink>> ResumeAsync(FederationLinkId id, UserId actor, CancellationToken ct) =>
-        SetStatusAsync(id, FederationLinkStatus.Paired, "linkResumed", actor, [FederationLinkStatus.Suspended], null, ct);
+        SetStatusAsync(id, FederationLinkStatus.Paired, "federation.linkResumed", actor, [FederationLinkStatus.Suspended], null, ct);
 
     /// <summary>
     /// Ends the trust in the other site for good, and the identity it acted as. When only the first came about, asking again does the rest.
@@ -285,7 +285,7 @@ internal sealed class LinkService(
         var now = time.GetUtcNow();
         var revoked = links.Find(id)?.Link is { Status: FederationLinkStatus.Revoked } ended && IdentityOf(ended) is { Enabled: true }
             ? ended
-            : await SetStatusAsync(id, FederationLinkStatus.Revoked, "linkRevoked", actor,
+            : await SetStatusAsync(id, FederationLinkStatus.Revoked, "federation.linkRevoked", actor,
                 [FederationLinkStatus.Unconfirmed, FederationLinkStatus.Paired, FederationLinkStatus.Suspended], r =>
                 {
                     r.RevokedAt = now;
@@ -328,7 +328,7 @@ internal sealed class LinkService(
         }, ct).ConfigureAwait(false);
         if (changed.TryGetValue(out var link, out _))
         {
-            await audit.WriteAsync("linkChanged", link, actor).ConfigureAwait(false);
+            await audit.WriteAsync("federation.linkChanged", link, actor).ConfigureAwait(false);
         }
 
         return changed;
@@ -366,7 +366,7 @@ internal sealed class LinkService(
             : FedErrors.LinkStatus((FederationLinkStatus)r.Status), ct).ConfigureAwait(false);
         if (deleted.IsSuccess)
         {
-            await audit.WriteAsync("linkDeleted", link, actor).ConfigureAwait(false);
+            await audit.WriteAsync("federation.linkDeleted", link, actor).ConfigureAwait(false);
         }
 
         return deleted;

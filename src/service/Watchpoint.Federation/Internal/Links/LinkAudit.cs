@@ -19,14 +19,14 @@ internal sealed class LinkAudit(IAuditSink sink, IAuditActors? actors, TimeProvi
     public ValueTask DisposeAsync() => _later.DisposeAsync();
 
     /// <summary>A person did something with a link.</summary>
-    public Task WriteAsync(string verb, FederationLink link, UserId actor) => WriteAsync(verb, link, actors.Of(actor.Value));
+    public Task WriteAsync(string action, FederationLink link, UserId actor) => WriteAsync(action, link, actors.Of(actor.Value));
 
     /// <summary>The other site did.</summary>
-    public Task WriteAsync(string verb, FederationLink link) => WriteAsync(verb, link, AuditActor.System("site:" + link.Peer?.Name));
+    public Task WriteAsync(string action, FederationLink link) => WriteAsync(action, link, AuditActor.System("site:" + link.Peer?.Name));
 
-    private async Task WriteAsync(string verb, FederationLink link, AuditActor actor)
+    private async Task WriteAsync(string action, FederationLink link, AuditActor actor)
     {
-        var record = new AuditRecord(new AuditAction("federation." + verb), AuditOutcome.Success, actor, [new AuditObjectRef("federation.link", link.Id.Value)], null,
+        var record = new AuditRecord(new AuditAction(action), AuditOutcome.Success, actor, [new AuditObjectRef("federation.link", link.Id.Value)], null,
             JsonSerializer.SerializeToElement(new Dictionary<string, object?>
             {
                 ["name"] = link.Name,
