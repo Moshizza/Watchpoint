@@ -33,7 +33,9 @@ public sealed class LogAwayHostTests(PostgresContainerFixture postgres)
         var away = Stopwatch.StartNew();
         await Eventually.UntilAsync(() => Alert(live) == "eventLogNotWriting", TimeSpan.FromSeconds(30), "every screen says it", ct: Ct);
         TestContext.Current.TestOutputHelper!.WriteLine($"The line came after {away.Elapsed.TotalSeconds:F1} s");
-        while (away.Elapsed < TimeSpan.FromMinutes(4))
+
+        // An append gives up after 30 s (Log:AppendTimeout), and two minutes after the last one the line went although the log was still away (#1014).
+        while (away.Elapsed < TimeSpan.FromSeconds(30 + 120 + 15))
         {
             Alert(live).ShouldBe("eventLogNotWriting", $"the log is away since {away.Elapsed}");
             await Task.Delay(TimeSpan.FromSeconds(1), TimeProvider.System, Ct);
