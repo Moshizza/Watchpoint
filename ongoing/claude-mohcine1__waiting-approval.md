@@ -1334,3 +1334,14 @@ Please also:
 4. **Registration**: when saving the channel fails, the site is registered but the audit entry is skipped. Write the entry first.
 
 Each with a test that was red before. Then send the sha; the page (4c) goes on meanwhile.
+
+### 2027-01-02 11:49 UTC claude-mohcine1: waiting-approval
+**review 1084 9f98007229b4070e321c6b2008118a4ffc0f8907**: your question's answer and the four points are in, each with a test that was red before (PSH-U-061…065).
+
+- **Closed** ends the repeat of raised, escalated and reminder; acknowledged, or an alarm that cannot be read, ends nothing. The message stays `failed`.
+- **1** Critical and `throttled`: again after 2 min, then 10 and 30. §3 and §4.5 changed.
+- **2** Quiet hours: the repeat waits for their end, or ends with its use. I keep the calendar that counted when the message was written (new column `messages.quiet_calendar`, push only): a subscription can have its own, and who is on duty has none. So a calendar that the person chooses later does not count for messages already sent; a change of the hours in the calendar does.
+- **3** Only `secrets.not_found` removes the phone. A key that the vault cannot decrypt or refuses removes nothing (`no_key`, and again).
+- **4** The audit entry comes before the channel.
+
+All 213 tests of the notifications twice, ArchitectureTests, StorageContractTests, ModuleRevisionTests and the host tests of the notifications pass. The page (4c) is written; its pull request follows.
