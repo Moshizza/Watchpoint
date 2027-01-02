@@ -555,6 +555,7 @@ inbound SMS ack off by default and limited to verified phones.
 | 3130 | Warning | GSM modem {Instance}: {Status} (signal {Signal}) |
 | 3140 | Warning | Push relay: {Problem} |
 | 3141 | Information | Push relay: answers the site again |
+| 3142 | Error | Push relay: the registration of the site by user {UserId} could not be written in the audit |
 
 Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 `watchpoint.notifications.queue.depth` (gauge per channel), `watchpoint.notifications.latency`

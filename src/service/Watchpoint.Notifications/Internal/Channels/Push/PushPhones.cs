@@ -44,6 +44,9 @@ internal sealed class PushPhones(IDbContextFactory<NotificationsDbContext> facto
     /// <summary>How often the relay hears that a phone is still there; it forgets one after 90 days.</summary>
     public static readonly TimeSpan RenewEvery = TimeSpan.FromDays(7);
 
+    /// <summary>A phone that is so new stays: this node may not know yet that its user was created or switched on.</summary>
+    public static readonly TimeSpan JustRegistered = TimeSpan.FromMinutes(10);
+
     private static readonly TimeSpan _lease = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan _forgotten = TimeSpan.FromDays(90);
 
@@ -186,6 +189,14 @@ internal sealed class PushPhones(IDbContextFactory<NotificationsDbContext> facto
         }
     }
 
+    /// <summary>Asks a relay that refused the site something that it answers only when it does so no more, also when there is no phone.</summary>
+    public async Task AskWhetherRefusedAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var token = await db.PushPhones.AsNoTracking().Where(p => p.RelayToken != null).Select(p => p.RelayToken).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        await site.AskAsync<TokensCall, RenewAnswer>("/v1/tokens/renew", new TokensCall([token ?? "none"]), ct).ConfigureAwait(false);
+    }
+
     /// <summary>Renews the tokens of the week (spec PSH §3.3).</summary>
     public async Task RenewAsync(CancellationToken ct)
     {
@@ -214,7 +225,7 @@ internal sealed class PushPhones(IDbContextFactory<NotificationsDbContext> facto
         while (true)
         {
             var tokens = await db.PushRemovals.AsNoTracking().OrderBy(r => r.RemovedAt).Take(PerCall).Select(r => r.RelayToken).ToListAsync(ct).ConfigureAwait(false);
-            if (tokens.Count == 0 || !(await site.AskAsync<TokensCall, NoAnswer>("/v1/tokens/remove", new TokensCall(tokens), ct).ConfigureAwait(false)).IsSuccess)
+            if (tokens.Count == 0 || !(await site.AskAsync<TokensCall, NoAnswer>("/v1/tokens/remove", new TokensCall(tokens), ct, alsoWhenRefused: true).ConfigureAwait(false)).IsSuccess)
             {
                 return;
             }
@@ -233,6 +244,7 @@ internal sealed class PushPhones(IDbContextFactory<NotificationsDbContext> facto
         }
 
         var now = time.GetUtcNow();
+        var settled = now - JustRegistered;
         bool? loaded = null;
         foreach (var owner in owners)
         {
@@ -241,7 +253,7 @@ internal sealed class PushPhones(IDbContextFactory<NotificationsDbContext> facto
                 : loaded ??= users.Query(new UserQuery(), new PageRequest(1)).Items.Count > 0; // Nobody at all: the directory is not loaded yet.
             if (gone)
             {
-                await RemoveAsync(p => p.Where(x => x.UserId == owner), atRelay: true, ct).ConfigureAwait(false);
+                await RemoveAsync(p => p.Where(x => x.UserId == owner && x.RegisteredAt <= settled), atRelay: true, ct).ConfigureAwait(false);
             }
         }
     }

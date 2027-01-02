@@ -204,6 +204,11 @@
         "biPasswordRenewed": "تم تجديد كلمة مرور أدوات BI",
         "biDisabled": "تم إيقاف وصول أدوات BI"
       },
+      "notifications": {
+        "push": {
+          "registered": "تم تسجيل الموقع لإشعارات الهاتف"
+        }
+      },
       "licence": {
         "activated": "تم استيراد الترخيص",
         "importRefused": "رُفض استيراد الترخيص"

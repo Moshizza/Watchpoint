@@ -204,6 +204,11 @@
         "biPasswordRenewed": "Password for BI tools renewed",
         "biDisabled": "Access for BI tools switched off"
       },
+      "notifications": {
+        "push": {
+          "registered": "Site registered for mobile push"
+        }
+      },
       "licence": {
         "activated": "Licence imported",
         "importRefused": "Licence import refused"

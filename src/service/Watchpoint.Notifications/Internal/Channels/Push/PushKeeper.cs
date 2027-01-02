@@ -48,18 +48,36 @@ internal sealed class PushKeeper(PushSite site, PushPhones phones, IUserDirector
         {
             _looked = time.GetUtcNow();
             await site.LookAsync(ct).ConfigureAwait(false);
-            if (await site.GetAsync(ct).ConfigureAwait(false) is { Problem: NotificationErrors.PushUnreachable })
+            if (now.Problem == NotificationErrors.PushUnreachable && await site.GetAsync(ct).ConfigureAwait(false) is { Problem: null })
+            {
+                // It answers again. Whether it refused the site before, only a signed call says.
+                await phones.AskWhetherRefusedAsync(ct).ConfigureAwait(false);
+            }
+
+            if (await site.GetAsync(ct).ConfigureAwait(false) is not { } then || then.Problem == NotificationErrors.PushUnreachable)
+            {
+                return;
+            }
+
+            now = then;
+        }
+
+        if (now.Problem is not (null or NotificationErrors.PushUnreachable))
+        {
+            if (time.GetUtcNow() - _asked < RefusedEvery)
+            {
+                return;
+            }
+
+            _asked = time.GetUtcNow();
+            await phones.TellRemovedAsync(ct).ConfigureAwait(false);
+            await phones.AskWhetherRefusedAsync(ct).ConfigureAwait(false);
+            if (await site.GetAsync(ct).ConfigureAwait(false) is not { Problem: null })
             {
                 return;
             }
         }
 
-        if (now.Problem is not (null or NotificationErrors.PushUnreachable) && time.GetUtcNow() - _asked < RefusedEvery)
-        {
-            return;
-        }
-
-        _asked = time.GetUtcNow();
         await phones.TellRemovedAsync(ct).ConfigureAwait(false);
         await phones.RenewAsync(ct).ConfigureAwait(false);
         await phones.TellPendingAsync(ct).ConfigureAwait(false);

@@ -232,8 +232,10 @@ runs as a user without rights and writes nothing; the database has no way out. H
 | `notifications.push.refused` | The relay refuses the site for another reason | A new code |
 
 - Every signed call says how the site stands. Every 5 minutes, and every 30 s while the relay is unreachable, a node asks `GET /v1/health`: a site that
-  sends nothing sees it too. That the relay answers at all ends `unreachable` only.
-  A relay that refuses the site is asked again every 10 minutes, and at once after a new registration. What is wrong with one phone is not a problem of
+  sends nothing sees it too. That the relay answers at all ends `unreachable` only, and a
+  signed call follows at once: the relay may refuse the site.
+  A relay that refuses the site is asked again every 10 minutes, and at once after a new registration: with a renewal, also when none is due and when
+  there is no phone. That it lets such a site remove phones (§3.7) ends no refusal. What is wrong with one phone is not a problem of
   the site.
 - The same site registered again keeps its phones and asks which of them the relay still has. Another site id makes all phones pending.
 
@@ -249,7 +251,8 @@ runs as a user without rights and writes nothing; the database has no way out. H
 - Every week the node renews the tokens (§3.3). What the relay does not know any more is pending again.
 - A phone that is removed leaves the site at once and the relay with the next run (30 s), or as soon as the relay can be reached. After 90 days the relay
   has forgotten it by itself.
-- When a user is deleted, switched off or expired, their phones go the same way, with the next run at the latest.
+- When a user is deleted, switched off or expired, their phones go the same way, with the next run at the latest. A phone that was registered in the last
+  10 minutes waits for a later one: another node may have created or switched on its user, and this one does not know it yet.
 
 ## 5. Security and privacy
 

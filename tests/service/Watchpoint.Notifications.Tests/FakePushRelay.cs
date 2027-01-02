@@ -23,7 +23,7 @@ internal sealed class FakePushRelay : HttpMessageHandler, IPushRelaySigner
     /// <summary>Gets or sets the hosts that cannot be reached.</summary>
     public HashSet<string> Down { get; } = [];
 
-    /// <summary>Gets or sets its refusal of everything, e.g. <c>relay.site.disabled</c>.</summary>
+    /// <summary>Gets or sets its refusal of everything, e.g. <c>relay.site.disabled</c>. A site that is switched off or whose licence was taken back may still remove phones.</summary>
     public (HttpStatusCode Status, string Code)? Refusal { get; set; }
 
     public string SiteId { get; set; } = "site-1";
@@ -50,7 +50,7 @@ internal sealed class FakePushRelay : HttpMessageHandler, IPushRelaySigner
 
         var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
         Asked.Add((request.RequestUri, path, request.Headers.GetValues("X-Wp-Site").Single(), body));
-        if (Refusal is { } refusal)
+        if (Refusal is { } refusal && !(path == "/v1/tokens/remove" && refusal.Status == HttpStatusCode.Forbidden))
         {
             return Answer(refusal.Status, new JsonObject { ["code"] = refusal.Code });
         }

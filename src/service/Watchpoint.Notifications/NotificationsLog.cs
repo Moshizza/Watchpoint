@@ -65,6 +65,9 @@ internal static partial class NotificationsLog
     [LoggerMessage(EventId = 3141, Level = LogLevel.Information, Message = "Push relay: answers the site again")]
     public static partial void PushWell(ILogger logger);
 
+    [LoggerMessage(EventId = 3142, Level = LogLevel.Error, Message = "Push relay: the registration of the site by user {UserId} could not be written in the audit")]
+    public static partial void PushNotAudited(ILogger logger, Exception exception, Guid userId);
+
     [LoggerMessage(EventId = 3130, Level = LogLevel.Warning, Message = "GSM modem {Instance}: {Status} (signal {Signal})")]
     public static partial void ModemFault(ILogger logger, string instance, string status, int? signal);
 }

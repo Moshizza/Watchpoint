@@ -631,8 +631,16 @@ internal sealed class RecordingAudit : IAuditSink
 {
     public List<AuditRecord> Records { get; } = [];
 
+    /// <summary>Gets or sets whether nothing can be written.</summary>
+    public bool Fails { get; set; }
+
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
+        if (Fails)
+        {
+            throw new InvalidOperationException("No audit.");
+        }
+
         Records.Add(record);
         return ValueTask.CompletedTask;
     }
