@@ -122,4 +122,16 @@ public static class NotificationErrors
 
     /// <summary>What the app said of its phone is not complete.</summary>
     public const string PushPhoneInvalid = "notifications.push.phone_invalid";
+
+    /// <summary>The relay does not know the phone yet.</summary>
+    public const string PushPending = "notifications.push.pending";
+
+    /// <summary>The relay did not hand the message over, or nobody knows; it is tried again in the background.</summary>
+    public const string PushNotHandedOver = "notifications.push.not_handed_over";
+
+    /// <summary>More messages than the site, or the phone, may get.</summary>
+    public const string PushThrottled = "notifications.push.throttled";
+
+    /// <summary>The app is not on the phone any more.</summary>
+    public const string PushPhoneGone = "notifications.push.phone_gone";
 }

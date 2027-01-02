@@ -356,6 +356,22 @@ internal sealed class OutboxStore(IDbContextFactory<NotificationsDbContext> fact
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, delivered).SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false) > 0;
     }
 
+    /// <summary>Notes that a message that had failed was sent after all, in the background, with those a summary stands for.</summary>
+    /// <returns>The messages for which it was noted now.</returns>
+    public async Task<IReadOnlyList<MessageRecord>> MarkSentLateAsync(Guid id, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var (failed, dead) = ((short)MessageStatus.Failed, (short)MessageStatus.DeadLetter);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        var late = await db.Messages.AsNoTracking().Where(m => (m.Id == id || m.SummaryId == id) && (m.Status == failed || m.Status == dead)).ToListAsync(ct).ConfigureAwait(false);
+        var (ids, requests) = (late.ConvertAll(m => m.Id), late.ConvertAll(m => m.RequestId));
+        await db.Messages.Where(m => ids.Contains(m.Id))
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, (short)MessageStatus.Sent).SetProperty(m => m.Error, (string?)null).SetProperty(m => m.UpdatedAt, now), ct).ConfigureAwait(false);
+        await db.Requests.Where(r => requests.Contains(r.Id) && r.Unreached != null).ExecuteUpdateAsync(s => s.SetProperty(r => r.Unreached, (string?)null), ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return late;
+    }
+
     /// <summary>Notes that a message the provider had taken was not delivered after all (provider callback), with those a summary stands for.</summary>
     /// <returns>Whether it was noted now.</returns>
     public async Task<bool> MarkNotDeliveredAsync(Guid id, string error, DateTimeOffset now, CancellationToken ct)

@@ -21,6 +21,14 @@ internal sealed record TokensCall(IReadOnlyList<string> RelayTokens);
 
 internal sealed record RenewAnswer(IReadOnlyList<string>? Unknown);
 
+internal sealed record PushCall(IReadOnlyList<PushCallMessage> Messages);
+
+internal sealed record PushCallMessage(Guid Id, string RelayToken, string Kind, string Priority, int TtlSeconds, string? CollapseKey, string Encrypted);
+
+internal sealed record PushAnswer(IReadOnlyList<PushResult?>? Results);
+
+internal sealed record PushResult(string? Result, string? Reason);
+
 /// <summary>Of a refusal, its code: the rest is not used.</summary>
 internal sealed record RelayRefusal(string? Code);
 
@@ -35,6 +43,8 @@ internal sealed record NoAnswer;
 [JsonSerializable(typeof(TokenAnswer))]
 [JsonSerializable(typeof(TokensCall))]
 [JsonSerializable(typeof(RenewAnswer))]
+[JsonSerializable(typeof(PushCall))]
+[JsonSerializable(typeof(PushAnswer))]
 [JsonSerializable(typeof(RelayRefusal))]
 [JsonSerializable(typeof(NoAnswer))]
 internal sealed partial class RelayJson : JsonSerializerContext;

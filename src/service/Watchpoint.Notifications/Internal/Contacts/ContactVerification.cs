@@ -15,7 +15,7 @@ internal sealed class VerifiedAddresses(IDbContextFactory<NotificationsDbContext
 {
     private static readonly IReadOnlySet<(Guid, ChannelKind, string)> _none = new HashSet<(Guid, ChannelKind, string)>();
 
-    /// <summary>The verified (user, channel, address) triples of the users.</summary>
+    /// <summary>The verified (user, channel, address) triples of the users; for push the address is the user, when there is a phone.</summary>
     /// <param name="users">The users.</param>
     /// <param name="skip">Skip the lookup (verification messages use unverified addresses).</param>
     /// <param name="ct">The cancellation token.</param>
@@ -30,7 +30,8 @@ internal sealed class VerifiedAddresses(IDbContextFactory<NotificationsDbContext
         var ids = users.Distinct().ToList();
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var rows = await db.Verifications.AsNoTracking().Where(v => ids.Contains(v.UserId) && v.VerifiedAt != null).ToListAsync(ct).ConfigureAwait(false);
-        return rows.Select(r => (r.UserId, (ChannelKind)r.Channel, r.Address)).ToHashSet();
+        var withPhone = await db.PushPhones.AsNoTracking().Where(p => ids.Contains(p.UserId)).Select(p => p.UserId).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        return rows.Select(r => (r.UserId, (ChannelKind)r.Channel, r.Address)).Concat(withPhone.Select(u => (u, ChannelKind.Push, u.ToString()))).ToHashSet();
     }
 }
 

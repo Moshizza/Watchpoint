@@ -47,7 +47,11 @@ internal enum SmtpAuthentication
 
 /// <summary>A channel instance (CFG <c>notifications.channel</c>).</summary>
 internal sealed record ChannelDocument(string InstanceId, ChannelKind Kind, bool Enabled = true, bool IsDefault = false, EmailSettings? Email = null, WebhookSettings? Webhook = null,
-    QuotaSettings? Quota = null, SmsSettings? Sms = null);
+    QuotaSettings? Quota = null, SmsSettings? Sms = null, PushSettings? Push = null);
+
+/// <summary>Settings of mobile push (spec PSH §4.4).</summary>
+/// <param name="Detailed">Whether a locked screen shows what a message says; otherwise only that there is one.</param>
+internal sealed record PushSettings(bool Detailed = false);
 
 /// <summary>The quotas of a channel instance (spec NOT §11); what is not set has the default of the kind.</summary>
 /// <param name="PerHour">Messages in an hour.</param>

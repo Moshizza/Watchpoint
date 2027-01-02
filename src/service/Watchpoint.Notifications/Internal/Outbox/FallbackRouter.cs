@@ -10,7 +10,7 @@ namespace Watchpoint.Notifications.Internal.Outbox;
 
 /// <summary>
 /// Critical fallback (spec NOT §7): after repeated failures a Critical message is also rendered for the recipient's next channel that has an
-/// address (e-mail → SMS), and queued as a new message of the same request.
+/// address (e-mail → SMS → push), and queued as a new message of the same request.
 /// </summary>
 internal sealed class FallbackRouter(
     OutboxStore outbox,

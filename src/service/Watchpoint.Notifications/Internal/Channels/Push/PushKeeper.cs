@@ -6,10 +6,10 @@ using Watchpoint.Notifications.Contracts;
 namespace Watchpoint.Notifications.Internal.Channels.Push;
 
 /// <summary>
-/// Keeps the phones at the relay as they are here (spec PSH §4.3): tells it about new ones, removes those that are gone, renews the others every week, and
+/// Keeps the phones at the relay as they are here (spec PSH §4.3): tells it about new ones, repeats what did not arrive, removes those that are gone, renews the others every week, and
 /// looks whether it answers. Any node may do it, and two at once do no harm.
 /// </summary>
-internal sealed class PushKeeper(PushSite site, PushPhones phones, IUserDirectory users, NotificationsReady ready, TimeProvider time, ILogger<PushKeeper> logger) : BackgroundService
+internal sealed class PushKeeper(PushSite site, PushPhones phones, PushSender sender, IUserDirectory users, NotificationsReady ready, TimeProvider time, ILogger<PushKeeper> logger) : BackgroundService
 {
     public static readonly TimeSpan Every = TimeSpan.FromSeconds(30);
 
@@ -60,6 +60,7 @@ internal sealed class PushKeeper(PushSite site, PushPhones phones, IUserDirector
         }
 
         _asked = time.GetUtcNow();
+        await sender.RepeatAsync(ct).ConfigureAwait(false);
         await phones.TellRemovedAsync(ct).ConfigureAwait(false);
         await phones.RenewAsync(ct).ConfigureAwait(false);
         await phones.TellPendingAsync(ct).ConfigureAwait(false);

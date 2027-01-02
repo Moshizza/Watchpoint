@@ -35,6 +35,8 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
 
     public DbSet<PushPhoneRecord> PushPhones => Set<PushPhoneRecord>();
 
+    public DbSet<PushRepeatRecord> PushRepeats => Set<PushRepeatRecord>();
+
     public DbSet<PushRemovalRecord> PushRemovals => Set<PushRemovalRecord>();
 
     public DbSet<SubscriptionRecord> Subscriptions => Set<SubscriptionRecord>();
@@ -207,6 +209,7 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.RegisteredAt).HasColumnName("registered_at");
             b.Property(e => e.Problem).HasColumnName("problem");
             b.Property(e => e.ProblemSince).HasColumnName("problem_since");
+            b.Property(e => e.ThrottledAt).HasColumnName("throttled_at");
         });
         modelBuilder.Entity<PushPhoneRecord>(b =>
         {
@@ -227,6 +230,18 @@ internal class NotificationsDbContext(DbContextOptions options, StorageContextIn
             b.Property(e => e.Problem).HasColumnName("problem");
             b.HasIndex(e => e.UserId);
             b.HasIndex(e => e.DeviceHash).IsUnique();
+        });
+        modelBuilder.Entity<PushRepeatRecord>(b =>
+        {
+            b.ToTable("push_repeats");
+            b.HasKey(e => new { e.MessageId, e.PhoneId });
+            b.Property(e => e.MessageId).HasColumnName("message_id");
+            b.Property(e => e.PhoneId).HasColumnName("phone_id");
+            b.Property(e => e.Until).HasColumnName("until");
+            b.Property(e => e.NextAt).HasColumnName("next_at");
+            b.Property(e => e.Attempts).HasColumnName("attempts");
+            b.Property(e => e.Detailed).HasColumnName("detailed");
+            b.HasIndex(e => e.NextAt);
         });
         modelBuilder.Entity<PushRemovalRecord>(b =>
         {
@@ -503,6 +518,8 @@ internal sealed class PushSiteRecord
     public string? Problem { get; set; }
 
     public DateTimeOffset? ProblemSince { get; set; }
+
+    public DateTimeOffset? ThrottledAt { get; set; }
 }
 
 /// <summary>A phone that gets messages (spec PSH §4.3).</summary>
@@ -536,6 +553,23 @@ internal sealed class PushPhoneRecord
     public DateTimeOffset NextAttemptAt { get; set; }
 
     public string? Problem { get; set; }
+}
+
+/// <summary>A message that one phone did not get yet (spec PSH §4.5).</summary>
+internal sealed class PushRepeatRecord
+{
+    public Guid MessageId { get; set; }
+
+    public Guid PhoneId { get; set; }
+
+    /// <summary>Gets or sets until when it is of use.</summary>
+    public DateTimeOffset Until { get; set; }
+
+    public DateTimeOffset NextAt { get; set; }
+
+    public int Attempts { get; set; }
+
+    public bool Detailed { get; set; }
 }
 
 /// <summary>A phone that is gone here and may still be at the relay.</summary>

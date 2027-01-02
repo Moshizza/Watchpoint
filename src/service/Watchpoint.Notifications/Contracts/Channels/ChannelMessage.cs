@@ -13,6 +13,8 @@ namespace Watchpoint.Notifications.Contracts.Channels;
 /// <param name="Priority">The urgency.</param>
 /// <param name="AlarmId">The alarm, for alarm kinds (<c>X-Watchpoint-Alarm</c>).</param>
 /// <param name="Attachments">Files attached to e-mails.</param>
+/// <param name="Kind">The kind; <see langword="null"/> for a test of the channel.</param>
+/// <param name="CreatedAt">When it was made.</param>
 public sealed record ChannelMessage(
     Guid MessageId,
     string Address,
@@ -23,4 +25,6 @@ public sealed record ChannelMessage(
     string Culture,
     NotificationPriority Priority,
     AlarmId? AlarmId = null,
-    IReadOnlyList<FileId>? Attachments = null);
+    IReadOnlyList<FileId>? Attachments = null,
+    NotificationKind? Kind = null,
+    DateTimeOffset? CreatedAt = null);

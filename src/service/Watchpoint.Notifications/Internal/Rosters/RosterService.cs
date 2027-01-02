@@ -366,7 +366,7 @@ internal sealed class RosterService(NotificationConfigStore store, RosterDuty du
         return
         [
             .. resolved.Select(r => new OnDutyPersonDto(r.Kind, r.Id, r.Label, Enum.GetValues<ChannelKind>()
-                .Any(c => c != ChannelKind.Push && r.AddressFor(c) is { } address && MessageFactory.Instance(snapshot, c, address) is not null))),
+                .Any(c => r.AddressFor(c) is { } address && MessageFactory.Instance(snapshot, c, address) is not null))),
             .. skipped.Select(s => s.Split(':')).Select(s => new OnDutyPersonDto(s[0], Guid.TryParse(s[^1], out var id) ? id : null, null, false)),
         ];
     }

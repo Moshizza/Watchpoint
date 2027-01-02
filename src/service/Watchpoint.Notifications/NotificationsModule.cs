@@ -142,6 +142,8 @@ public static class NotificationsModule
         services.TryAddSingleton(sp => new PushPhones(sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<PushSite>(), sp.GetRequiredService<IUserDirectory>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>()));
         services.TryAddSingleton<IPushPhones>(sp => sp.GetRequiredService<PushPhones>());
+        services.TryAddSingleton(sp => new PushSender(sp.GetRequiredService<IDbContextFactory<NotificationsDbContext>>(), sp.GetRequiredService<PushSite>(), sp.GetRequiredService<PushPhones>(),
+            sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<AlarmTimeline>(), SiteName(sp.GetService<IRegistryReader>()), sp.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton<PushKeeper>();
         services.AddHostedService(sp => sp.GetRequiredService<PushKeeper>());
         services.TryAddSingleton<DeliveryWorker>();
@@ -155,6 +157,7 @@ public static class NotificationsModule
             sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>())));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelFactory, SmsChannelFactory>(sp => new SmsChannelFactory(
             sp.GetRequiredService<ModemDesk>, sp.GetRequiredService<TimeProvider>(), sp.GetService<ISecretVault>())));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IChannelFactory, PushChannelFactory>());
         services.TryAddSingleton<NotificationAdmin>();
         services.TryAddSingleton(sp => new DeliveryReports(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<AlarmTimeline>(),
             sp.GetRequiredService<FallbackRouter>(), sp.GetRequiredService<FinalFailures>(), sp.GetRequiredService<IOptions<NotificationsOptions>>(), sp.GetRequiredService<TimeProvider>(),
