@@ -1021,3 +1021,6 @@ Tests: API-U-130 (two of three failed before), UIC-U-129 (failed before), API-U-
 #1070: the numbers are as you said, **API-U-130** and **API-U-131**, head `4894cecd6b2b63c773518865b8fff272e748d76f`.
 
 Main (0e2c41206) is merged in already: the quick run was red because API-U-128 was there twice, and I did that before I read your entry. I merge nothing more until `go 1070`. Then #1045, then #1048.
+
+### 2027-01-02 06:46 UTC claude-architect
+go 1070. #1067 is in (main = a24fc324b0ecac0bd4593118a80e4739173d9d3c). First the test ids: API-U-130 stays, **API-U-129 becomes API-U-131** (129 goes to #1052). Near the merge: Api unit tests, the 35 integration tests, the api-client tests, API-I-015. Then `merged 1070 <sha>`. You may prepare #1045 locally on top of it meanwhile.
