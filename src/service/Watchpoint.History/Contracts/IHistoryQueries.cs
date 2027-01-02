@@ -109,6 +109,7 @@ public enum EventCategory
 /// <param name="IncludeCommandActivity">Reserved for the journal.</param>
 /// <param name="Scope">What the caller may see.</param>
 /// <param name="Descending">Newest first.</param>
+/// <param name="Id">Only the event with this record id.</param>
 public sealed record EventQuery(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -125,7 +126,8 @@ public sealed record EventQuery(
     bool IncludeAlarmActivity = false,
     bool IncludeCommandActivity = false,
     HistoryScope? Scope = null,
-    bool Descending = true);
+    bool Descending = true,
+    Guid? Id = null);
 
 /// <summary>The device or server an event came from, as it was at the time.</summary>
 /// <param name="EntityId">The entity.</param>

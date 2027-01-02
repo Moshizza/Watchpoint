@@ -241,6 +241,10 @@ public sealed class LicenceFindingsTests : IDisposable
             await db.SaveChangesAsync(Ct);
         }
 
+        // No other copy is left that is right.
+        File.Delete(_node.RecordFile);
+        _node.Store.Values.TryRemove(RecordKeys.LocalRecord, out var _).ShouldBeTrue();
+
         (await EvaluateAsync()).Issues.ShouldContain(i => i.Kind == LicenceIssueKind.Tampered);
         var again = await EvaluateAsync();
         again.Issues.ShouldContain(i => i.Kind == LicenceIssueKind.Tampered);

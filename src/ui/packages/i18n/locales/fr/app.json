@@ -622,6 +622,14 @@
           "label": "Exporter de la vidéo",
           "description": "Sortir de la vidéo enregistrée du système."
         }
+      },
+      "events": {
+        "emit": {
+          "script": {
+            "label": "Émettre des événements depuis des scripts",
+            "description": "Permettre à un script d'émettre les événements qu'il déclare. Ils peuvent déclencher des alarmes et d'autres actions, et figurent dans le journal."
+          }
+        }
       }
     },
     "family": {
@@ -902,6 +910,9 @@
       "suspended": {
         "title": "Un script a été suspendu après des échecs répétés"
       }
+    },
+    "script": {
+      "title": "{title}"
     }
   },
   "signIn": {
@@ -4275,7 +4286,47 @@
       "match": "{matched} composants matériels sur 5 correspondent",
       "features": "Fonctionnalités",
       "noFeatures": "Aucune fonctionnalité optionnelle n’est utilisée.",
+      "releasedOn": "Cette version est parue le",
+      "notKnown": "inconnu",
+      "featuresNotKnown": "Les fonctionnalités utilisées ne sont pas encore toutes connues. Cette liste peut encore s’allonger.",
+      "unlicensed": {
+        "goesOn": "Ce qui est configuré continue ; les nouvelles connexions d’une intégration non incluse sont refusées.",
+        "scripts": {
+          "running": "Les scripts ne sont pas inclus : ils fonctionnent jusqu’au prochain démarrage de ce serveur, puis s’arrêtent.",
+          "stopped": "Les scripts ne sont pas inclus : ils sont arrêtés.",
+          "unknown": "Les scripts ne sont pas inclus : plus aucun serveur ne les démarre."
+        }
+      },
       "rehost": "Demander une nouvelle licence",
+      "weak": {
+        "line": "{node} : {count} composants matériels sur 5 peuvent être nommés pour la licence. Manquants : {parts}.",
+        "few": "Avec si peu de composants, le remplacement d’un seul exige une nouvelle licence.",
+        "help": "Ce qui donne un meilleur appui à la licence : une puce de sécurité dans le serveur, ou une licence qui se vérifie en ligne. Dans les deux cas, les composants ne comptent plus.",
+        "board": "Carte mère : le paquet Watchpoint pour Linux la nomme à chaque démarrage du service. Sans le paquet, elle reste manquante.",
+        "disk": "Disque : un disque virtuel n’a un numéro de série que si la machine virtuelle lui en donne un.",
+        "parts": {
+          "board": "carte mère",
+          "cpu": "processeur",
+          "os": "système d’exploitation",
+          "disk": "disque",
+          "nic": "carte réseau"
+        }
+      },
+      "checkIn": {
+        "last": "Dernière vérification auprès du portail : {time}",
+        "none": "Cette licence ne s’est pas encore vérifiée auprès du portail.",
+        "portalMissing": "Cette licence doit se vérifier chaque jour auprès du portail, et aucun portail n’est défini sur ce serveur. Sans vérification, le site est restreint après 30 jours. Définissez l’adresse https du portail (Licensing:PortalUrl) sur le serveur, ou demandez une licence qui fonctionne sans le portail.",
+        "failed": "La dernière vérification a échoué. {reason}",
+        "reasons": {
+          "unreachable": "Le portail n’a pas répondu. Il est interrogé de nouveau automatiquement ; si cela dure, vérifiez la connexion de ce serveur à Internet.",
+          "clock": "L’horloge de ce serveur est fausse : elle s’écarte de plus de cinq minutes de l’heure du portail. Réglez l’heure du serveur.",
+          "refused": "Le portail n’accepte pas cette licence pour cette installation. Contactez votre fournisseur.",
+          "unexpected": "La réponse ne venait pas du portail. Vérifiez l’adresse du portail et le proxy qui y mène.",
+          "revoked": "La licence a été révoquée. Contactez votre fournisseur.",
+          "key": "Ce site ne peut pas lire sa propre clé, avec laquelle il signe la vérification. Vérifiez le coffre de secrets du serveur.",
+          "noAnswerKey": "Cette version de Watchpoint ne peut pas contrôler les réponses du portail ; elle ne se vérifie donc pas. Installez une version publiée."
+        }
+      },
       "chip": {
         "matches": "La puce de sécurité a la clé de la licence",
         "differs": "Cette entrée désigne une clé que la puce de sécurité de ce serveur n’a pas",
@@ -4294,14 +4345,15 @@
         "unknown": "Pas encore évalué"
       },
       "issues": {
-        "quotaExceeded": "Un quota est dépassé",
-        "temporaryOveruse": "L’utilisation dépasse un quota",
+        "quotaExceeded": "Plus de postes, d’utilisateurs mobiles ou d’hôtes distants sont utilisés que la licence n’en prévoit ; rien n’est restreint",
+        "temporaryOveruse": "Les unités d’équipement dépassent leur quota",
         "supportExpired": "Le support est terminé",
         "termExpired": "La durée de la licence est terminée",
         "onlineValidationOverdue": "Aucune vérification auprès du portail depuis un moment",
         "footprintMismatch": "Le matériel de ce nœud ne correspond plus",
         "chipKey": "La puce de sécurité de ce serveur n’a plus la clé de la licence : la puce a été effacée ou désactivée, ou la carte mère a été changée. Demandez une nouvelle licence pour ce serveur.",
         "chipUnusable": "La puce de sécurité de ce serveur ne répond pas, ou Watchpoint n’a pas le droit de l’utiliser. Redémarrez le serveur ; si cela ne suffit pas, demandez une nouvelle licence pour lui.",
+        "partsUnreadable": "Des composants matériels de ce nœud n’ont pas pu être lus. Cela ne veut pas dire qu’ils ont été changés ; l’avis disparaît de lui-même dès qu’ils sont de nouveau lisibles. S’il reste, redémarrez le serveur.",
         "nodeNotLicensed": "Un nœud n’est pas sous licence",
         "missing": "Il n’y a pas de licence",
         "tampered": "Des données de licence ont été modifiées : importez une licence nouvellement délivrée",
@@ -4312,16 +4364,20 @@
         "licenceCopied": "Cette licence est aussi utilisée par une autre machine ou installation",
         "clockRollback": "L’horloge de ce serveur est en retard",
         "clockAhead": "L’horloge de ce serveur a avancé",
-        "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
+        "featureMissing": "Un élément utilisé n’est pas inclus dans la licence ; rien n’est restreint.",
         "trialEnding": "L’essai se termine bientôt",
         "termEnding": "La licence se termine bientôt : importez la licence renouvelée avant sa fin",
-        "unverifiable": "Cette version ne peut pas vérifier la licence"
+        "unverifiable": "Cette version ne peut pas vérifier la licence",
+        "otherInstallation": "La licence a été établie pour une autre installation de Watchpoint ; rien n’est restreint. Si ce site a été réinstallé, envoyez une demande pour que la prochaine licence désigne cette installation.",
+        "clientAtTwoAddresses": "Un même client est utilisé depuis deux adresses en même temps ; rien n’est restreint. Vérifiez dans la liste des sessions s’il s’agit bien d’un seul ordinateur."
       },
       "models": {
         "perpetual": "Perpétuelle",
         "subscription": "Abonnement",
         "trial": "Essai",
-        "demo": "Démonstration"
+        "demo": "Démonstration",
+        "nfr": "Non destinée à la revente",
+        "developer": "Développeur"
       },
       "units": {
         "by": {
@@ -4464,6 +4520,17 @@
           "licence_room": "Il attend de la place dans le quota d’envoi, réservé aux alarmes.",
           "quota": "Le quota d’envoi est épuisé.",
           "quiet_hours": "Heures calmes"
+        },
+        "errors": {
+          "connection": "Le serveur est injoignable ou a mis fin à la connexion.",
+          "timeout": "Le serveur n’a pas répondu à temps.",
+          "secure": "Aucune connexion sécurisée au serveur n’a été possible : vérifiez son certificat et le réglage du chiffrement.",
+          "signIn": "Le serveur n’a pas accepté la connexion au compte : vérifiez le compte et son mot de passe.",
+          "settings": "Les réglages de ce canal sont incomplets ou invalides.",
+          "tooLarge": "Le message est plus grand que ce que le canal permet.",
+          "modem": "Le modem GSM n’a pas pu envoyer le message.",
+          "refused": "Le serveur ou le fournisseur n’a pas accepté le message.",
+          "other": "Le message n’a pas pu être envoyé."
         },
         "next": "Prochaine tentative : {time}"
       }

@@ -37,7 +37,7 @@ internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEn
                     var body = record.BodyAs<SysEventBody>(registry);
                     return Build(
                         record, seq, source, body.Kind, EventCategory.System, body.Severity ?? Severity.Normal, body.Payload,
-                        body.PersonalFields ?? [], $"events.{body.Kind}.title", device: false);
+                        body.PersonalFields ?? [], body.TitleKey, device: false, body.Title);
                 }
 
             case HistoryRecordKinds.OperatorNote:
@@ -67,7 +67,8 @@ internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEn
         IReadOnlyDictionary<string, WpValue> payload,
         IReadOnlyCollection<string> personalFields,
         string titleKey,
-        bool device)
+        bool device,
+        string? title = null)
     {
         var envelope = record.Envelope;
         var open = new Dictionary<string, WpValue>(StringComparer.Ordinal);
@@ -84,7 +85,7 @@ internal sealed class EventRowMapper(ILogRecordTypeRegistry registry, IHistoryEn
         }
 
         // The title is stored in clear: it never carries a personal field.
-        var titleArgs = new Dictionary<string, WpValue>(open, StringComparer.Ordinal);
+        var titleArgs = title is null ? new Dictionary<string, WpValue>(open, StringComparer.Ordinal) : new(StringComparer.Ordinal) { ["title"] = WpValue.String(title) };
         if (source is not null && device)
         {
             titleArgs["device"] = WpValue.String(source.DisplayName);

@@ -115,6 +115,7 @@ public sealed record LicenceConstraints(string? MaxVersion = null, IReadOnlyList
 /// <param name="Quotas">Explicit quotas; override the edition defaults where set.</param>
 /// <param name="Features">Feature and option keys included (<c>int.*</c>, <c>opt.*</c>).</param>
 /// <param name="Constraints">Additional constraints.</param>
+/// <param name="Replaces">The ids of the licences that this one replaces, or <see langword="null"/> when it replaces none.</param>
 public sealed record LicencePayload(
     string LicenceId,
     int Version,
@@ -128,7 +129,12 @@ public sealed record LicencePayload(
     string Edition,
     LicenceQuotas Quotas,
     IReadOnlyList<string> Features,
-    LicenceConstraints Constraints);
+    LicenceConstraints Constraints,
+    IReadOnlyList<string>? Replaces = null)
+{
+    /// <summary>The most licences that one is made to replace.</summary>
+    public const int MostReplaced = 100;
+}
 
 /// <summary>The signature block of a <see cref="LicenceDocument"/> (spec LIC §4).</summary>
 /// <param name="Alg">The signature algorithm; only <c>Ed25519</c> is supported.</param>
@@ -315,7 +321,8 @@ public sealed class LicenceDocument
             payload.GetProperty("licenceId").GetString()!,
             payload.GetProperty("version").GetInt32(),
             payload.GetProperty("issuedAt").GetDateTimeOffset(),
-            customer, partner, site, type, nodes, model, edition, quotas, features, constraints);
+            customer, partner, site, type, nodes, model, edition, quotas, features, constraints,
+            payload.TryGetProperty("replaces", out var replaces) ? [.. replaces.EnumerateArray().Select(e => e.GetString() ?? throw new FormatException("A replaced licence has no id."))] : null);
     }
 
     private static NodeFootprint ParseNode(JsonElement node)

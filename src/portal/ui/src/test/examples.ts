@@ -124,6 +124,7 @@ export const draft: Schema['DraftView'] = {
   countries: null,
   currentLicenceId: 'LIC-2026-1',
   currentVersion: 2,
+  replaces: [],
   differences: [
     { what: 'model', from: 'subscription', to: 'perpetual' },
     { what: 'hardware', from: 'node-1', to: '4/5' },

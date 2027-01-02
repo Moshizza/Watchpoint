@@ -26,30 +26,34 @@ internal static class LicenceDbFixtures
         return key.PublicKey.Export(KeyBlobFormat.RawPublicKey);
     }
 
+    /// <summary>The installation of the tests, which a licence names unless a test says otherwise.</summary>
+    public static readonly Guid Site = Guid.CreateVersion7();
+
     private const string NodeOne = """[{"nodeId":"node-1","footprint":{"v":1,"components":{"board":"aaaa","cpu":"bbbb","os":"cccc","disk":"dddd","nic":"eeee"}}}]""";
 
     public static string PayloadJson(
         string licenceId = "LIC-2026-000123",
         string issuedAt = "2026-01-02T10:00:00Z",
         string type = "hardwareBound",
-        string installationId = "install-1",
+        string? installationId = null,
         string? nodesJson = null,
         string modelJson = """{"kind":"perpetual"}""",
         string edition = "professional",
         string quotasJson = "{}",
         string featuresJson = "[]",
-        int version = 1) => $$"""
+        int version = 1,
+        string[]? replaces = null) => $$"""
         {
           "licenceId": "{{licenceId}}", "version": {{version}}, "issuedAt": "{{issuedAt}}",
           "customer": { "id": "C-1", "name": "Customer" },
-          "site": { "name": "Site", "installationId": "{{installationId}}" },
+          "site": { "name": "Site", "installationId": "{{installationId ?? Site.ToString()}}" },
           "type": "{{type}}",
           "nodes": {{nodesJson ?? NodeOne}},
           "model": {{modelJson}},
           "edition": "{{edition}}",
           "quotas": {{quotasJson}},
           "features": {{featuresJson}},
-          "constraints": {}
+          "constraints": {}{{(replaces is null ? "" : $",\"replaces\":{System.Text.Json.JsonSerializer.Serialize(replaces)}")}}
         }
         """;
 

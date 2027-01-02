@@ -18,6 +18,9 @@ internal sealed class FakeRevisionStore : IRevisionStore
     /// <summary>What the transaction of a publish wrote itself.</summary>
     public HashSet<string> WrittenByPublish { get; } = [];
 
+    /// <summary>Runs after the check in a transaction, right before its commit.</summary>
+    public Action<DbTransaction>? AtTheCommit { get; set; }
+
     public void Raise(string part) => _revisions.AddOrUpdate(part, 1, (_, r) => r + 1);
 
     public Task InstallAsync(IReadOnlyCollection<RevisionedTable> tables, CancellationToken ct)
@@ -34,7 +37,11 @@ internal sealed class FakeRevisionStore : IRevisionStore
             : Task.FromResult<IReadOnlyDictionary<string, long>>(new Dictionary<string, long>(_revisions));
     }
 
-    public Task<IReadOnlyDictionary<string, PartRevision>> ReadAsync(DbConnection connection, DbTransaction transaction, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyDictionary<string, PartRevision>>(_revisions.ToDictionary(r => r.Key,
-            r => new PartRevision(WrittenByPublish.Contains(r.Key) ? r.Value - 1 : r.Value, r.Value), StringComparer.Ordinal));
+    public Task<IReadOnlyDictionary<string, PartRevision>> ReadAsync(DbConnection connection, DbTransaction transaction, CancellationToken ct)
+    {
+        var revisions = _revisions.ToDictionary(r => r.Key,
+            r => new PartRevision(WrittenByPublish.Contains(r.Key) ? r.Value - 1 : r.Value, r.Value), StringComparer.Ordinal);
+        AtTheCommit?.Invoke(transaction);
+        return Task.FromResult<IReadOnlyDictionary<string, PartRevision>>(revisions);
+    }
 }

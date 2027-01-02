@@ -130,7 +130,7 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
 
         if (lifecycle.Find(alarm.Id) is not null || operation.IsRecorded(PartitionOperation.RecordId(operation.Id, alarm.Id.Value, 0)))
         {
-            return Answer(alarm.Id, WrittenAsync(onDevice, operation.Id, alarm.Id), alarm);
+            return Answer(alarm.Id, WrittenAsync(onDevice, operation.Id, alarm.Id, isNew: false), alarm);
         }
 
         // What the open alarms do not tell: it was closed, or counted in one that was open already, perhaps by an earlier owner of the partition.
@@ -179,7 +179,7 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
 
             runtime.Publish(context, [occurred with { Actor = actor, Detail = new Dictionary<string, object?>(StringComparer.Ordinal) { ["text"] = alarm.Text } }],
                 operation: operation.Id, repeated: _clustered);
-            return Answer(last, WrittenAsync(onDevice, operation.Id, last), alarm);
+            return Answer(last, WrittenAsync(onDevice, operation.Id, last, isNew: true), alarm);
         }
 
         var spec = new RaiseSpec(rule, TitleArgs: new Dictionary<string, string>(StringComparer.Ordinal) { ["name"] = alarm.Text });
@@ -191,12 +191,15 @@ internal sealed class AutomationAlarmHandler(AlarmRuntime runtime, IAlarmAuthori
 
         runtime.Publish(context, [.. transitions.Select(t => t with { Actor = actor, Detail = Detail(t.Detail, alarm) })], operation: operation.Id, repeated: _clustered);
         var id = transitions[0].Alarm.Id;
-        return Answer(id, WrittenAsync(onDevice, operation.Id, id), alarm);
+        return Answer(id, WrittenAsync(onDevice, operation.Id, id, isNew: true), alarm);
     }
 
-    /// <summary>When the record of a system alarm is in the system stream; the worker of the partition does not write it.</summary>
-    private Task<bool>? WrittenAsync(bool onDevice, Guid operation, AlarmId alarm) =>
-        !onDevice && PartitionOperation.RecordId(operation, alarm.Value, 0) is var record && systemLog?.WroteHere(record) == true ? systemLog.WhenWrittenAsync(record) : null;
+    /// <summary>
+    /// When the record of a system alarm is in the system stream; the worker of the partition does not write it. A new one is always asked for: the log can have
+    /// refused it already, and then knows nothing of it. One of before can be of another node, which this log does not know either.
+    /// </summary>
+    private Task<bool>? WrittenAsync(bool onDevice, Guid operation, AlarmId alarm, bool isNew) =>
+        !onDevice && PartitionOperation.RecordId(operation, alarm.Value, 0) is var record && (isNew || systemLog?.WroteHere(record) == true) ? systemLog?.WhenWrittenAsync(record) : null;
 
     private static AlarmRule RuleOf(AutomationAlarm alarm) => alarm.Script is not null ? AutomationRules.ByScript with { Key = alarm.ScriptRule ?? AutomationRules.ByScript.Key } : alarm.Identity is null ? AutomationRules.Failed : AutomationRules.Raised;
 

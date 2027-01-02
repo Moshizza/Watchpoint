@@ -180,7 +180,7 @@ Computed when somebody of the staff reads the request; customers and partners ne
 
 | Check | Shown when |
 |---|---|
-| `usageAboveOrder` | The site uses more units, seats, nodes or hosts, or other features, than the chosen lines give (before the choice: the lines that the installation has) |
+| `usageAboveOrder` | The site uses more units, seats, nodes or hosts, or other features, than the chosen lines give (before the choice: the lines that the installation has). What a site did not know and left out (LIC §8) is not above anything |
 | `hardwareElsewhere` | Three of the five hashes of a node (the product's own rule) are in an approved or issued request of another installation; with its id |
 | `manyRehosts` | More than two moves to other hardware in 12 months, this one included |
 | `countryNotInOrder` | The site says a country that is not in the order's list, when the order has one |
@@ -235,6 +235,9 @@ is over; the site sends a new one.
   licence is the one with the highest version, everywhere: in the list of sites and in the answer to a check-in.
 - Customer and site from the request and its installation, partner from the order that has the edition, nodes with their footprints and the keys of their chips (LIC §5.4) from the
   request, quotas and features from the chosen lines (§6.3).
+- **What it replaces** (`replaces`, LIC §4): the licence that the request names as the present one (`currentLicenceId`), when it has another number and the portal issued it to the same
+  customer, with what that one replaced; and what the version before replaced. So a site that was installed anew, and has another installation id, does not keep two licences. Nobody
+  types it; the reviewer sees it in the draft. At most 100.
 - The chosen orders have one model (`portal.request.models_differ`); the latest `until` counts: `supportUntil` for perpetual, the end of that day
   (UTC) as `termEnd` for a subscription and `expiresAt` for the others. A term that is over is refused (`portal.request.term_over`).
   An order's `until` is at most 10 years away.
@@ -251,7 +254,7 @@ stored (`portal.signer.not_verified`). Is the signer away, the request stays `ap
 
 - gRPC with the one call `Sign(payload, keyId)` (`Watchpoint.Portal.Contracts/signer.proto`), over TLS with certificates on both sides. Each side
   knows the SHA-256 fingerprint of the other's certificate; names and authorities do not count.
-- It does not trust the portal. Its **policy** takes only canonical JSON without unknown fields, with every field that a licence needs, `issuedAt` not
+- It does not trust the portal. Its **policy** takes only canonical JSON without unknown fields, with every field that a licence needs, in `replaces` only numbers of other licences, `issuedAt` not
   in the future (5 minutes), and support, term or expiry at most 10 years after it.
 - It writes every signature to a **file** that only grows (time, key, number, version, SHA-256 of the payload), on the disk before the answer goes
   out. From this file it refuses another content under a number and version that it signed before, also after a restart, and more than
@@ -294,7 +297,7 @@ and the portal hands the file out no more. A site that never checks in is not re
 | `POST /api/v1/requests` | signature in the body | The `.wprq` (§6.1) → `{ requestId, status }` |
 | `GET /api/v1/requests/{id}` | the random id | `{ status, licence?, message? }`: `licence` when `issued`, `message` when `rejected` or `needsCorrection`; 404 for every id that is not there |
 | `POST /api/v1/requests/upload` | `CreateRequests` | The same file from a person |
-| `POST /api/v1/checkin` | signature in the body | `{ installationId, licenceId, version, sentAt, usage, nodePublicKey, signature }` (LIC §9) → `{ licence, revoked, duplicate }` |
+| `POST /api/v1/checkin` | signature in the body | `{ installationId, licenceId, version, sentAt, nonce, usage, nodePublicKey, signature }` (LIC §9) → the signed answer `{ format, keyId, installationId, licenceId, version, sentAt, nonce, licence, revoked, duplicate, signature }` |
 | `GET /api/v1/time` | none | `{ time }`, to compare with the site's clock |
 
 - These endpoints (but the upload) take no cookie and need no antiforgery token. Whoever knows the id of a request can read its answer;
@@ -302,6 +305,10 @@ and the portal hands the file out no more. A site that never checks in is not re
 - A **check-in** has at most 16 KiB and counts only with the registered key, `sentAt` at most 5 minutes from the portal's time
   (`portal.checkIn.clock`) and later than the last one, and for a licence version that was issued to the installation. Anything else is
   `portal.checkIn.refused`, without a reason. At most 24 a day for each installation.
+- **The answer is signed and belongs to one question** (LIC §9): it repeats the fields of the question. The key is `Portal:CheckIn:Key`, in the portal and
+  not in the signer, because a machine answers whoever asks; it is not a key of licences, and the product keeps the two in different lists. Whoever takes over the portal can give
+  wrong answers to check-ins, but makes no licence. Without the key, or when the product in this build does not accept it, every check-in is answered with 503
+  (`portal.checkIn.unavailable`) and none is counted: the site tries again. **Rotation** as with the signer's key (§7): the public half first, in a release.
 - Stored: time, version, the counts and the address, the last 30 for each installation.
 - The answer has the current licence when the site has another version; `revoked` when the current one is; `duplicate` only after a person
   decided so.
@@ -407,6 +414,8 @@ proxy. How to run it: `docs/operations/licensing-portal.md`.
 | 6013 | Information | Licence {LicenceId} revoked by {UserId} |
 | 6020 | Warning | Anomaly {Anomaly} on request {RequestId} |
 | 6030 | Warning | Flag {Kind} on installation {InstallationId} |
+| 6031 | Warning | No check-in is answered: no key for answers is set (Portal:CheckIn) |
+| 6032 | Critical | No check-in is answered: the product does not accept the key {KeyId} |
 | 6040 | Information | Signer signed payload {PayloadHash} with key {KeyId} |
 | 6041 | Information | User {UserId} signed in |
 | 6042 | Warning | A sign-in was refused at the step {Step} |
@@ -487,6 +496,7 @@ signer sends nothing.
 | `Portal:OldestVersion` | None: no check |
 | `Portal:Signer:Address`, `KeyId` | None: approved requests wait. The key that signs now |
 | `Portal:Signer:ServerFingerprint`, `Certificate`, `CertificateKey` | The SHA-256 fingerprint of the signer's certificate (hex); the portal's own certificate and key (PEM files) |
+| `Portal:CheckIn:KeyId`, `Key` | None: no check-in is answered (§8). The id under which the product knows the key, and the private key (base64, 32 bytes; a secret) |
 | `Portal:StaffSignIn:Authority`, `ClientId`, `ClientSecret` | None: no staff sign-in |
 | `Portal:StaffSignIn:SecondFactorMethods` | `mfa` (values of `amr`) |
 | `Portal:StaffSignIn:FirstAdministrator` | None (the `sub` of a person) |

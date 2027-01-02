@@ -42,6 +42,13 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
     }
 
     /// <inheritdoc />
+    public bool MayGoOn(string feature)
+    {
+        ArgumentNullException.ThrowIfNull(feature);
+        return validator.CachedQuotas is null || validator.CachedFeatures.Contains(feature);
+    }
+
+    /// <inheritdoc />
     public QuotaCheck CheckQuota(QuotaName quota, decimal projected)
     {
         var used = QuotaUsed(quota);
@@ -82,7 +89,7 @@ internal sealed class LicenceGate(LicenceValidator validator, TimeProvider time)
             QuotaName.WebSeats => usage.WebSeats,
             QuotaName.MobileUsers => usage.MobileUsers,
             QuotaName.Nodes => usage.Nodes,
-            QuotaName.RemoteHosts => usage.RemoteHosts,
+            QuotaName.RemoteHosts => usage.RemoteHosts ?? 0,
             _ => throw new ArgumentOutOfRangeException(nameof(quota), quota, "Unknown quota."),
         };
     }

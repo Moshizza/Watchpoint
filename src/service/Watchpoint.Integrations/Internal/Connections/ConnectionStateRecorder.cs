@@ -171,9 +171,12 @@ internal sealed class ConnectionStateRecorder
     }
 
     /// <summary>Ingests the health of the connection's root servers (also used for the <c>flooding</c> fault).</summary>
-    public async Task ReportRootHealthAsync(ConnectionId connection, Func<string, Connectivity> connectivity, IReadOnlyList<string> faults, string? reason)
+    /// <param name="connection">The connection.</param>
+    /// <param name="health">The health of a root server by its native id; <see langword="null"/>: nothing is said of it.</param>
+    public async Task ReportRootHealthAsync(ConnectionId connection, Func<string, HealthReport?> health)
     {
-        var roots = _registry.GetServersOfConnection(connection).Where(s => s.ParentId is null).ToList();
+        var roots = _registry.GetServersOfConnection(connection).Where(s => s.ParentId is null)
+            .Select(s => (s.Id, Health: health(s.NativeId))).Where(s => s.Health is not null).ToList();
         if (roots.Count == 0)
         {
             return;
@@ -184,7 +187,7 @@ internal sealed class ConnectionStateRecorder
             Id = Guid.CreateVersion7(_time.GetUtcNow()),
             Kind = ObservationKind.Health,
             Server = s.Id,
-            Health = new HealthReport(connectivity(s.NativeId), faults, reason),
+            Health = s.Health,
             Connection = connection,
         }).ToList();
         using var timeout = new CancellationTokenSource(_ingestTimeout, _time);
@@ -192,7 +195,7 @@ internal sealed class ConnectionStateRecorder
     }
 
     private Task MarkRootServersUnknownAsync(ConnectionId connection, string reason) =>
-        ReportRootHealthAsync(connection, _ => Connectivity.Unknown, [], reason);
+        ReportRootHealthAsync(connection, _ => new HealthReport(Connectivity.Unknown, [], reason));
 
     private async Task StepAsync(ConnectionStatus status, Func<Task> step)
     {

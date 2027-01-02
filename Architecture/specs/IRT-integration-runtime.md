@@ -483,7 +483,11 @@ Every transition: update in-memory status, append a `connection.state` record to
 (`{ connectionId, state, reason }`), insert into `connection_events`, raise `StatusChanged`.
 The root server's health is reported by the connector; in addition, when the runtime moves a
 connection to `Faulted`/`Stopping`/`Disabled`, it ingests `Health(Unknown, reason)` for the
-connection's root servers so devices become stale (STA §6.1). These side effects run on the connection's ordered
+connection's root servers so devices become stale (STA §6.1). It does the same at once when the link to the remote host of the
+connection is cut: what the connector there reports does not arrive (#77). Its root servers keep their faults then, and one that is `Offline`
+stays so: a short cut ends no alarm and raises none again. The state of the connection, and the alarm on it, go on as in §7.2 (`FaultAfter`). When the
+connection is back, the root servers have the health again that the connector reported last. After the crash of an isolated host nothing is marked during the few
+seconds until it runs again; when it does not, the connection becomes `Faulted`. These side effects run on the connection's ordered
 recording queue (each step's failure is logged, 1822), never on the mailbox. `connection.state` is registered with the
 log (`ILogRecordTypeRegistry`, schema 1, body `{ connectionId, state, reason }`, origin `connection`).
 
@@ -749,6 +753,25 @@ Two places before the sink's buffer can lose reports: the queue of an isolated h
 `ConnectionStatus.Losses` has how many since the node started and when the last one was. The connection is a warning in the health for an hour after it
 (HLT §5), and the log says it (1913) at once and then at most once an hour, with the number since the last time. The losses of a remote host's buffer are said for the host (IHO §10).
 
+### 8.5 Events read again (#1060)
+
+An instance that starts from a stored cursor may read events an earlier one has recorded already (INT S4). Those with a key have the same record
+id (INT S7), and `RecordedEvents`, between the sink and the ingest, drops them before they reach the log: so nobody who follows it has to know.
+
+- Only an event whose source time is earlier than 10 minutes after the start of the instance can be one. The first such event has the **events** of the
+  log read from its source time (10 minutes earlier, for the clock of the device) to the end, once for the instance; an older event later has the part
+  from its time on read again. Later on nothing
+  is read and nothing looked up: in the first ten minutes after the start each event with a key is compared with what was read, after that none.
+- The reading goes to the end the log has at that moment and no further, and keeps only the ids of this connection. It ends after 30 s in all or with
+  1,000,000 ids; the reports of the connection wait meanwhile. Past a limit, events that were not compared are recorded, maybe twice (1918).
+- Measured with 1,000,000 records since the cursor, on a 4-core machine busy with other tests: with 1,000 events among them 0.2–0.9 s and no memory
+  worth naming; when all are events of this connection, about 30 s, so at the limit of time, and 37 MB while the instance lives.
+- It belongs to the instance: it is the same after a start of the node, a restart of the connection and a takeover by another node.
+- If the log cannot be read, the sink tries the batch
+  again: nothing is recorded unchecked.
+- What was dropped counts as unchanged, and is logged (1917).
+- The duplicate window of the log (2 minutes, PIP §5.1) stays for the same id sent twice by the same instance or its host.
+
 ## 9. Settings
 
 | Key | Default |
@@ -862,7 +885,7 @@ Live stream topic `connections` (API §8): status changes.
   of the secrets to delete stay until they are deleted, and the next start of the node finishes what was cut short.
 - **Store** (cursors): a rollback puts the copy back only when it is certain the new version never reached `Connected`: the
   record does not say so and the trial was started once. That it connected is stored before any store write it makes after
-  reporting it, so before a cursor can move. Re-read events are not deduplicated, so otherwise the store stays as it is:
+  reporting it, so before a cursor can move. Of the events read again only those with a key are dropped (INT S7), so otherwise the store stays as it is:
   nothing is lost (INT S4) and nothing recorded twice.
 - **Cursor the older version cannot read**: the package author's duty (INT §7.3). The connector starts from now and reports
   `cursorGap`; the upgrade gets `eventsMissingSince` (the start of the upgrade) and log 1885 says events may be missing.
@@ -1018,6 +1041,9 @@ Live stream topic `connections` (API §8): status changes.
 | 1913 (#890) | Warning | Connection {ConnectionId}: {Count} reports of its connector were lost because they came faster than this node takes them; further losses are logged once an hour |
 | 1915 (#1033) | Warning | The audit did not take a record about a package or a connection; it is tried again |
 | 1916 (#1033) | Error | The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start |
+| 1917 (#1060) | Information | Connection {ConnectionId}: {Count} events read again after a restart were in the event log already and are not recorded a second time |
+| 1918 (#1060) | Warning | Connection {ConnectionId}: the event log since {From} holds too much to compare all of it with the events read again after the restart; {Count} events were compared, and one after them may be recorded twice |
+| 1914 (#1031) | Information | Remote host {Before} is switched off: {HostId} was paired in its place, and the licence has no room for both |
 | 1900 (T9.02s) | Warning | The packages of the other nodes could not be read; this node keeps what it has |
 | 1901 (T9.02s) | Warning | Package {PackageId} {Version} could not be fetched; trying again |
 | 1902 (T9.02s) | Information | Package {PackageId} {Version} fetched from the store |

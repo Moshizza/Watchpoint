@@ -288,6 +288,37 @@ public sealed class AutomationAlarmTests : AlarmRig
         logs.WithEventId(2660).ShouldHaveSingleItem().RenderedMessage.ShouldContain(byScript ? $"script {script.Id.Value}" : $"automation {_night.Value}");
     }
 
+    [Fact]
+    public async Task ALM_U_334_A_record_that_is_refused_before_anybody_asks_for_it_is_not_taken_for_a_written_one()
+    {
+        // Too large, for example: that is known at once, and then the log has nothing of it any more.
+        var log = new RefusedAtOnce();
+        var node = new AlarmRuntime(_rules, new AlarmRecordCodec(_runtime.Registry), _runtime.Registry, log, time: _time);
+        var handler = new AutomationAlarmHandler(node, _granted, _time, log);
+        PartitionOperationAnswer Ask(AutomationAlarm alarm) => handler.Run(new FakeEmitter(AutomationAlarmHandler.PartitionOf(alarm), _t0, []),
+            new PartitionOperation(alarm.Id.Value, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(alarm, AlarmJson.Info<AutomationAlarm>())))!;
+
+        var raised = Gate() with { Device = null };
+        (await Ask(raised).Written.ShouldNotBeNull()).ShouldBeFalse();
+        (await Ask(Gate() with { Device = null, CountedIn = raised.Id }).Written.ShouldNotBeNull()).ShouldBeFalse("the same when it is counted");
+        Ask(raised).Written.ShouldBeNull("one of before may be of another node: nobody can say that it is missing");
+    }
+
+    private sealed class RefusedAtOnce : ISystemAlarmLog
+    {
+        public void Append(int partition, LogEnvelope record)
+        {
+        }
+
+        public bool WroteHere(Guid id) => false;
+
+        public Task<bool> WhenWrittenAsync(Guid id) => Task.FromResult(false);
+
+        public void Forget(int partition)
+        {
+        }
+    }
+
     private AlarmRuntime Node() => new(_rules, new AlarmRecordCodec(_runtime.Registry), _runtime.Registry, time: _time);
 
     /// <summary>A node of a cluster that runs the partition is asked for an alarm.</summary>

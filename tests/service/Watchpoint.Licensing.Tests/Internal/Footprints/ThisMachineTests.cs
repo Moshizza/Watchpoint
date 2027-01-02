@@ -27,7 +27,7 @@ public sealed class ThisMachineTests
             return;
         }
 
-        second.Value.Components.ShouldBe(first.Value.Components, ignoreOrder: true);
+        second.Value.Footprint.Components.ShouldBe(first.Value.Footprint.Components, ignoreOrder: true);
         var found = Enum.GetValues<FootprintComponentKind>().Where(k => first.Value.Get(k) is not null).ToList();
         if (OperatingSystem.IsWindows())
         {

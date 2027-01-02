@@ -25,7 +25,7 @@ public sealed class ReasonsTests
     {
         // The others have none: they restrict at once (Missing) or never. StateUnknown cannot be told by an evaluation: UnknownStateTests.
         Enum.GetValues<LicenceIssueKind>().Except(Reason.All.Select(r => r.Kind))
-            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead, StateUnknown, CountsDiffer, LicenceCopied, TermEnding], ignoreOrder: true);
+            .ShouldBe([QuotaExceeded, SupportExpired, Missing, FeatureMissing, TrialEnding, ClockRollback, ClockAhead, StateUnknown, CountsDiffer, LicenceCopied, TermEnding, OtherInstallation, ClientAtTwoAddresses], ignoreOrder: true);
     }
 
     [Theory]
@@ -335,7 +335,7 @@ public sealed class ReasonsTests
     }
 
     [Fact]
-    public async Task LIC_U_166_A_licence_that_was_issued_before_the_reason_began_does_not_end_the_restriction()
+    public async Task LIC_U_166_A_licence_that_is_new_to_the_site_ends_the_restriction_whenever_the_reason_began()
     {
         var reason = Reason.Of(TemporaryOveruse);
         var (site, node) = await LicensedSite.CreateAsync(reason);
@@ -348,10 +348,11 @@ public sealed class ReasonsTests
         site.Time.Advance((reason.Days * _day) + _moment);
         await node.EvaluateAsync();
 
+        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
+
         (await node.ImportAsync(kept)).ShouldBeSuccess();
 
-        (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Restricted);
-        await node.RenewAsync();
+        // The use is still above the limit: a new time of grace.
         (await node.EvaluateAsync()).State.ShouldBe(LicenceState.Grace);
     }
 

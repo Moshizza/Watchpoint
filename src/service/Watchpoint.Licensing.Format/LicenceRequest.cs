@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Licensing.Format;
@@ -33,10 +34,11 @@ public sealed record RequestSite(string Name, string InstallationId, string Time
 /// <param name="WebSeats">Web seats in use.</param>
 /// <param name="MobileUsers">Mobile users of the last 30 days.</param>
 /// <param name="Nodes">Cluster nodes.</param>
-/// <param name="RemoteHosts">Remote integration hosts.</param>
-/// <param name="Features">Feature keys in use.</param>
-public sealed record RequestUsage(decimal DeviceUnits, int DesktopSeats, int WebSeats, int MobileUsers, int Nodes, int RemoteHosts,
-    IReadOnlyList<string> Features);
+/// <param name="RemoteHosts">Remote integration hosts; left out when the site did not know them yet.</param>
+/// <param name="Features">Feature keys in use; left out when the site did not know them all yet.</param>
+public sealed record RequestUsage(decimal DeviceUnits, int DesktopSeats, int WebSeats, int MobileUsers, int Nodes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? RemoteHosts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Features = null);
 
 /// <summary>
 /// A licence request (spec LIC §8): exactly what leaves a site that asks for a licence. A field added here must be named
@@ -78,7 +80,7 @@ public static class LicenceRequestFile
 
     private static readonly JsonSerializerOptions _json = new(JsonSerializerDefaults.Web)
     {
-        Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter<RequestKind>(JsonNamingPolicy.CamelCase) },
+        Converters = { new JsonStringEnumConverter<RequestKind>(JsonNamingPolicy.CamelCase) },
     };
 
     /// <summary>The canonical JSON of a request: what is shown, stored, signed and sent, byte for byte.</summary>
@@ -86,6 +88,12 @@ public static class LicenceRequestFile
     /// <returns>The text.</returns>
     public static string Canonical(LicenceRequestDocument document) =>
         CanonicalJson.Canonicalize(JsonSerializer.SerializeToElement(document, _json));
+
+    /// <summary>Reads a text of <see cref="Canonical"/>.</summary>
+    /// <param name="document">The text.</param>
+    /// <returns>The request.</returns>
+    public static LicenceRequestDocument Read(string document) =>
+        JsonSerializer.Deserialize<LicenceRequestDocument>(document, _json) ?? throw new JsonException("No request.");
 
     /// <summary>Signs a canonical request and writes the file around it.</summary>
     /// <param name="document">The canonical text of <see cref="Canonical"/>.</param>

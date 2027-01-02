@@ -1,8 +1,10 @@
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Hosting.Internal.Protocol;
 using Watchpoint.Integrations.Internal.Connections;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
@@ -460,6 +462,126 @@ public sealed class ConnectionRuntimeTests
         health.ShouldAllBe(o => o.Server == root.Id && o.Connection == id && o.Health!.Connectivity == Connectivity.Unknown);
         health.Select(o => o.Health!.Reason).ShouldBe(["irt.connection.stopping", "irt.connection.disabled"]);
         health.ShouldNotContain(o => o.Server == child.Id, "only root servers");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IRT_U_212_Root_servers_are_unknown_at_once_when_the_link_to_the_host_is_cut(bool hostCut)
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var root = h.Registry.AddServer(id, "root");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var connector = h.Host.Created.Single();
+
+        connector.IsHostUnreachable = hostCut;
+        connector.Context.Health.Report(ConnectorStatus.Disconnected);
+        await h.WaitForAsync(id, ConnectionState.Reconnecting);
+        connector.IsHostUnreachable = false;
+        connector.Context.Health.Report(ConnectorStatus.Connected);
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+        (await h.Manager.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+
+        // What is recorded at the stop comes last, so everything before it is there. Without a cut the connector tells the health of its servers itself.
+        await Eventually.UntilAsync(() => Health().LastOrDefault().Reason == "irt.connection.disabled", because: "the stop is recorded", ct: Ct);
+        Health().Select(r => r.Connectivity).ShouldBe(hostCut
+            ? [Connectivity.Unknown, Connectivity.Online, Connectivity.Unknown, Connectivity.Unknown]
+            : [Connectivity.Unknown, Connectivity.Unknown]);
+
+        List<(Connectivity Connectivity, string? Reason)> Health() =>
+            [.. h.Ingest.All.Where(o => o.Kind == ObservationKind.Health && o.Server == root.Id).Select(o => (o.Health!.Connectivity, o.Health.Reason))];
+    }
+
+    [Fact]
+    public async Task IRT_U_213_A_short_cut_of_the_link_ends_neither_a_fault_nor_an_outage_of_a_server()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var faulty = h.Registry.AddServer(id, "faulty");
+        var offline = h.Registry.AddServer(id, "offline");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var connector = h.Host.Created.Single();
+        connector.Context.Sink.ReportServerHealth("faulty", Connectivity.Online, ["batteryLow"]);
+        connector.Context.Sink.ReportServerHealth("offline", Connectivity.Offline);
+        await connector.Context.Sink.FlushAsync(Ct);
+
+        connector.IsHostUnreachable = true;
+        connector.Context.Health.Report(ConnectorStatus.Disconnected);
+        await h.WaitForAsync(id, ConnectionState.Reconnecting);
+        connector.IsHostUnreachable = false;
+        connector.Context.Health.Report(ConnectorStatus.Connected);
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+
+        await Eventually.UntilAsync(() => Of(offline.Id).Count == 2, because: "the health after the cut is reported", ct: Ct);
+        Of(faulty.Id).Select(r => r.Connectivity).ShouldBe([Connectivity.Online, Connectivity.Unknown, Connectivity.Online]);
+        Of(faulty.Id).ShouldAllBe(r => r.Faults.Count == 1 && r.Faults[0] == "batteryLow", "the connector does not say it again");
+        Of(offline.Id).ShouldAllBe(r => r.Connectivity == Connectivity.Offline);
+
+        List<HealthReport> Of(ServerId server) => [.. h.Ingest.All.Where(o => o.Kind == ObservationKind.Health && o.Server == server).Select(o => o.Health!)];
+    }
+
+    [Fact]
+    public async Task IRT_U_215_A_host_that_dies_during_a_call_is_no_fault_of_the_connector()
+    {
+        await using var h = new ConnectionHarness();
+        var dies = new TaskCompletionSource<InventorySnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+        h.Host.Configure = c =>
+        {
+            var describes = c.OnDescribe;
+            c.OnDescribe = (self, ct) => Interlocked.Increment(ref calls) == 1 ? new ValueTask<InventorySnapshot>(dies.Task) : describes(self, ct);
+        };
+        var id = await h.CreateAsync();
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        await Eventually.UntilAsync(() => Volatile.Read(ref calls) == 1, because: "the inventory is asked for", ct: Ct);
+
+        dies.SetException(new HostLinkException());
+        var connector = h.Host.Created.Single();
+        connector.Context.Health.Report(ConnectorStatus.Disconnected);
+        await h.WaitForAsync(id, ConnectionState.Reconnecting);
+        connector.Context.Health.Report(ConnectorStatus.Connected);
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+
+        // The inventory is asked for again, of the same instance.
+        await h.AdvanceUntilAsync(() => Volatile.Read(ref calls) == 2, TimeSpan.FromSeconds(5), "the inventory is asked for again");
+        h.Host.Created.Count.ShouldBe(1);
+        h.Logs.WithEventId(1850).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task IRT_U_219_A_refresh_that_the_host_did_not_answer_is_asked_for_again()
+    {
+        await using var h = new ConnectionHarness();
+        var connector = new RefreshingConnector { Unanswered = 2 };
+        h.Host.Factory = () => connector;
+        var id = await h.StartedAsync();
+        await Eventually.UntilAsync(() => connector.Refreshes == 1, because: "the first state is read", ct: Ct);
+
+        // The link hiccups: no word of it from the connector or its host. The second try finds it down still.
+        await h.AdvanceUntilAsync(() => connector.Refreshes == 3, TimeSpan.FromSeconds(5), "the state is read again");
+        await h.AdvanceAsync(TimeSpan.FromMinutes(2));
+        await h.SettledAsync();
+
+        connector.Refreshes.ShouldBe(3, "answered: not asked again");
+        h.States(id)[^1].ShouldBe(ConnectionState.Connected);
+        h.Host.Created.Count.ShouldBe(1);
+        h.Logs.WithEventId(1850).ShouldBeEmpty();
+    }
+
+    private sealed class RefreshingConnector : FakeConnector, IStateRefresh
+    {
+        private int _refreshes;
+
+        public int Unanswered { get; init; }
+
+        public int Refreshes => Volatile.Read(ref _refreshes);
+
+        public ValueTask RefreshAsync(RefreshScope scope, CancellationToken ct) =>
+            Interlocked.Increment(ref _refreshes) <= Unanswered ? throw new HostLinkException() : ValueTask.CompletedTask;
     }
 
     [Fact]

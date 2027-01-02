@@ -53,6 +53,7 @@ test.afterEach(async () => {
 test('E-010 forced door alarm, full lifecycle', async () => {
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
   await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
+  const playSeed = await admin.quietSimulator('Simulator');
   await grantOperator(admin);
   const operator = await admin.user(operatorLogin);
   const door = await admin.device('door-0001');
@@ -65,7 +66,7 @@ test('E-010 forced door alarm, full lifecycle', async () => {
   const rows = console_.getByTestId('alarm-row').filter({ hasText: 'Door 0001' });
   await expect(rows).toHaveCount(0);
 
-  const zero = await admin.restartSimulator('Simulator');
+  const zero = await playSeed();
 
   // Step 1: +20 s → alarm std.ac.door.forced (High) in the console within 2 s, High sound, details pop up.
   await expect(rows).toHaveCount(1, { timeout: deadline(zero.notAfter + 20_000, 2_000) });

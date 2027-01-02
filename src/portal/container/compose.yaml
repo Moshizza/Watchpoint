@@ -58,6 +58,7 @@ services:
       - { source: portal-connection, target: ConnectionStrings__Portal }
       - { source: sign-in-secret, target: Portal__StaffSignIn__ClientSecret }
       - { source: mail-password, target: Portal__Mail__Password }
+      - { source: answer-key, target: Portal__CheckIn__Key }
       - { source: portal-certificate, target: /run/certificates/portal.crt }
       - { source: portal-key, target: /run/certificates/portal.key }
     volumes: ['portal:/data']
@@ -102,6 +103,7 @@ secrets:
   portal-connection: { file: secrets/portal-connection }
   sign-in-secret: { file: secrets/sign-in-secret }
   mail-password: { file: secrets/mail-password }
+  answer-key: { file: secrets/answer-key }
   portal-certificate: { file: secrets/portal.crt }
   portal-key: { file: secrets/portal.key }
   token-pin: { file: secrets/token-pin }

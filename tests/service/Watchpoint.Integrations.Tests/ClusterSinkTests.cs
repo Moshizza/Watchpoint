@@ -59,8 +59,13 @@ public sealed class ClusterSinkTests
         var settle = sink.SettleAsync("root", "stuck", Ct);
         await Eventually.UntilAsync(() => counters.Accepted == 1 && h.Ingest.Calls == 2, because: "both are sent", ct: Ct);
         all.IsCompleted.ShouldBeFalse("a log that is only slow is waited for");
-        await h.AdvanceAsync(ObservationSink.HoldBackAfter);
-        await all.WaitAsync(TestTimeouts.Default, Ct);
+        var sent = h.Clock.GetUtcNow();
+
+        // In steps: the sender may have worked out how long to wait, and not wait yet. A single step would be lost then.
+        await h.AdvanceUntilAsync(() => all.IsCompleted, TimeSpan.FromMilliseconds(100), "the flush waits no longer");
+        await all;
+        ObservationSink.HoldBackAfter.ShouldBe(TimeSpan.FromSeconds(1));
+        (h.Clock.GetUtcNow() - sent).ShouldBeGreaterThanOrEqualTo(ObservationSink.HoldBackAfter);
 
         // What comes meanwhile does not wait at all.
         sink.ReportEvent(_free, "doorPosition.forced");

@@ -214,6 +214,11 @@ Lost replies (link drop) → the node treats the request as failed with
 and reports the connection `Disconnected` (`hostRestarted`); commands may have been executed: CMD marks them
 `Unverified` if not observed (CMD rules), never re-sends automatically (IHO-U-014).
 
+A call that was waiting for its answer then fails, but that is no fault of the connector (L4) and the connection does not become `Faulted` for it (#77): the instance
+goes on as above, and an inventory or a first state (`IStateRefresh`, `IEventCatchUp`) that was being asked for is asked for again after 30 s. In one case nothing else says
+it: the link of an isolated host drops while its process lives. The connection then stays `Connected` although no call gets through, until the host resumes the session or is
+restarted, 2 min at most (`ResumeWindow`, §5.4); its devices do not become unknown for that.
+
 ### 5.3 Bridged context services
 
 | Service | Bridge |
@@ -447,6 +452,11 @@ and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Lo
    certificate, so a lost answer only means a later retry; audit `integrations.hostCertificateRenewed` (system actor
    `remote-host:<id>`). On disk: `host.key.next`, then `host.json`, then the key is moved; a cut between them is
    repaired at load (the key matching the stored certificate wins). Host logs 20/21.
+   **The licence has a number of remote hosts** (`IRemoteHostAdmission`, LIC §10, #1031). One more is refused with `licensing.quota.exceeded`: when the code is made, when it is used (which does not
+   count against the code), and when a host that was switched off is switched on. Hosts that are paired go on, whatever the licence says. **A repaired computer takes its own place**: when
+   the licence is full, a host with the machine name of exactly one host that is switched on is paired when that one had no link for 5 minutes, those since the start of the node counted (a working host tries
+   again at least every minute, §9). That one is switched off, and the audit entry of the pairing names it (`replaces`; log 1914). A code for an expected machine is made for the same case. **Else it is refused**, and
+   always in a cluster: a node sees its own links only and cannot know that no other node has the host. Then the person switches the old one off first, which makes room; the text of the refusal says so.
 6. `run [--restarted-by-service] [--data <dir>]` runs the paired host (exit 5 when the folder is not paired); `service install` registers it:
    Linux a systemd unit (system user `watchpoint-host`, `Restart=always`, `NoNewPrivileges`, `ProtectSystem=strict`,
    `ProtectHome`, `PrivateTmp`, `ReadWritePaths=<data>`, `UMask=0077`); Windows a service under the virtual account
@@ -540,13 +550,17 @@ their devices. Isolated hosts belong to one machine and are not followed.
   connection gets another instance (it stopped within the hold) or the node starts a new session (it restarted). They count
   towards the limits below, and are dropped as the oldest like any row.
 - A remote host does not use the queue of an isolated one (§5.3, #890): at most one batch waits in memory for the file, and a flush completes when
-  its reports are in it (link down) or acknowledged (link up). So no number of reports loses anything; only the limits below do.
+  its reports are in it (link down) or acknowledged (link up). So no number of reports loses anything; only the limits below do. While the link is down
+  nothing waits in memory: each report is written at once (#77), also when its connector does not flush. So a host that is killed meanwhile keeps it, and it is
+  sent as a late one when the link is back, which raises no alarm (`Hosts:ReplayAlarmCutoff`).
 - Each row has an id (UUID v7, `Observation.id`), the same on every resend; the node derives the observation id
   from it, the host id and the connection id (SHA-256, kept a UUID v7 with the same time), so the event log drops a copy it
   already has (2 minutes, PIP §7) but an id of one host or connection never suppresses a record of another. Without an id
   (an older host), with one of a wrong length, or with one whose time is more than 5 minutes from the node's clock, the sink
   gives its own; the report is kept. The last rule is for the event journal, which finds an event by the time in its id
   (EVT §11a): rows that waited longer in the buffer, or come from a host with a wrong clock, are not deduplicated.
+- An event with a key (`EventReport.key`, INT S7) gets its id from the key instead, whatever `Observation.id` says and however long the row waited:
+  the node's sink makes it, with the node's connection id in it. An older host sends no key and an older node ignores it: then it is as above.
 - Limits `Hosts:BufferMaxMb` (default 512) and `BufferMaxAge` (default 7 days), set on the node and sent to the host in
   `Welcome` (`HostLimits.buffer_max_bytes`, `buffer_max_age_seconds`). Events older than the age limit are dropped
   (checked at most once a minute). Beyond the size limit: property and health reports are first **coalesced

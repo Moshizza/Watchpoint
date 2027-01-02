@@ -34,6 +34,8 @@ internal sealed class PortalOptions
 
     public SignerClientOptions Signer { get; set; } = new();
 
+    public CheckInOptions CheckIn { get; set; } = new();
+
     public StaffSignInOptions StaffSignIn { get; set; } = new();
 
     public MailOptions Mail { get; set; } = new();
@@ -57,6 +59,16 @@ internal sealed class SignerClientOptions
 
     /// <summary>The key that signs now. The product must have its public half already.</summary>
     public string KeyId { get; set; } = "";
+}
+
+/// <summary>The key that signs the answers to check-ins (§8). Without one no check-in is answered.</summary>
+internal sealed class CheckInOptions
+{
+    /// <summary>The product must have its public half already.</summary>
+    public string KeyId { get; set; } = "";
+
+    /// <summary>The private key in base64: a secret, from a file.</summary>
+    public string Key { get; set; } = "";
 }
 
 /// <summary>The company's sign-in provider (OpenID Connect). Without an authority nobody of the staff can sign in.</summary>

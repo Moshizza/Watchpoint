@@ -2,9 +2,12 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Configuration;
+using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.History.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
@@ -13,6 +16,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Scripting.Contracts;
 using SortDirection = Watchpoint.Audit.Contracts.SortDirection;
@@ -266,6 +270,84 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         await PublishAsync(node, admin, ("scripts.script", script, EntryOperation.Delete, null), ("scripts.httpEndpoint", entry, EntryOperation.Delete, null));
         (await SecretsAsync("Scripting")).ShouldBe(0);
         node.Problems().ShouldNotContain("very-secret");
+    }
+
+    [Fact]
+    public async Task SCR_I_010_An_event_of_a_script_is_in_the_journal_and_raises_the_alarm_of_a_rule_that_was_published_with_it()
+    {
+        // The node restarts in this process with the same signing key: the library must not sign with the one of the node before.
+        Microsoft.IdentityModel.Tokens.CryptoProviderFactory.Default.CacheSignatureProviders = false;
+        await using var node = await StartAsync("scr010", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var robot = Guid.CreateVersion7();
+        var script = Guid.CreateVersion7();
+        string Script(string events) => $$$"""
+            {"key":"meeting-rooms","name":{"default":"Rooms"},"identity":"{{{robot:D}}}","entry":"main.js","eventTypes":{{{events}}},
+             "files":{"main.js":"import { events } from 'watchpoint'; export async function full(count) { try { await events.emit('roomFull', { count, guest: 'Ana' }); return 'ok'; } catch (e) { return e.code; } }"}}
+            """;
+        const string Events = """{"roomFull":{"title":{"default":"Room is full"},"severity":"warning","fields":{"count":{"type":"integer","required":true},"guest":{"type":"string","personal":true}}}}""";
+        var rule = new AlarmRule
+        {
+            Id = AlarmRuleId.New(),
+            Key = "site.roomFull",
+            Name = LocalizedName.Of("Room is full"),
+            Trigger = new RuleTrigger.OnEvent(["sysevent:script.meeting-rooms.roomFull"], null, new EndMode.Immediate()),
+            Scope = new RuleScope { System = true },
+            Lifecycle = new LifecyclePolicy(),
+            Priority = 300,
+        };
+        var ruleDocument = AlarmDocuments.Of(rule).Content.GetRawText();
+
+        // The rule alone names an event that nobody declares; with the script it is right.
+        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"room-robot","displayName":"Room robot","kind":"script","authSource":"none"}"""));
+        (await DraftAsync(node, admin, (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, ruleDocument))).Problems.ShouldContain(p => p.Code == AlarmErrors.RuleEventKindUnknown);
+        await PublishWithProofAsync(node, admin, (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, ruleDocument), ("scripts.script", script, EntryOperation.Create, Script(Events)));
+
+        async Task<string?> EmitAsync(object count)
+        {
+            var scripts = node.Services.GetRequiredService<IScriptHost>();
+            await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(script) is { Deployed: true }), TimeSpan.FromSeconds(60), "the script runs", ct: Ct);
+            return (await scripts.InvokeAsync(new ScriptInvocation(script, "export:full", JsonSerializer.Serialize(count), DateTimeOffset.UtcNow), Ct)).Result;
+        }
+
+        IReadOnlyList<Alarm> Alarms() => node.Services.GetRequiredService<IAlarmQuery>().GetActive(AlarmFilter.All, EverythingScope.Instance);
+        (await EmitAsync(12)).ShouldBe($"\"{ScriptErrors.ApiForbidden}\"", node.Problems());
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Create, """{"grants":[{"permission":"events.emit.script","scope":{"everything":true}}]}"""));
+        (await EmitAsync("many")).ShouldBe($"\"{ScriptErrors.ApiInvalidArguments}\"", node.Problems());
+        (await EmitAsync(12)).ShouldBe("\"ok\"", node.Problems());
+
+        await Eventually.UntilAsync(() => Task.FromResult(Alarms().Count == 1), TimeSpan.FromSeconds(30), "the rule raised its alarm", ct: Ct);
+        Alarms()[0].RuleId.ShouldBe(rule.Id);
+        IReadOnlyList<JournalEvent> journal = [];
+        await Eventually.UntilAsync(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            journal = (await node.Services.GetRequiredService<IHistoryQueries>().QueryEventsAsync(new EventQuery(now.AddHours(-1), now.AddHours(1), Kinds: ["script.*"]), new PageRequest(10), Ct)).Value.Items;
+            return journal.Count > 0;
+        }, TimeSpan.FromSeconds(60), "the journal has the event", ct: Ct);
+        var until = DateTimeOffset.UtcNow.AddHours(1);
+        (await node.Services.GetRequiredService<IHistoryQueries>().QueryEventsAsync(new EventQuery(until.AddHours(-2), until, Kinds: ["script.meeting-rooms.roomFull"]), new PageRequest(10), Ct))
+            .Value.Items.ShouldHaveSingleItem().Id.ShouldBe(journal[0].Id);
+        var shown = journal.ShouldHaveSingleItem();
+        (shown.Kind, shown.Severity, shown.TitleKey, shown.Origin).ShouldBe(
+            ("script.meeting-rooms.roomFull", Watchpoint.Model.Contracts.Severity.Warning, "events.script.title", new RecordOrigin(RecordOriginType.Script, script)));
+        shown.TitleArgs.GetRawText().ShouldContain("Room is full");
+        shown.Payload.GetRawText().ShouldContain("12");
+        shown.Payload.GetRawText().ShouldNotContain("Ana");
+
+        // The event goes only with the rule that names it.
+        var gone = await DraftAsync(node, admin, ("scripts.script", script, EntryOperation.Update, Script("{}")));
+        gone.Problems.Single(p => p.Code == ScriptErrors.EventInUse).Path.ShouldBe("/eventTypes");
+        (await DraftAsync(node, admin, ("scripts.script", script, EntryOperation.Delete, null))).Problems.ShouldContain(p => p.Code == ScriptErrors.EventInUse);
+
+        // After a start the rules find the events of the scripts again.
+        await node.RestartAsync(Ct);
+        node.Services.GetRequiredService<AlarmRuleService>().Get(rule.Id).IsSuccess.ShouldBeTrue();
+        node.Services.GetRequiredService<Watchpoint.Alarms.RuleSet>().Index.Rules.ShouldContain(r => r.Rule.Id == rule.Id, node.Problems());
+        (await EmitAsync(13)).ShouldBe("\"ok\"", node.Problems());
+        await PublishAsync(node, admin, ("scripts.script", script, EntryOperation.Delete, null), (AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Delete, null));
+        node.Services.GetRequiredService<Watchpoint.Events.Contracts.ISystemEventCatalogue>().Find("script.meeting-rooms.roomFull").ShouldBeNull();
     }
 
     private static async Task PublishWithProofAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>

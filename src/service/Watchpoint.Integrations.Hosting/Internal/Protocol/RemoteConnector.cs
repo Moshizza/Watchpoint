@@ -72,6 +72,7 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
     private int _disposed;
     private int _timeouts;
     private volatile bool _started;
+    private volatile bool _hostUnreachable;
     private HealthReport? _lastHealth;
     private readonly Lock _traceLock = new();
     private long _traceUntilUs = ToTraceUs(spec.ProtocolTraceUntil);
@@ -84,6 +85,8 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
     public event EventHandler<HostRestartExpectedEventArgs>? HostRestartExpected;
 
     internal void OnHostRestartExpected(TimeSpan within) => HostRestartExpected?.Invoke(this, new HostRestartExpectedEventArgs(within));
+
+    public bool IsHostUnreachable => _hostUnreachable;
 
     public string InstanceId { get; } = Guid.CreateVersion7().ToString("D");
 
@@ -410,7 +413,11 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
                 var e = item.Event;
                 if (replayed && e.HasSourceTimeUs && sink is IReplayedEventSink late)
                 {
-                    late.ReportReplayedEvent(e.Device.ToModel(), e.Path, e.Payload.ToWpValues(), WpValueProto.FromMicroseconds(e.SourceTimeUs));
+                    late.ReportReplayedEvent(e.Device.ToModel(), e.Path, e.Payload.ToWpValues(), WpValueProto.FromMicroseconds(e.SourceTimeUs), e.HasKey ? e.Key : null);
+                }
+                else if (e.HasKey && e.HasSourceTimeUs)
+                {
+                    sink.ReportKeyedEvent(e.Device.ToModel(), e.Path, e.Key, WpValueProto.FromMicroseconds(e.SourceTimeUs), e.Payload.ToWpValues());
                 }
                 else
                 {
@@ -661,12 +668,16 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
     /// A remote host's link dropped (IHO §10): the instance goes on running there and its session may be resumed, but the node
     /// cannot reach it meanwhile, so the connection shows disconnected (<c>hostUnreachable</c>).
     /// </summary>
-    internal void OnHostUnreachable() =>
+    internal void OnHostUnreachable()
+    {
+        _hostUnreachable = true;
         _context?.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected, ConnectorMessage.Of("hostUnreachable", ("host", host.Id)));
+    }
 
     /// <summary>The remote host's session was resumed: the connection's health is again the last one the host reported.</summary>
     internal void OnHostReachable()
     {
+        _hostUnreachable = false;
         if (_lastHealth is { } last)
         {
             _context?.Health.Report(last.Status.ToModel(), last.Reason.ToModel());
@@ -687,6 +698,7 @@ internal sealed partial class RemoteConnector(IsolatedConnectorSpec spec, IConne
         }
 
         _session = session;
+        _hostUnreachable = false;
         session.Register(this);
         Interlocked.Exchange(ref _timeouts, 0);
         try

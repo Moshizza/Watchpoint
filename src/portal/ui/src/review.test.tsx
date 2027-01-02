@@ -90,6 +90,17 @@ describe('the licensing team', () => {
     expect(await rowOf('Use and licence', 'Desktop seats')).toEqual(['Desktop seats', '2', '8', '8']);
   });
 
+  it('LPT-U-139 what the site did not know is said, and stands out nowhere', async () => {
+    const known = { ...reviewed.usage, remoteHosts: null, features: null };
+    await open(portalWith(withTeam({}, { usage: known })));
+    await screen.findByText('It has now');
+    for (const name of ['Remote hosts', 'Functions']) {
+      const row = await rowOf('Use and licence', name);
+      expect(row[1]).toBe('Not known');
+      expect(row.join(' ')).not.toContain('Not enough');
+    }
+  });
+
   it('LPT-U-061 what is unusual is said first, in words', async () => {
     const checks: Team['checks'] = [
       { kind: 'usageAboveOrder', values: ['deviceUnits', 'int.salto'] },

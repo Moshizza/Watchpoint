@@ -22,7 +22,7 @@ internal sealed class EventTypeLister(ITypeCatalog types, ISystemEventCatalogue 
 
         foreach (var d in catalogue.All)
         {
-            list.Add(new EventTypeInfo(d.Kind, "system", Camel(d.Severity), d.TitleKey, null));
+            list.Add(new EventTypeInfo(d.Kind, "system", Camel(d.Severity), d.TitleKey, null, d.Title));
         }
 
         return [.. list.OrderBy(i => i.Kind, StringComparer.Ordinal).ThenBy(i => i.TypeId, StringComparer.Ordinal)];

@@ -33,6 +33,9 @@ public static class LicensingErrors
     /// <summary>A later version of the same licence was accepted before (args: <c>version</c>).</summary>
     public const string Superseded = "licensing.licence.superseded";
 
+    /// <summary>A licence that was accepted before, and issued later, replaces this one (args: <c>by</c>, its id).</summary>
+    public const string Replaced = "licensing.licence.replaced";
+
     /// <summary>The site is restricted: nothing new until a valid licence is imported.</summary>
     public const string Restricted = "licensing.restricted.connection";
 
@@ -41,6 +44,9 @@ public static class LicensingErrors
 
     /// <summary>Every seat of the client kind is taken (args: <c>kind</c>, <c>since</c>).</summary>
     public const string SeatsExhausted = "licensing.seats.exhausted";
+
+    /// <summary>The licence has no room for one more user of the mobile app.</summary>
+    public const string MobileUsersExhausted = "licensing.mobile_users.exhausted";
 
     /// <summary>Another licence was imported at the same moment.</summary>
     public const string ImportConflict = "licensing.licence.import_conflict";

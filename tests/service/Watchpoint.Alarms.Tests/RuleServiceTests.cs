@@ -240,6 +240,60 @@ public sealed class RuleServiceTests : IDisposable
 
     [Fact]
     [Trait("layer", "U")]
+    public async Task ALM_U_295_A_rule_may_name_an_event_that_a_script_declares_in_the_same_draft_and_runs_as_soon_as_it_exists()
+    {
+        const string Full = "script.doors.full";
+        var scripts = new FakeScriptEvents();
+        using var service = new AlarmRuleService(_store, _h.Compiler, _set, _h.Overrides, draftEvents: scripts);
+        var rule = Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.OnEvent(["sysevent:" + Full])), key: "a.rule");
+
+        // Nobody declares it yet. In a draft what counts is what the scripts declare afterwards.
+        service.Validate(rule).Problems.Select(p => p.Code).ShouldBe([AlarmErrors.RuleEventKindUnknown]);
+        service.Validate(rule, draft: []).Valid.ShouldBeFalse();
+        scripts.Then.Add(Full);
+        service.Validate(rule, draft: []).Valid.ShouldBeTrue();
+        scripts.Then.Clear();
+        _h.Environment.SystemKinds.Add("sysevent:" + Full);
+        service.Validate(rule, draft: []).Valid.ShouldBeFalse("the draft takes it away");
+
+        // Published before the event was there, and compiled again when it is.
+        _h.Environment.SystemKinds.Remove("sysevent:" + Full);
+        var stored = rule with { Id = AlarmRuleId.New(), Version = 1 };
+        await _store.SaveRuleAsync(stored, Ct);
+        await service.LoadAsync(Ct);
+        _set.Index.Rules.ShouldBeEmpty();
+        _h.Environment.SystemKinds.Add("sysevent:" + Full);
+        var events = new FakeScriptCatalogue();
+        var trigger = new RuleEventKindTrigger(service, events, Microsoft.Extensions.Logging.Abstractions.NullLogger<RuleEventKindTrigger>.Instance);
+        await trigger.StartAsync(Ct);
+        events.Replace([]);
+        await Eventually.UntilAsync(() => _set.Index.Rules.Count == 1, ct: Ct);
+        await trigger.StopAsync(Ct);
+
+        // Who uses it, unless the draft has the rule too.
+        var uses = new RuleEventKinds(service);
+        var use = uses.UsersOf(new HashSet<string> { Full, "script.doors.other" }, []).ShouldHaveSingleItem();
+        (use.Kind, use.Id, use.Name, use.Permission).ShouldBe(("alarms.rule", stored.Id.Value, rule.Name.Default, "config.alarms.view"));
+        uses.UsersOf(new HashSet<string> { "script.doors.other" }, []).ShouldBeEmpty();
+        uses.UsersOf(new HashSet<string> { Full }, [new DraftEntry(Guid.NewGuid(), new ConfigObjectRef("alarms.rule", stored.Id.Value), EntryOperation.Delete, 1, null, default)]).ShouldBeEmpty();
+    }
+
+    private sealed class FakeScriptEvents : IDraftEventKinds
+    {
+        public HashSet<string> Then { get; } = [];
+
+        public bool Exists(string kind, IReadOnlyCollection<DraftEntry> draft) => Then.Contains(kind);
+    }
+
+    private sealed class FakeScriptCatalogue : Watchpoint.Events.Contracts.IScriptEventCatalogue
+    {
+        public event EventHandler? Changed;
+
+        public void Replace(IReadOnlyList<Watchpoint.Events.Contracts.SystemEventDefinition> definitions) => Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
     public async Task ALM_U_225_The_notify_actions_are_those_in_force_or_as_a_draft_leaves_them()
     {
         static AlarmRule Notifying(string key, string to) => Harness.Rule(_forced, key: key) with

@@ -16,6 +16,7 @@ import {
   type WarningSettings,
   type WarningState,
 } from './licenceApi.ts';
+import { deliveryErrorOf } from './deliveryError.ts';
 
 const warningsKey = ['system', 'licence', 'warnings'] as const;
 const maxDays = 90;
@@ -270,10 +271,10 @@ function People({ people }: { people: Loaded['people'] }) {
                   )}
                 </td>
                 <td>
-                  <State state={reach.warning} />
+                  <State state={reach.warning} channel={reach.channel} />
                 </td>
                 <td>
-                  <State state={reach.test} />
+                  <State state={reach.test} channel={reach.channel} />
                 </td>
               </tr>
             );
@@ -287,7 +288,7 @@ function People({ people }: { people: Loaded['people'] }) {
 const waits = ['licence_room', 'quota', 'quiet_hours'];
 
 /** Where a message is, since when, and why it waits or did not go out. */
-function State({ state }: { state: WarningState | null }) {
+function State({ state, channel }: { state: WarningState | null; channel: string }) {
   const t = useT('app');
   const errorText = useT('errors');
   const { culture } = useCulture();
@@ -296,22 +297,27 @@ function State({ state }: { state: WarningState | null }) {
     return <span className="text-wp-text-muted">{t('config.licence.warnings.never')}</span>;
   }
   const at = (time: string) => formatDateTime(time, { culture, timeZone, style: 'short' });
+  const error = state.status === 'sent' ? null : state.error;
+  const ours = error !== null && error !== 'notifications.channel.invalid' && /^notifications(\.[a-z_]+)+$/.test(error);
+  const waiting = error !== null && waits.includes(error);
   const reason =
-    state.error === null || state.status === 'sent'
+    error === null
       ? undefined
-      : waits.includes(state.error)
-        ? t(`config.licence.warnings.waits.${state.error}`)
-        : /^notifications(\.[a-z_]+)+$/.test(state.error)
-          ? errorText(state.error, { reason: '' })
-          : state.error;
+      : waiting
+        ? t(`config.licence.warnings.waits.${error}`)
+        : ours
+          ? errorText(error, { reason: '', instance: t(`config.licence.warnings.channels.${channel}`) })
+          : t(`config.licence.warnings.errors.${deliveryErrorOf(error)}`);
   return (
     <>
       <p>
         {t(`config.licence.warnings.statuses.${state.status}`)} · {at(state.at)}
       </p>
-      {reason === undefined ? null : (
-        <p className="break-words text-wp-text-muted">
-          <bdi>{reason}</bdi>
+      {reason === undefined ? null : <p className="break-words text-wp-text-muted">{reason}</p>}
+      {error === null || waiting || ours ? null : (
+        // For the technician, as the channel gave it.
+        <p className="text-xs break-words text-wp-text-muted">
+          <bdi dir="ltr">{error}</bdi>
         </p>
       )}
       {state.nextAttemptAt === null ? null : (

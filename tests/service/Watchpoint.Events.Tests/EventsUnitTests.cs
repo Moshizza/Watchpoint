@@ -70,6 +70,51 @@ public sealed class HealthDerivationTests
     }
 
     [Fact]
+    public async Task EVT_U_067_An_event_of_a_script_is_in_the_system_stream_with_its_script_and_shows_the_title_of_its_author()
+    {
+        var log = new RecordingLog();
+        var cause = new ScriptCause(ScriptId.New(), ScriptRunId.New(), 2);
+        var definition = SystemEventDefinition.Create("script.doors.roomFull", Severity.Warning, ["guest"], ("count", "integer"), ("guest", "string")) with { Title = "Room is full" };
+        var id = Guid.CreateVersion7();
+
+        await new ScriptEvents(log, _registry, TimeProvider.System).EmitAsync(id, definition, new Dictionary<string, WpValue> { ["count"] = WpValue.Int(12), ["guest"] = WpValue.String("Ana") }, cause, TestContext.Current.CancellationToken);
+
+        var (stream, record) = log.Global.ShouldHaveSingleItem();
+        (stream, record.Id, record.Kind, record.Origin, record.Corr).ShouldBe(
+            (LogStream.Sys, id, HistoryRecordKinds.SysEvent, new RecordOrigin(RecordOriginType.Script, cause.Id.Value), new RecordCorrelation(Script: cause)));
+        var shown = new RecordProjector(_registry, new FakeSources(), new PersonalData(new FakeCatalog())).Project(new LogRecord(1, record))!;
+        (shown.Kind, shown.Category, shown.Severity, shown.Title.Key).ShouldBe(("script.doors.roomFull", EventCategory.System, Severity.Warning, "events.script.title"));
+        shown.Title.Args.ShouldHaveSingleItem().Value.ShouldBe("Room is full");
+    }
+
+    [Fact]
+    public void EVT_U_068_Scripts_declare_their_own_events_and_never_one_of_the_product()
+    {
+        var catalogue = new SystemEventCatalogue();
+        var changes = 0;
+        catalogue.Changed += (_, _) => changes++;
+        static SystemEventDefinition Event(string kind, string title = "x") => SystemEventDefinition.Create(kind, Severity.Normal, []) with { Title = title };
+        catalogue.Register(SystemEventDefinition.Create("health.degraded", Severity.Warning, []));
+
+        Should.Throw<ArgumentException>(() => catalogue.Register(Event("script.doors.full")));
+        Should.Throw<ArgumentException>(() => catalogue.Replace([Event("script.doors.full"), Event("health.degraded")]));
+        catalogue.Find("script.doors.full").ShouldBeNull();
+
+        catalogue.Replace([Event("script.doors.full"), Event("script.doors.empty")]);
+        catalogue.Replace([Event("script.doors.full", "Full"), Event("script.doors.empty")]);
+        changes.ShouldBe(1, "the same kinds with another title");
+        catalogue.Find("script.doors.full")!.Title.ShouldBe("Full");
+        catalogue.All.Select(d => d.Kind).ShouldBe(["health.degraded", "script.doors.empty", "script.doors.full"]);
+        new EventTypeLister(new FakeCatalog(), catalogue).List().Select(e => (e.Kind, e.Title)).ShouldContain(("script.doors.full", "Full"));
+
+        // The list of a node that is behind for a moment: two scripts that have the same key.
+        catalogue.Replace([Event("script.doors.empty", "Old"), Event("script.gates.full"), Event("script.doors.empty", "New")]);
+        catalogue.Find("script.doors.empty")!.Title.ShouldBe("New");
+        changes.ShouldBe(2);
+        catalogue.Find("script.doors.full").ShouldBeNull();
+    }
+
+    [Fact]
     public void EVT_U_050_A_server_nobody_asks_any_more_because_its_devices_are_switched_off_raises_no_event()
     {
         var emitted = Run(Deriver(),
@@ -706,6 +751,37 @@ public sealed class JournalTests
         (await Journal().GetAsync(row.Id, null, CancellationToken.None)).Value.Id.ShouldBe(row.Id);
         (await Journal().GetAsync(Guid.CreateVersion7(T.Now), null, CancellationToken.None)).Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
         (await Journal().GetAsync(Guid.NewGuid(), null, CancellationToken.None)).Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(7, true)]
+    [InlineData(30, true)]
+    [InlineData(32, false)]
+    public async Task EVT_U_071_Get_finds_an_event_with_an_id_of_the_source_time_up_to_a_month_after_it(int daysLater, bool found)
+    {
+        // As the sink makes them: a UUID v8 with the time of the device, which the node may have received later.
+        var row = T.Row() with { Id = KeyedId(T.Now.AddDays(-daysLater)) };
+        _history.Events.Add(row);
+
+        var result = await Journal().GetAsync(row.Id, null, CancellationToken.None);
+
+        result.IsSuccess.ShouldBe(found);
+        if (!found)
+        {
+            result.Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
+        }
+
+        _history.LastQuery!.Id.ShouldBe(row.Id);
+        (_history.LastQuery.To - _history.LastQuery.From).ShouldBeLessThanOrEqualTo(TimeSpan.FromDays(EventJournalLimits.MaxQueryDays), "no query goes through the whole history");
+        (await Journal().GetAsync(KeyedId(T.Now), null, CancellationToken.None)).Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
+
+        static Guid KeyedId(DateTimeOffset time)
+        {
+            var bytes = Guid.CreateVersion7(time).ToByteArray(bigEndian: true);
+            bytes[6] = (byte)((bytes[6] & 0x0F) | 0x80);
+            return new Guid(bytes, bigEndian: true);
+        }
     }
 
     [Fact]

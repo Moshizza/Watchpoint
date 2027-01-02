@@ -243,9 +243,21 @@ public interface IConnectionAdmission
     Result Admit(PackageInfo package, string serverType);
 }
 
+/// <summary>Admission of one more remote host by the licence (LIC §10); those that are paired are never asked.</summary>
+public interface IRemoteHostAdmission
+{
+    /// <summary>Checks that one more remote host may be used.</summary>
+    /// <param name="inUse">The remote hosts that are switched on now.</param>
+    /// <returns>Success or the refusal.</returns>
+    Result Admit(int inUse);
+}
+
 /// <summary>Start and stop of the connections, called by the host's start-up and shutdown tasks.</summary>
 public interface IConnectionsLifecycle
 {
+    /// <summary>Gets a value indicating whether the stored connections are loaded: before, the manager does not know them.</summary>
+    bool Loaded { get; }
+
     /// <summary>Loads the stored connections (phase <c>Catalogue</c>, after the package scan); idempotent.</summary>
     /// <param name="ct">Cancels the load.</param>
     /// <returns>A task.</returns>

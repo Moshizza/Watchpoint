@@ -44,6 +44,7 @@ test('E-002 simulator devices visible and live', async () => {
 
   // Step 1: the seeded simulator connection is connected.
   await expect.poll(() => api.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
+  const playSeed = await api.quietSimulator('Simulator');
 
   // Step 2: Floor 0 holds the office profile's 62 devices.
   const floor0 = await api.location('/HQ/Building A/Floor 0');
@@ -78,12 +79,7 @@ test('E-002 simulator devices visible and live', async () => {
   const badge = page.getByRole('heading', { level: 1 }).locator('..').getByTestId('state-badge');
   await expect(position).toContainText(/closed/i);
 
-  const zero = await api.restartSimulator('Simulator');
-
-  // The site from before the restart may have opened the door in its last moment, and the page shows that a little later.
-  // Half way to the first step only the new site speaks: its door is closed.
-  await page.waitForTimeout(Math.max(0, zero.notAfter + 5_000 - Date.now()));
-  await expect(position).toContainText(/closed/i, { timeout: deadline(zero.notAfter + 5_000, 3_000) });
+  const zero = await playSeed();
 
   // Step 4: +10 s → open within 3 s of the change; state normalActive.
   await expect(position).toContainText(/open/i, { timeout: deadline(zero.notAfter + 10_000, 3_000) });

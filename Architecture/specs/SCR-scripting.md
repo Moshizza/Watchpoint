@@ -98,8 +98,9 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 | Concurrent invocations | 8 per script (async handlers interleave on one thread per isolate) | Further queued (≤ 1,000, then dropped and counted: `scr.limit.queue`) |
 | Timers | 100 active | `scr.limit.timers` |
 | Pending API calls | 50 | `scr.limit.pending` (script host, and again in the gateway) |
-| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find`, `device.history` and `alarms.query` count as 20, `storage.set`, `storage.delete` and a change of an alarm as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
+| API calls | 200 per second, 1,000 at once after a quiet time; `devices.find`, `device.history` and `alarms.query` count as 20, `storage.set`, `storage.delete`, `events.emit` and a change of an alarm as 5 | `scr.limit.calls`, before anything of the call is read (gateway) |
 | Alarms | 20 raised a minute each on its own, 40 at most | Counted in an open one, then `scr.limit.alarms` (§7 *Alarms*) |
+| Events | 60 a minute, at most 60 at once after a quiet time, 16 KB each | `scr.limit.events`, `scr.limit.event_size` (§7 *Events*) |
 | Outbound HTTP | 60 requests per minute, 10 at once, 1 MB each way (§9) | `scr.limit.http` (gateway) |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
 
@@ -123,7 +124,7 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
   validation = **server compile** (§11) with zero errors; dependencies on libraries resolved by version
   (scripts pin `@site/lib@<publishedVersion>` implicitly at publish).
 - **`scripts.script`**: `key` (one script has it), `name`, `description`, `enabled`, `identity` (a user), `entry` and `files` (path → text),
-  `httpEndpoints` (ids, at most 20, §9), `skipStaleAfter` (seconds), `limits` (`heapMb` 8–512, `cpuMs` 50–10,000, `cpuSharePercent` 1–100, `concurrent` 1–32, `timers` 0–1,000; what is not
+  `httpEndpoints` (ids, at most 20, §9), `eventTypes` (§7 *Events*), `skipStaleAfter` (seconds), `limits` (`heapMb` 8–512, `cpuMs` 50–10,000, `cpuSharePercent` 1–100, `concurrent` 1–32, `timers` 0–1,000; what is not
   given has the value of §5). At most 50 files and 1 MB together; names of letters, digits, `_`, `-` and `.`, with folders. Until the
   server compiles (T8.05) the files are `.js`; `.ts` is refused (`scr.document.typescript`).
 - **Who may publish one**: the identity is a script user that people made, and who publishes has every right of it
@@ -145,7 +146,8 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
   version too, which decides the identity, §7). A version that fails to load (top-level error, `scr.limit.cpu` at registration, refused import) is
   discarded and the previous one keeps running. Handlers are registered by the top-level code only
   (`on.<kind>(…, fn)` → id `<kind>:<n>`); exported functions are handlers `export:<name>`.
-- `opt.scripting` licence feature required (LIC gate); without it publish is refused.
+- `opt.scripting` licence feature required (LIC gate); without it publish is refused and nothing is started. On a restricted site what was published goes on, also after
+  a restart, and nothing new is published (LIC §10).
 
 ## 7. Script API (T8.04)
 
@@ -175,7 +177,7 @@ export async function countPeople(zone: string): Promise<number> { … }   // ca
 | `devices` | `get(idOrName)`, `find(selector)` (locations, types, categories, tags, devices, text; > 1,000 results are refused, not cut off), `device.state()`, `device.prop(path)`, `device.history(path, { from, to?, bucketSeconds? })` (HIS §7.1: ≤ 1,000 spans or 5,000 changes), `device.linked(kind)` (from both ends) |
 | `commands` | `send(device, command, args, { await: "accepted"\|"completed"\|"verified", reason?, priority?: "normal"\|"background" }) → CommandResult`, `sendGroup(selector, …)` (≤ 500 devices): see *Commands* below |
 | `alarms` | `raise({ title, priority, source? }) → AlarmRef` (rule `script.<scriptKey>`), `comment`, `acknowledge`, `close(alarm, { report? })`, `query(filter?)` (open ones, the most urgent first; > 1,000 are refused): see *Alarms* below |
-| `events` | `emit(path, payload)` — custom event types declared in the script document (`eventTypes` with payload schema, category, severity) |
+| `events` | `emit(name, payload?)`: only events the script declares in its document (`eventTypes`): see *Events* below |
 | `virtual` | `define({ id, type, name, location })`, `set(id, property, value)`, `health(id, connectivity)` — §8 |
 | `notify` | `send({ recipients, template | subject/body, channels })` (NOT) |
 | `http` | `fetch(url, init)` subset (method, headers, body string/JSON, timeout ≤ 30 s, 1 MB each way): only to the entries of the script (`httpEndpoints`, §9) |
@@ -234,6 +236,24 @@ right, schedule, reason and arguments for the device (CMD §5), and the audit ha
   hidden in a less urgent one. Without such a one they are raised, up to 40 in a minute, then `scr.limit.alarms` (arg `max`). The log says it once a minute (3021). What was refused does not count.
 - **The log does not answer**: as for commands, with the one id of the alarm or of the change. On a single node an alarm is shown before its record is in the log (#997): then it is there, and the record follows.
 - The **title and the comments** come from the author of the script and are kept with the alarm: no names of persons in them.
+
+**Events** are system events (EVT §6) with the kind `script.<key of the script>.<name>`. The document declares them, at most 50 with at most 30 fields each; names of events and fields are
+letters and digits, begin with a small letter and stand there once:
+
+```json
+"eventTypes": { "roomFull": { "title": { "default": "Room is full" }, "severity": "warning",
+  "fields": { "count": { "type": "integer", "required": true }, "guest": { "type": "string", "personal": true } } } }
+```
+
+- A field is a `string`, `integer`, `number` or `boolean`. What does not fit the declaration of the version that calls is refused (`scr.api.invalid_arguments`), also a name it does not declare.
+- `emit` needs `events.emit.script` of the identity. It ends when the event is in the log. **The log does not answer**: as for commands, with the one id of the event.
+- **Too many**: 60 a minute, and at most 60 at once after a quiet time, then `scr.limit.events` (arg `max`); the log says it once a minute (3021). More than 16 KB: `scr.limit.event_size` (arg `kilobytes`). What was refused does not count.
+- **Known on every node**: a node reads the declarations of all published scripts when it starts, before the alarm rules, and after each publish; also those of a script that is switched off. The
+  prefix `script.` belongs to scripts alone, so an event never takes the name of one of the product. The record keeps the **id of the script** (`origin`, `corr.script`): the key can change.
+- **In use**: a publish after which the script would no longer declare an event that an alarm rule names is refused (`scr.event.in_use`, args `events`, `count`, `references`), unless the rule is
+  changed or deleted in the same draft. A new name, another key, two scripts that exchange their keys and a deleted script count too. A rule and the script that declares its event can be published together.
+- The **title** is the text of the author as it is (`default`), in the journal and in notifications. No names of persons in it: fields about a person are declared `personal`, and then
+  handled like those of the product (EVT §7.1).
 
 **Runs and causes.** The node gives every invocation a run id; the host never names one. Every record of what a script does says which script and run caused
 it, and how many runs of scripts led there (`corr.script`, PIP §5.2): 1 when something else than a script began it, one more than the record that triggered it otherwise. Code outside of functions
@@ -380,10 +400,10 @@ Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.time
 `scr.http.header_not_allowed` (args `header`), `scr.http.address_not_allowed`, `scr.http.timeout` (args `seconds`), `scr.http.failed`, `scr.api.invalid_arguments`,
 `scr.api.unknown_method` (no such API method, or no gateway installed),
 `scr.api.forbidden` (permission, target), `scr.api.identity_unusable`, `scr.api.not_found`, `scr.api.ambiguous_name`,
-`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.limit.calls`, `scr.limit.alarms` (args `max`), `scr.host.unavailable`, `scr.licence.missing`.
+`scr.api.too_many_results`, `scr.api.not_confirmed` (§7 *Commands*), `scr.limit.calls`, `scr.limit.alarms`, `scr.limit.events` (args `max`), `scr.limit.event_size` (args `kilobytes`), `scr.host.unavailable`, `scr.licence.missing`.
 Of a document (§6): `scr.key.duplicate` (args `key`), `scr.identity.unusable` (args `reason`: `not_found`, `not_script`, `reserved`, `disabled`),
 `scr.identity.not_delegable` (args `identity`, `permission`, `reason`), `scr.document.file_name`, `scr.document.entry_missing` (args `name`),
-`scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`).
+`scr.document.typescript`, `scr.document.too_large` (args `files`, `kilobytes`), `scr.event.in_use` (args `events`, `count`, `references`, §7 *Events*).
 Of an HTTP entry (§9): `scr.endpoint.address`, `scr.endpoint.header`, `scr.endpoint.header_secret` (args `header`), `scr.endpoint.secret_unusable` (args `header`, `min`),
 `scr.endpoint.tls`.
 

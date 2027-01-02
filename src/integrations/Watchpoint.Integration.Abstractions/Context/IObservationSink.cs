@@ -30,6 +30,23 @@ public interface IObservationSink
     void ReportEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null,
         DateTimeOffset? sourceTime = null);
 
+    /// <summary>
+    /// Reports an event the integrated system names with a key of its own (INT S7), so that one read again is recorded once: a
+    /// connector stores its cursor after the flush, and a process that ends between the two reads the last events again.
+    /// </summary>
+    /// <remarks>
+    /// The same event is the same device, path, key, source time and payload. Each of them must therefore be what the system says,
+    /// not what this process adds (a time of receipt, a counter). A sink that knows no keys takes it as
+    /// <see cref="ReportEvent"/> does.
+    /// </remarks>
+    /// <param name="device">The device.</param>
+    /// <param name="eventPath">The event path, e.g. <c>doorPosition.forced</c>.</param>
+    /// <param name="key">What the system calls the event, e.g. its number; empty: none.</param>
+    /// <param name="sourceTime">The time in the integrated system.</param>
+    /// <param name="payload">The payload fields.</param>
+    void ReportKeyedEvent(DeviceKey device, string eventPath, string key, DateTimeOffset sourceTime,
+        IReadOnlyDictionary<string, WpValue>? payload = null) => ReportEvent(device, eventPath, payload, sourceTime);
+
     /// <summary>Reports the full health state of a device.</summary>
     /// <param name="device">The device.</param>
     /// <param name="connectivity">The connectivity.</param>

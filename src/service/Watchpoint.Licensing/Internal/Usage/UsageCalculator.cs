@@ -3,8 +3,10 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Internal.Validation;
 using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Licensing.Internal.UsageCalculation;
@@ -21,7 +23,12 @@ internal sealed class UsageCalculator : IDisposable
     /// <summary>The debounce delay after a REG/IDN/IRT change event (spec LIC §6).</summary>
     public static readonly TimeSpan RecomputeDebounce = TimeSpan.FromSeconds(5);
 
+    // The nodes of a cluster see the same time a moment apart.
+    private static readonly TimeSpan _apart = TimeSpan.FromHours(1);
+
     private readonly IClusterMembership? _cluster;
+    private readonly IUserDirectory? _users;
+    private readonly LicenceRecords? _records;
     private readonly IRegistryReader _registry;
     private readonly IDeviceLicenceClassResolver _licenceClassResolver;
     private readonly ISessionRegistry _sessions;
@@ -45,6 +52,8 @@ internal sealed class UsageCalculator : IDisposable
     /// <param name="time">Time provider (UTC "now" and the debounce timer).</param>
     /// <param name="logger">Logger of a failed recompute.</param>
     /// <param name="cluster">The members of the cluster, which count as nodes; one without it.</param>
+    /// <param name="users">The users: one that is switched off or deleted is no mobile user any more.</param>
+    /// <param name="records">The time of the licence, which a wrong clock does not change; the system clock without it.</param>
     public UsageCalculator(
         IRegistryReader registry,
         IDeviceLicenceClassResolver licenceClassResolver,
@@ -54,8 +63,12 @@ internal sealed class UsageCalculator : IDisposable
         IFeatureUsageSource featureUsage,
         TimeProvider time,
         ILogger<UsageCalculator>? logger = null,
-        IClusterMembership? cluster = null)
+        IClusterMembership? cluster = null,
+        IUserDirectory? users = null,
+        LicenceRecords? records = null)
     {
+        _users = users;
+        _records = records;
         _cluster = cluster;
         _logger = logger ?? NullLogger<UsageCalculator>.Instance;
         _registry = registry;
@@ -68,6 +81,9 @@ internal sealed class UsageCalculator : IDisposable
         _debounceTimer = time.CreateTimer(_ => OnDebounceElapsed(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _registry.Changed += OnRegistryChanged;
     }
+
+    /// <summary>Gets whether scripts ran on this node at the last computation; <see langword="null"/> when it cannot say.</summary>
+    public bool? ScriptsRun { get; private set; }
 
     /// <summary>Raised once, after <see cref="RecomputeDebounce"/> of quiet following one or more <see cref="ScheduleRecompute"/> calls.</summary>
     public event Action<Usage>? Recomputed;
@@ -95,18 +111,64 @@ internal sealed class UsageCalculator : IDisposable
         var active = _sessions.ListActive(new SessionQuery());
         var desktopSeats = active.Where(s => s.ClientKind == ClientKind.Desktop).Select(s => s.ClientInstanceId).Distinct(StringComparer.Ordinal).Count();
         var webSeats = active.Where(s => s.ClientKind == ClientKind.Web).Select(s => s.ClientInstanceId).Distinct(StringComparer.Ordinal).Count();
-        foreach (var session in active.Where(s => s.ClientKind == ClientKind.Mobile))
+        var seen = SeenAt();
+        await _mobileSightings.CorrectAsync(seen + _apart, ct).ConfigureAwait(false);
+        foreach (var user in active.Where(s => s.ClientKind == ClientKind.Mobile).Select(s => s.UserId).Distinct())
         {
-            await _mobileSightings.RecordSeenAsync(session.UserId, now, ct).ConfigureAwait(false);
+            await _mobileSightings.RecordSeenAsync(user, seen, ct).ConfigureAwait(false);
         }
 
-        var mobileUsers = await _mobileSightings.CountSinceAsync(now - MobileUserWindow, ct).ConfigureAwait(false);
-        return new Usage(deviceUnits, desktopSeats, webSeats, mobileUsers, Nodes: Math.Max(1, _cluster?.Members.Count(m => m.State != NodeState.Left) ?? 1), _remoteHosts.CountEnabled(), _featureUsage.InUse(), now)
+        var mobileUsers = (await MobileUsersAsync(ct).ConfigureAwait(false)).Count;
+        var features = await _featureUsage.LookAsync(ct).ConfigureAwait(false);
+        ScriptsRun = features.ScriptsRun;
+        return new Usage(deviceUnits, desktopSeats, webSeats, mobileUsers, Nodes: Math.Max(1, _cluster?.Members.Count(m => m.State != NodeState.Left) ?? 1), _remoteHosts.CountEnabled(), features.Keys, now)
         {
+            FeaturesKnown = features.Known,
             UnitsByClass = byClass,
             UnitsByCategory = byCategory,
         };
     }
+
+    /// <summary>The mobile users of now: everybody seen in the last 30 days, or signed in, whose account is in use (spec LIC §6).</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The users.</returns>
+    public async Task<IReadOnlySet<UserId>> MobileUsersAsync(CancellationToken ct)
+    {
+        var users = (await _mobileSightings.SeenSinceAsync(SeenAt() - MobileUserWindow, ct).ConfigureAwait(false)).Select(id => UserId.From(id)).ToHashSet();
+        users.UnionWith(_sessions.ListActive(new SessionQuery(ClientKind: ClientKind.Mobile)).Where(s => s.ClientKind == ClientKind.Mobile).Select(s => s.UserId));
+        users.RemoveWhere(id => Find(id) is { Known: true, User: not { Enabled: true } });
+        return users;
+    }
+
+    /// <summary>
+    /// The seats that are held against the limit: what the sign-in allows on purpose is no overuse, neither the break-glass account nor the one seat more of an
+    /// administrator (spec LIC §10).
+    /// </summary>
+    /// <param name="kind">The client kind.</param>
+    /// <param name="limit">The limit.</param>
+    /// <returns>The seats.</returns>
+    public int SeatsHeldAgainst(ClientKind kind, int? limit)
+    {
+        var seats = _sessions.ListActive(new SessionQuery(ClientKind: kind)).Where(s => s.ClientKind == kind).GroupBy(s => s.ClientInstanceId, StringComparer.Ordinal)
+            .Select(g => g.Select(s => Find(s.UserId).User).ToList())
+            .Where(users => users.Any(u => u?.Kind != UserKind.BreakGlass)).ToList();
+        return seats.Count > limit && seats.Any(users => users.Any(u => u is { Administrator: true })) ? seats.Count - 1 : seats.Count;
+    }
+
+    // Before the users are loaded nothing is known of any.
+    private (bool Known, User? User) Find(UserId id)
+    {
+        try
+        {
+            return _users is null ? (false, null) : (true, _users.Get(id).TryGetValue(out var user, out _) ? user : null);
+        }
+        catch (InvalidOperationException)
+        {
+            return (false, null);
+        }
+    }
+
+    private DateTimeOffset SeenAt() => _records?.Clock.Now ?? _time.GetUtcNow();
 
     /// <summary>
     /// Schedules a recompute after <see cref="RecomputeDebounce"/> of quiet; repeated calls within the window

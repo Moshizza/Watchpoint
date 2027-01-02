@@ -948,7 +948,9 @@
       "storage": "The script stores more than allowed ({megabytes} MB in all).",
       "storage_value": "One stored value may have at most {kilobytes} KB.",
       "timers": "The script has too many active timers.",
-      "alarms": "The script raises more than {max} alarms in one minute."
+      "alarms": "The script raises more than {max} alarms in one minute.",
+      "events": "The script emits more than {max} events in one minute.",
+      "event_size": "The payload of an event may have at most {kilobytes} KB."
     },
     "module": {
       "not_allowed": "The script imports a module that is not allowed."
@@ -960,6 +962,9 @@
       "error": "The script failed.",
       "suspended": "The script is suspended after repeated failures.",
       "terminated": "The script was stopped because a new version replaced it."
+    },
+    "event": {
+      "in_use": "Events of this script are still used: {events}. Used by {count, plural, one {# object} other {# objects}}; change these first, or together with the script."
     }
   },
   "workstation": {
@@ -1042,10 +1047,11 @@
       "too_large": "The licence file is too large.",
       "no_release_key": "This build has no release key, so no licence can be imported.",
       "superseded": "Version {version} of this licence was already accepted; an earlier one cannot replace it.",
+      "replaced": "Licence {by} replaces this one and was accepted here before. Import {by} or a newer one.",
       "import_conflict": "Another licence was imported at the same moment. Try again."
     },
     "quota": {
-      "exceeded": "A licence quota is exceeded."
+      "exceeded": "The licence has room for {limit, number} remote hosts, and {used, number} are in use. Switch one off, or ask for a larger licence. To replace a repaired computer, switch its old entry off first."
     },
     "footprint": {
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
@@ -1076,6 +1082,9 @@
     "warnings": {
       "invalid": "These warnings cannot be saved. Check the recipients and the days.",
       "test_too_soon": "A test was sent less than a minute ago. Wait a moment."
+    },
+    "mobile_users": {
+      "exhausted": "The licence has no room for another user of the mobile app. Use the desktop or web client, or ask whoever manages the licence: switching off an account that is no longer used frees its place at once."
     }
   },
   "health": {

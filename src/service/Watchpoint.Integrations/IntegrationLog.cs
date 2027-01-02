@@ -197,6 +197,9 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1893, Level = LogLevel.Information, Message = "Remote host {HostId} paired from {Machine} ({Address})")]
     public static partial void HostPaired(ILogger logger, Guid hostId, string machine, string address);
 
+    [LoggerMessage(EventId = 1914, Level = LogLevel.Information, Message = "Remote host {Before} is switched off: {HostId} was paired in its place, and the licence has no room for both")]
+    public static partial void HostReplaced(ILogger logger, Guid before, Guid hostId);
+
     [LoggerMessage(EventId = 1894, Level = LogLevel.Warning, Message = "Remote host pair request from {Address} refused: {Reason}")]
     public static partial void PairRefused(ILogger logger, string address, string reason);
 
@@ -265,4 +268,10 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1916, Level = LogLevel.Error, Message = "The audit takes nothing and the queue for it is full, or the service stops: {Action} is not in the audit; {Lost} lost since the start")]
     public static partial void ActsLost(ILogger logger, string action, long lost);
+
+    [LoggerMessage(EventId = 1917, Level = LogLevel.Information, Message = "Connection {ConnectionId}: {Count} events read again after a restart were in the event log already and are not recorded a second time")]
+    public static partial void EventsRecordedBefore(ILogger logger, Guid connectionId, int count);
+
+    [LoggerMessage(EventId = 1918, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the event log since {From} holds too much to compare all of it with the events read again after the restart; {Count} events were compared, and one after them may be recorded twice")]
+    public static partial void EventsNotAllChecked(ILogger logger, Guid connectionId, int count, DateTimeOffset from);
 }

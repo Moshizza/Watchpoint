@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Makes what the portal needs before its first start, in the folder "secrets": passwords of the database, and the certificates with which
-# portal and signer know each other. prepare.sh <folder of compose.yaml>. Never overwrites anything.
+# Makes what the portal needs before its first start, in the folder "secrets": passwords of the database, the certificates with which
+# portal and signer know each other, and the key for the answers to check-ins. prepare.sh <folder of compose.yaml>. Never overwrites anything.
 set -euo pipefail
 cd "$1"
 umask 077
@@ -19,6 +19,9 @@ done
 fingerprint() { openssl x509 -in "$1" -noout -fingerprint -sha256 | sed 's/.*=//; s/://g'; }
 printf 'Portal__Signer__ServerFingerprint=%s\n' "$(fingerprint signer.crt)" > portal-fingerprint.env
 printf 'Signer__Clients__0=%s\n' "$(fingerprint portal.crt)" > signer-fingerprint.env
+
+# The key that signs the answers to the check-ins of the sites. "docker compose run --rm --no-deps portal answer-key" shows its public half.
+openssl rand -base64 32 > answer-key
 
 # To be filled in by hand.
 touch token-pin sign-in-secret mail-password

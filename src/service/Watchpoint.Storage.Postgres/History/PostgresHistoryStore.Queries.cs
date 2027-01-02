@@ -573,6 +573,11 @@ internal sealed partial class PostgresHistoryStore
             q.Where("category = ANY(@categories)", ("categories", f.Categories.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Smallint));
         }
 
+        if (f.Id is { } id)
+        {
+            q.Where("id = @id", ("id", id, NpgsqlDbType.Uuid));
+        }
+
         if (f.KindsExact is { Count: > 0 } || f.KindPrefixes is { Count: > 0 })
         {
             var parts = new List<string>();

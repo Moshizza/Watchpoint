@@ -31,8 +31,8 @@ public class LinuxFootprintCollectorTests
     public void LIC_U_014_Board_falls_back_to_hostinfo_json_captured_by_the_installer()
     {
         using var root = new TempRoot();
-        root.Write("""{"board":"captured-board-value"}""", "var", "lib", "watchpoint", "hostinfo.json");
-        var result = new LinuxFootprintCollector(root.Path).Collect();
+        root.Write("""{"board":"captured-board-value"}""", "etc", "watchpoint", "hostinfo.json");
+        var result = new LinuxFootprintCollector(root.Path, owner: RootFile.OwnerOf(root.Path)!.Value).Collect();
         result.ShouldBeSuccess().Get(FootprintComponentKind.Board).ShouldBe(
             FootprintComponent.NormalizeAndHash(FootprintComponentKind.Board, "captured-board-value"));
     }
@@ -106,8 +106,8 @@ public class LinuxFootprintCollectorTests
         // hostinfo.json fallback is for root-only unreadability, not for placeholder values.
         using var root = new TempRoot();
         root.Write("00000000-0000-0000-0000-000000000000\n", "sys", "class", "dmi", "id", "product_uuid");
-        root.Write("""{"board":"fallback-value"}""", "var", "lib", "watchpoint", "hostinfo.json");
-        var result = new LinuxFootprintCollector(root.Path).Collect();
+        root.Write("""{"board":"fallback-value"}""", "etc", "watchpoint", "hostinfo.json");
+        var result = new LinuxFootprintCollector(root.Path, owner: RootFile.OwnerOf(root.Path)!.Value).Collect();
         result.ShouldBeSuccess().Get(FootprintComponentKind.Board).ShouldBeNull();
     }
 

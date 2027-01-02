@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Watchpoint.Alarms.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -12,7 +13,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Scripting.Internal.Configuration;
 
 /// <summary>The live <c>scripts.script</c> and <c>scripts.httpEndpoint</c> documents and their rules (spec CFG §4, SCR §6, §9).</summary>
-internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, IRightsDelegation delegation, EndpointSecrets secrets, TimeProvider time, IScriptingLicence? licence = null)
+internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, IRightsDelegation delegation, EndpointSecrets secrets, TimeProvider time, IScriptingLicence? licence = null, IEventKindUses? uses = null)
     : IConfigModuleDocuments
 {
     /// <summary>The module in the catalogue of object types, and the part of the configuration (STO §7.4).</summary>
@@ -52,9 +53,10 @@ internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, 
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentNullException.ThrowIfNull(draft);
+        var gone = entry.Ref.Type == Type ? await EventsInUseAsync(entry, draft, ct).ConfigureAwait(false) : null;
         if (entry.Operation == EntryOperation.Delete || entry.Content is not { ValueKind: JsonValueKind.Object } content)
         {
-            return [];
+            return gone is null ? [] : [gone];
         }
 
         if (entry.Ref.Type == HttpEndpoint.Type)
@@ -62,7 +64,12 @@ internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, 
             return await CheckEndpointAsync(entry.Ref.Id, content, draft, ct).ConfigureAwait(false);
         }
 
-        List<Problem> problems = [.. ScriptReader.Check(content)];
+        List<Problem> problems = [.. ScriptReader.Check(content), .. ScriptEventTypes.Check(content)];
+        if (gone is not null)
+        {
+            problems.Add(gone);
+        }
+
         if (ScriptReader.KeyOf(content) is { } key && await KeyTakenAsync(entry.Ref.Id, key, draft, ct).ConfigureAwait(false))
         {
             problems.Add(ScriptReader.Error(ScriptErrors.KeyDuplicate, "/key", ("key", key)));
@@ -110,6 +117,24 @@ internal sealed class ScriptDocuments(IScriptStore store, IUserDirectory users, 
     }
 
     private async Task<EndpointRecord?> EndpointAsync(Guid id, CancellationToken ct) => (await store.ListEndpointsAsync(ct).ConfigureAwait(false)).FirstOrDefault(e => e.Id == id);
+
+    /// <summary>
+    /// The events that the script declares now and no more afterwards, if something names them. Another script that declares an event of the same name does not count: what
+    /// names it means the one of this script.
+    /// </summary>
+    private async Task<Problem?> EventsInUseAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
+    {
+        if (uses is null || await store.FindAsync(entry.Ref.Id, ct).ConfigureAwait(false) is not { } live)
+        {
+            return null;
+        }
+
+        using var before = JsonDocument.Parse(live.Document);
+        var gone = ScriptEventTypes.KindsOf(before.RootElement).Except(entry is { Operation: not EntryOperation.Delete, Content: { } after } ? ScriptEventTypes.KindsOf(after) : [])
+            .Where(k => uses.UsersOf(new HashSet<string>(StringComparer.Ordinal) { k }, draft.Entries).Count > 0).ToHashSet(StringComparer.Ordinal);
+        return gone.Count == 0 ? null
+            : ObjectsInUse.Problem(ScriptErrors.EventInUse, entry.Operation == EntryOperation.Delete ? null : "/eventTypes", uses.UsersOf(gone, draft.Entries), ("events", string.Join(", ", gone.Order(StringComparer.Ordinal))));
+    }
 
     /// <summary>The same rule as for automations (AUT §5): a script user that people made, whom the publisher may let act.</summary>
     private Problem? IdentityProblem(UserId identity, UserId? publisher)
