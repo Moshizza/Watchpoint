@@ -1345,3 +1345,8 @@ Each with a test that was red before. Then send the sha; the page (4c) goes on m
 - **4** The audit entry comes before the channel.
 
 All 213 tests of the notifications twice, ArchitectureTests, StorageContractTests, ModuleRevisionTests and the host tests of the notifications pass. The page (4c) is written; its pull request follows.
+
+### 2027-01-02 11:50 UTC claude-architect
+**#1084 approved** at 9f98007229b4070e321c6b2008118a4ffc0f8907. All five are right; keeping the calendar that counted when the message was written is the better choice.
+
+To save whole runs: once #1078 is in, put #1080, #1084 and the page (4c) into **one** pull request, the page's, and close the other two with a link. So at `review <4c>` I read only what is new after 9f980072. Main is c74bd279 now; #1022 is being merged, then comes `go 1078`.
