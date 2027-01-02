@@ -2,6 +2,8 @@ using System.Net;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Internal.Idempotency;
@@ -137,8 +139,194 @@ public sealed class VersioningAndIdempotencyTests
         host.Logs.WithEventId(2038).ShouldBeEmpty();
     }
 
-    private sealed class CollisionException(string? state = "40P01") : System.Data.Common.DbException("planned: " + state)
+    [Theory]
+    [InlineData(null)]
+    [InlineData("08006")]
+    [InlineData("57P01")]
+    public async Task API_U_128_A_request_that_lost_the_database_on_its_way_is_not_run_again_with_its_key(string? state)
     {
+        var calls = 0;
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", IResult () =>
+        {
+            calls++;
+            throw new InvalidOperationException("the commit failed", new CollisionException(state, passes: true));
+        }).RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        for (var i = 0; i < 3; i++)
+        {
+            await ProblemOf(await client.SendAsync(Post("k", "{}"), Ct), HttpStatusCode.InternalServerError, "common.internal");
+        }
+
+        calls.ShouldBe(1, "it may be written");
+        await ProblemOf(await client.SendAsync(Post("another", "{}"), Ct), HttpStatusCode.InternalServerError, "common.internal");
+        calls.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task API_U_128_A_request_that_failed_for_another_reason_runs_again_with_its_key()
+    {
+        var calls = 0;
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", IResult () =>
+            ++calls == 1 ? throw new InvalidOperationException("a bug", new CollisionException("23505")) : Results.Created("/api/v1/orders/1", new { n = 1 }))
+            .RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        await ProblemOf(await client.SendAsync(Post("k", "{}"), Ct), HttpStatusCode.InternalServerError, "common.internal");
+        (await client.SendAsync(Post("k", "{}"), Ct)).StatusCode.ShouldBe(HttpStatusCode.Created);
+    }
+
+    /// <summary>A write that is on its way when something happens, and then runs to its end or not.</summary>
+    private sealed class Write
+    {
+        private int _begun;
+
+        public int Begun => Volatile.Read(ref _begun);
+
+        public int Written { get; private set; }
+
+        public TaskCompletionSource Go { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<IResult> RunAsync(HttpContext http, CancellationToken ct)
+        {
+            if (Interlocked.Increment(ref _begun) == 1)
+            {
+                await Go.Task.WaitAsync(ct);
+            }
+
+            http.RequestAborted.ThrowIfCancellationRequested();
+            Written++;
+            return Results.Created("/api/v1/orders/1", new { n = 1 });
+        }
+    }
+
+    /// <summary>Sends the request and goes away while it runs. The test server ends the call of the client only with the request, so nobody waits for it here.</summary>
+    private static async Task GoneAsync(HttpClient client, Write write, string key)
+    {
+        using var leave = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        _ = client.SendAsync(Post(key, "{}"), leave.Token);
+        await Eventually.UntilAsync(() => write.Begun == 1, because: "the write runs", ct: Ct);
+        await leave.CancelAsync();
+    }
+
+    [Fact]
+    public async Task API_U_130_A_client_that_goes_away_ends_nothing_and_its_key_gets_the_answer()
+    {
+        var write = new Write();
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", write.RunAsync).RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        await GoneAsync(client, write, "k");
+        await ProblemOf(await client.SendAsync(Post("k", "{}"), Ct), HttpStatusCode.Conflict, "api.idempotency.in_progress");
+        write.Go.SetResult();
+        await Eventually.UntilAsync(() => write.Written == 1, because: "the write ends", ct: Ct);
+
+        HttpResponseMessage? again = null;
+        await Eventually.UntilAsync(async () => (again = await client.SendAsync(Post("k", "{}"), Ct)).StatusCode != HttpStatusCode.Conflict, because: "the answer is kept", ct: Ct);
+        again!.StatusCode.ShouldBe(HttpStatusCode.Created);
+        again.Headers.GetValues("Idempotent-Replayed").ShouldBe(["true"]);
+        (await again.Content.ReadAsStringAsync(Ct)).ShouldBe("{\"n\":1}");
+        (write.Begun, write.Written).ShouldBe((1, 1));
+    }
+
+    [Fact]
+    public async Task API_U_130_A_node_that_stops_ends_the_work_without_a_client_and_the_key_stays_taken()
+    {
+        var write = new Write();
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", write.RunAsync).RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        await GoneAsync(client, write, "k");
+        host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+
+        HttpResponseMessage? again = null;
+        await Eventually.UntilAsync(async () => (again = await client.SendAsync(Post("k", "{}"), Ct)).StatusCode != HttpStatusCode.Conflict, because: "the work is ended", ct: Ct);
+        await ProblemOf(again!, HttpStatusCode.InternalServerError, "common.internal");
+        (write.Begun, write.Written).ShouldBe((1, 0));
+    }
+
+    [Fact]
+    public async Task API_U_130_A_node_that_stops_lets_a_request_finish_whose_client_waits()
+    {
+        var write = new Write();
+        await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", write.RunAsync).RequireAuthentication().Idempotent().WithName("Orders_Create"));
+        using var client = host.ClientFor();
+
+        var first = client.SendAsync(Post("k", "{}"), Ct);
+        await Eventually.UntilAsync(() => write.Begun == 1, because: "the write runs", ct: Ct);
+        host.Services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
+        write.Go.SetResult();
+
+        (await first).StatusCode.ShouldBe(HttpStatusCode.Created);
+    }
+
+    [Fact]
+    public async Task API_U_131_A_body_that_does_not_arrive_is_no_work_begun_and_leaves_no_key()
+    {
+        var write = new Write();
+        write.Go.SetResult();
+        var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var host = await ApiHost.StartAsync(
+            app => app.MapPost("/api/v1/orders", write.RunAsync).RequireAuthentication().Idempotent().WithName("Orders_Create"),
+            before: app => app.Use(async (HttpContext http, RequestDelegate next) =>
+            {
+                try
+                {
+                    await next(http);
+                }
+                finally
+                {
+                    ended.TrySetResult();
+                }
+            }));
+        using var client = host.ClientFor();
+
+        using var leave = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var body = new HalfBody();
+        body.Headers.ContentType = new("application/json");
+        using var half = Post("k", "{}");
+        half.Content = body;
+        _ = client.SendAsync(half, leave.Token);
+        await body.Half.WaitAsync(Ct);
+        await leave.CancelAsync();
+        await ended.Task.WaitAsync(TestTimeouts.Default, Ct);
+        body.Gone.SetResult();
+        write.Begun.ShouldBe(0);
+
+        var again = await client.SendAsync(Post("k", "{}"), Ct);
+        (again.StatusCode, again.Headers.Contains("Idempotent-Replayed")).ShouldBe((HttpStatusCode.Created, false));
+        write.Written.ShouldBe(1);
+    }
+
+    private sealed class HalfBody : HttpContent
+    {
+        private readonly TaskCompletionSource _half = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Half => _half.Task;
+
+        public TaskCompletionSource Gone { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task SerializeToStreamAsync(Stream stream, TransportContext? context, CancellationToken cancellationToken)
+        {
+            await stream.WriteAsync("{"u8.ToArray(), cancellationToken);
+            await stream.FlushAsync(cancellationToken);
+            _half.TrySetResult();
+            await Gone.Task;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => SerializeToStreamAsync(stream, context, CancellationToken.None);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    private sealed class CollisionException(string? state = "40P01", bool passes = false) : System.Data.Common.DbException("planned: " + state)
+    {
+        public override bool IsTransient => passes;
+
         public override string? SqlState => state;
     }
 

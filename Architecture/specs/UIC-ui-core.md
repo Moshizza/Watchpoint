@@ -81,7 +81,7 @@ export interface ApiClient {
 
 - Middleware: adds `Authorization`, `Accept-Language`; on 401 `identity.token.expired` → one
   refresh attempt then retry once; generates `Idempotency-Key` (UUID) for operations marked
-  idempotent in the OpenAPI document (`x-wp-idempotent`). After `NetworkError` or `pipeline.operation.not_confirmed` the
+  idempotent in the OpenAPI document (`x-wp-idempotent`). After `NetworkError`, `pipeline.operation.not_confirmed` or `api.idempotency.in_progress` (the first request still runs) the
   same request again within 10 min has the same key, so an action the user repeats is done once.
 - Errors: non-2xx with problem details → thrown `ApiError` (`status`, `code`, `messageKey`,
   `args`, `fieldErrors`, `traceId`); network errors → `NetworkError`. A 5xx without a code does not come from a node but
