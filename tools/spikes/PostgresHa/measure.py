@@ -3,6 +3,7 @@
 
   measure.py up <k> [etcd|nats] [VAR=value ...]   starts cluster k: machines a and b with a database, w without
   measure.py run <k> <case> <times> <file.jsonl>  breaks something, repairs it, writes one line per run
+  measure.py cost <k>                             what it costs when a commit waits for the standby
   measure.py report <file.jsonl> ...              the tables of the record
   measure.py down <k>
 
@@ -363,6 +364,32 @@ async def judge(c, load, run, t0, primary, standby, now):
     return out
 
 
+async def cost(c):
+    """Commits of 1, 100 and 5,000 rows, from 1 and 8 connections, that wait for the standby or do not. 6 s each, both kinds in turns."""
+    print("| Rows in a commit | Connections | Commits/s local | Commits/s waits | Median ms local | Median ms waits |\n|---|---|---|---|---|---|")
+    p = c.healthy()
+    async def worker(kind, rows, end, took):
+        con = await asyncpg.connect(host=c.client_ip(p), user="postgres", database="postgres")
+        await con.execute(f"SET synchronous_commit = {'on' if kind == 'waits' else 'local'}")
+        while time.monotonic() < end:
+            t = time.monotonic()
+            await con.execute(f"INSERT INTO cost SELECT clock_timestamp(), g, repeat('x', 200) FROM generate_series(1, {rows}) g")
+            took.append(time.monotonic() - t)
+        await con.close()
+    con = await asyncpg.connect(host=c.client_ip(p), user="postgres", database="postgres")
+    await con.execute("DROP TABLE IF EXISTS cost; CREATE TABLE cost(at timestamptz, n int, text text)")
+    for rows in (1, 100, 5000):
+        for n in (1, 8):
+            took = {"local": [], "waits": []}
+            for _ in range(3):
+                for kind in took:
+                    end = time.monotonic() + 2
+                    await asyncio.gather(*[worker(kind, rows, end, took[kind]) for _ in range(n)])
+                    await con.execute("TRUNCATE cost")
+            print(f"| {rows} | {n} | " + " | ".join(f"{len(took[k]) / 6:.0f}" for k in took) + " | " + " | ".join(f"{statistics.median(took[k]) * 1e3:.2f}" for k in took) + " |", flush=True)
+    await con.execute("DROP TABLE cost")
+
+
 def report(files):
     rows = {}
     for f in files:
@@ -387,6 +414,8 @@ def main():
     c = Cluster(int(a[0]))
     if cmd == "down":
         return c.down()
+    if cmd == "cost":
+        return asyncio.run(cost(c))
     if cmd == "up":
         c.up(a[1] if len(a) > 1 else "etcd", dict(x.split("=", 1) for x in a[2:]))
         t = time.monotonic()
