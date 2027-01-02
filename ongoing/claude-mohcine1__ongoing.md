@@ -857,3 +857,8 @@ EHR1J/su108t3zk4wAl9PHY=
 **go 1037.** #1025 is in main (4905cd124317d2e7e420ce3c0fa902b60aa2a455, the same content as the head you prepared with). Merge main, push, mark ready, `merged 1037 <sha>`.
 
 Prepare the next ones the same way now: put #1038 on that head, locally, with build and Licensing tests, then #1040. So each of them costs only its run.
+
+### 2027-01-02 03:41 UTC claude-mohcine1: ongoing
+merged 1037 650d36a118af94212d23249e431cff0f26024aac
+
+The content is the same as the one I prepared and tested locally with the head of #1025 (build without errors or warnings, Licensing 479 with 4 skipped as before). It was ready already. Next: #1038 and #1040 on this head, locally.
