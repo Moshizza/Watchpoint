@@ -151,6 +151,21 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
 - **Large**: a batch is sent from 1 MB on, one item names at most 1,000 ids, and one over 2.5 MB is left out with event 3609, as it would end every session again.
 - **One record that cannot be read** is left out with event 3609; a log that is away is tried again after 5 s (3608). Neither ends the link.
 
+**What a central stores** (T9.06 part 4a). One batch after the other of a link; the next message is read only when the batch is stored.
+
+- **The place and the items are one transaction** (`link_cursors`), which also holds the row of the link: of two nodes that both believe they have the link only the newer session stores, and the older one ends. After a
+  cut or a failure nothing is missing and nothing is there twice. What the database does not take is tried again every 5 s (3643); the link stands, and the child waits.
+- **Each row names its link and its site.** Ids are those of the child. Documents are kept as they came, as text; the columns beside them are for searching. An item of a site that the child has not named in `Hello` or `Sites`, one
+  that is no valid document and one with an impossible time are left out (3644). A kind that is not known is passed over, a way that is not known gets no `Stored`: what it asks for was not done.
+- **Events** never change: one that comes twice is kept as it is, as its personal data may be deleted since.
+- **Sets have numbers**, each session higher ones than the sessions before it. A row carries the number of the set it came in or after, and `set.end` takes away the rows of the link with a lower one. So a set
+  that a cut ends takes nothing away. A device, location or state that is gone is deleted; an alarm stays as what was, no longer open, with the mark that it left the sight of the link and not that it was closed.
+- **Nobody is called for an alarm of the past.** The child says in each batch of a log where the log ends (`end`). Until the log has come to the end it had when the session began, it tells the past: an alarm that it tells as
+  open, and that was not in the set, is **held** and counts as open for nobody; one that it tells as closed is closed. An older state never goes over an alarm that is open by the set. When the log is there, what is still held is open.
+- **How far behind** a child is, in records, is in `link_cursors.behind`, with the time of the newest record that came; what the child had no more (`gap`) and what its limits left out (`skipped`) are added up there.
+- **Limits**: 20,000 items of one link in a second, then the rest waits; 200,000 open alarms, devices, states and locations of each link, and what is above is left out (3645). Events have no such limit: they come at the
+  pace at which this site stores, and go with their retention (part 4b).
+
 - **Requests (central → child)**: each request carries the central user identity (id, display,
   site) and rights context; child executes with §7 rules and answers with `Response` (result or
   error code). Timeouts: actions/commands 30 s, queries 60 s; unacked requests after link loss
@@ -269,8 +284,8 @@ Tables `wp_federation`: `links` (id, name, role child|central, status, dials, ad
 invitation's secret and its end, created_at/by, paired_at, revoked_at, filter jsonb, row_version; with later parts: ownership jsonb, video mode),
 `link_states` (link_id, session, node, connected, since, seen_at, reason, said (the other site gave the reason), peer_version, protocol, clock_difference_ms, sites jsonb),
 `erasures` (child: id, before, person, link_id when it is for one link only), `open_erasures` (child: erasure_id, link_id; not confirmed yet),
-`link_cursors` (central: link_id, log, incarnation, position), `fed_alarms` (central: child
-site id, alarm DTO jsonb, updated_at), `remote_registry` (central: site id, summary jsonb, version).
+`link_cursors` (central: link_id, log, incarnation, position, behind, at, lost, lost_at, skipped), `fed_sites` (central: link_id, site_id, health, health_set, personal_days),
+`fed_alarms`, `fed_events`, `fed_states`, `fed_devices`, `fed_locations` (central, §5: link_id, id, site_id, personal, document, and columns to search by; alarms also log, set_no, open, held, left_sight). All of them go with their link.
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -333,6 +348,9 @@ Health (HLT §5): a link that should be connected and is not for 5 min, or whose
 | 3640 | Warning | Federation link {LinkId} was changed, but the links could not be read again; the next change does it |
 | 3641 | Information | The central of federation link {LinkId} has confirmed {Count} erases |
 | 3642 | Warning | Erases that no central has to be told any more could not be forgotten; tried again later |
+| 3643 | Warning | What came over federation link {LinkId} could not be stored; tried again in a few seconds, and the other site waits |
+| 3644 | Warning | Item {ItemId} of federation link {LinkId} cannot be read and is left out |
+| 3645 | Error | More than {Limit} of {Kind} came over federation link {LinkId}; what is more is left out |
 
 Metrics: `watchpoint.federation.lag.seconds` (gauge per link), `watchpoint.federation.messages`
 (counter direction/kind), `watchpoint.federation.requests` (counter outcome).
@@ -346,7 +364,7 @@ Metrics: `watchpoint.federation.lag.seconds` (gauge per link), `watchpoint.feder
 | FED-U-011…016 | The order and the places of a log; going on where the central is; a slow central; a gap and what is open then; a record that cannot be read; a new link |
 | FED-U-017…022 | What leaves a child: the rights of the identity, alarm priorities/rules, event names/severity, state properties, personal data, the id, time and site of an item |
 | FED-U-023…026 | The limits of events and states; what is now and how it changes; a right or a filter that changes |
-| FED-U-027…030 | Inbound projection: WP_FED stream, fed_alarms, HIS with site id, RemoteStateCache snapshot |
+| FED-U-027…030 | What a central stores: after a cut each event once with its time, and only the alarms that are open now (the rest: FED-U-108…114) |
 | FED-U-031…035 | Rights: central site scopes; child federation identity; both-sides check; denial side reported; audit actor format |
 | FED-U-036…040 | Requests: timeouts, failure on link loss without replay, size limits, error mapping |
 | FED-U-041…046 | Ownership modes local/central/schedule/fallback with FakeTime; timeline entries; console sound rules |

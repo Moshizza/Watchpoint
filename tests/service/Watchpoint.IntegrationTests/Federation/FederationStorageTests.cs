@@ -113,10 +113,10 @@ public sealed class FederationStorageTests(PostgresContainerFixture postgres) : 
         async Task<LinkSession> SessionAsync() => new(links.Find(link.Id)!, (await states.BeginAsync(link.Id, Ct))!.Value, new Hello(), ends) { Sites = new HashSet<Guid> { site } };
         Item Make<T>(string kind, Guid id, T document) =>
             new() { Kind = kind, Id = id.ToString("D"), At = now.ToUnixTimeMilliseconds(), SitePath = { site.ToString("D") }, Document = Google.Protobuf.ByteString.CopyFrom(Documents.Write(document)) };
-        Item Event(Guid id, string kind) => Make(ItemKinds.Event, id, new EventDocument(id, kind, History.Contracts.EventCategory.Device, Model.Contracts.Severity.Normal, null, now, null, null, "events.title",
+        Item Event(Guid id, string kind) => Make(ItemKinds.Event, id, new EventDocument(id, kind, global::Watchpoint.History.Contracts.EventCategory.Device, global::Watchpoint.Model.Contracts.Severity.Normal, null, now, null, null, "events.title",
             new Dictionary<string, string>(), new Dictionary<string, Kernel.Values.WpValue>(), []));
-        Item Alarm(Guid id, bool closed = false) => Make(ItemKinds.Alarm, id, new AlarmDocument(id, "raised", Guid.NewGuid(), "door.forced", null, History.Contracts.AlarmHistoryState.Active, 500, 1, "alarms.title",
-            new Dictionary<string, string>(), null, now, now, null, null, null, closed ? now : null, null, null, null, 0, false));
+        Item Alarm(Guid id, bool closed = false) => Make(ItemKinds.Alarm, id, new AlarmDocument(id, "raised", Guid.NewGuid(), "door.forced", null, global::Watchpoint.History.Contracts.AlarmHistoryState.Active, 500, 1, "alarms.title",
+            new Dictionary<string, string>(), null, now.ToOffset(TimeSpan.FromHours(2)), now, null, null, null, closed ? now : null, null, null, null, 0, false));
         static Batch Batch(string log, ulong place, ulong end, params IEnumerable<Item> items) => new() { Upto = new Position { Log = log, Incarnation = "1", Position_ = place }, End = end, Items = { items } };
         async Task<Progress> StoreAsync(LinkSession session, Progress progress, Batch batch) => (await store.StoreAsync(session, progress, batch, Ct)).ShouldNotBeNull();
 
@@ -141,14 +141,14 @@ public sealed class FederationStorageTests(PostgresContainerFixture postgres) : 
         at = await StoreAsync(newer, Progress.Of(newer.Number), Batch("log", 500, 500, Make(ItemKinds.SetBegin, Guid.NewGuid(), new SetDocument(ItemKinds.Alarm)), Alarm(second), Make(ItemKinds.SetEnd, Guid.NewGuid(), new SetDocument(ItemKinds.Alarm))));
         at = await StoreAsync(newer, at, Batch("log", 501, 501, Make(ItemKinds.Removed, Guid.NewGuid(), new RemovedDocument(ItemKinds.Alarm, [second]))));
         var device = Guid.NewGuid();
-        var model = new StateDocument(device, Model.Contracts.OverallState.Normal, Model.Contracts.OverallState.Normal, Model.Contracts.Connectivity.Online, [], false, new Dictionary<string, PropertyDocument>(), [], now);
+        var model = new StateDocument(device, global::Watchpoint.Model.Contracts.OverallState.Normal, global::Watchpoint.Model.Contracts.OverallState.Normal, global::Watchpoint.Kernel.Values.Connectivity.Online, [], false, new Dictionary<string, PropertyDocument>(), [], now.ToOffset(TimeSpan.FromHours(-5)));
         at = await StoreAsync(newer, at, Batch("now", 1, 0, Make(ItemKinds.Location, device, new LocationDocument(device, null, Kernel.Text.LocalizedName.Of("Hall"), "room", 0)),
             Make(ItemKinds.Device, device, new DeviceDocument(device, "Door", "ac.door", "1.0.0", device, true, false)), Make(ItemKinds.State, device, model), Make(ItemKinds.PersonalLimit, device, new PersonalLimitDocument(30))));
-        at = await StoreAsync(newer, at, Batch("now", 2, 0, Make(ItemKinds.State, device, model with { Overall = Model.Contracts.OverallState.Alarm })));
+        at = await StoreAsync(newer, at, Batch("now", 2, 0, Make(ItemKinds.State, device, model with { Overall = global::Watchpoint.Model.Contracts.OverallState.Alarm })));
         await using (var db = await databases.CreateDbContextAsync(Ct))
         {
             (await db.Alarms.CountAsync(a => a.Open, Ct)).ShouldBe(0);
-            (await db.States.SingleAsync(Ct)).Overall.ShouldBe((short)Model.Contracts.OverallState.Alarm);
+            (await db.States.SingleAsync(Ct)).Overall.ShouldBe((short)global::Watchpoint.Model.Contracts.OverallState.Alarm);
             (await db.ChildSites.SingleAsync(Ct)).PersonalDays.ShouldBe(30);
         }
 
