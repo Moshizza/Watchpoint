@@ -537,16 +537,4 @@ public sealed class OnlineTests : IDisposable
 
         (await CheckInAsync()).Failure.ShouldBe(CheckInFailure.Unexpected);
     }
-
-    [Fact]
-    public async Task LIC_U_287_Another_licence_begins_without_the_failure_of_the_one_before()
-    {
-        await ImportAsync(Licence("onlineValidated"));
-        await CheckInAsync();
-        await ImportAsync(LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(licenceId: "WP-OTHER", type: "onlineValidated", installationId: ImportHarness.Site.ToString("D"))));
-        Answers(new { });
-
-        var row = await CheckInAsync();
-        (row.LicenceId, row.Failure, row.Failures).ShouldBe(("WP-OTHER", null, 0));
-    }
 }

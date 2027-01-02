@@ -125,6 +125,13 @@ public sealed class LicensingApiTests : IAsyncLifetime
         (await ImportAsync("hardwareBound", "proof-1")).ShouldBeFalse();
         (await CheckInAsync()).ValueKind.ShouldBe(JsonValueKind.Null, "it never checks in");
 
+        // What the licence before it left.
+        await using (var db = _node.Database.CreateDbContext())
+        {
+            db.CheckIns.Add(new CheckInRecord { Id = 1, LicenceId = "before", LastSuccessAt = _node.Time.GetUtcNow(), Failure = CheckInFailure.Clock });
+            await db.SaveChangesAsync(Ct);
+        }
+
         (await ImportAsync("onlineValidated", "proof-2")).ShouldBe(!configured);
         var checkIn = await CheckInAsync();
         checkIn.GetProperty("portalMissing").GetBoolean().ShouldBe(!configured);
@@ -133,8 +140,7 @@ public sealed class LicensingApiTests : IAsyncLifetime
 
         await using (var db = _node.Database.CreateDbContext())
         {
-            db.CheckIns.Add(new CheckInRecord { Id = 1, LicenceId = "onlineValidated", LastSuccessAt = _node.Time.GetUtcNow(), Failure = CheckInFailure.Clock });
-            await db.SaveChangesAsync(Ct);
+            await db.CheckIns.ExecuteUpdateAsync(c => c.SetProperty(r => r.LicenceId, "onlineValidated"), Ct);
         }
 
         checkIn = await CheckInAsync();
