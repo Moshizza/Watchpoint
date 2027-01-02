@@ -38,6 +38,7 @@ export { cuttingProxy, type CuttingProxy } from './cutting.ts';
 export { directory, directoryServer, leaveDirectoryGroup } from './ldap.ts';
 export { clearMail, mailServer, mailTo, testMailChannel, type Mail } from './mail.ts';
 export { mediaPrograms, videoSettings } from './media.ts';
+export { ModbusGateway } from './modbus.ts';
 export { Authenticator } from './mfa.ts';
 export { commonAllowedErrors, nodeUrl, startNode, type RunningNode, type StartNodeOptions } from './node.ts';
 export { SmsProvider, type Sms } from './sms.ts';

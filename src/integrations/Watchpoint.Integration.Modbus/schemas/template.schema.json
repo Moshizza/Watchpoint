@@ -223,13 +223,17 @@
                 "pulse": {
                   "type": "object",
                   "required": [
-                    "thenAfterMs",
                     "thenWrite"
                   ],
                   "properties": {
+                    "thenAfter": {
+                      "type": "string",
+                      "pattern": "^\\{[A-Za-z][A-Za-z0-9]*\\}$"
+                    },
                     "thenAfterMs": {
                       "type": "integer",
-                      "minimum": 10
+                      "minimum": 100,
+                      "maximum": 60000
                     },
                     "thenWrite": {
                       "type": "array",
@@ -258,7 +262,19 @@
                         }
                       }
                     }
-                  }
+                  },
+                  "anyOf": [
+                    {
+                      "required": [
+                        "thenAfter"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "thenAfterMs"
+                      ]
+                    }
+                  ]
                 },
                 "verify": {
                   "type": "object",
