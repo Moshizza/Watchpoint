@@ -18,6 +18,7 @@ internal static class AnswersToName
         ["Licensing_RequestFile"] = "a file to send to the portal",
         ["Packages_GetPackageDocument"] = "a Markdown file",
         ["Privacy_ExportFile"] = "a JSON file about one person",
+        ["Scripts_Hook"] = "what the script answers",
         ["Synoptics_Thumbnail"] = "a PNG image",
         ["Synoptics_Tile"] = "a PNG image",
         ["Types_GetSymbol"] = "an SVG image",
