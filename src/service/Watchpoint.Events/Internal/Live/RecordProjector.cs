@@ -33,6 +33,7 @@ internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSou
         EventCategory category;
         Severity severity;
         IReadOnlyList<string> personal = [];
+        string? title = null;
         switch (e.Kind)
         {
             case RecordKinds.Event:
@@ -55,7 +56,8 @@ internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSou
                     kind = body.Kind;
                     category = EventCategory.System;
                     severity = body.Severity ?? Severity.Normal;
-                    titleKey = $"events.{body.Kind}.title";
+                    title = body.Title;
+                    titleKey = body.TitleKey;
                     personal = body.PersonalFields ?? [];
                     break;
                 }
@@ -91,7 +93,12 @@ internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSou
         }
 
         var args = new List<(string, object?)>();
-        foreach (var (name, value) in payload.Where(p => !personal.Contains(p.Key, StringComparer.Ordinal)))
+        if (title is not null)
+        {
+            args.Add(("title", title));
+        }
+
+        foreach (var (name, value) in payload.Where(p => title is null && !personal.Contains(p.Key, StringComparer.Ordinal)))
         {
             args.Add((name, value.Kind is WpValueKind.Bool or WpValueKind.Int ? (value.Kind == WpValueKind.Bool ? value.AsBool() : value.AsInt()) : PayloadJson.Text(value)));
         }

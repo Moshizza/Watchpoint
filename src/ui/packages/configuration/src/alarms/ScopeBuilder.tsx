@@ -2,7 +2,7 @@ import { MoreFound } from '@watchpoint/operation';
 import { Plus, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
-import { Button, Checkbox, IconButton, TextInput } from '@watchpoint/ui';
+import { Button, Checkbox, IconButton, TextInput, useKeptFocus } from '@watchpoint/ui';
 import { useId, useState } from 'react';
 import { usePermission } from '../shared/usePermission.ts';
 import { LocationSelect } from '../registry/fields.tsx';
@@ -89,6 +89,7 @@ export function DevicePick(props: {
   const registry = useRegistryApi();
   const [text, setText] = useState('');
   const searchId = useId();
+  const { group, keep } = useKeptFocus<HTMLDivElement>();
   const found = useQuery({
     queryKey: ['alarms', 'deviceSearch', text, props.capability ?? '', props.type ?? ''],
     queryFn: () =>
@@ -109,12 +110,12 @@ export function DevicePick(props: {
   });
   const nameOf = (id: string) => chosen.data?.find((device) => device?.id === id)?.displayName ?? id;
   return (
-    <div className="flex flex-col gap-1" data-testid="scope-devices">
+    <div ref={group} className="flex flex-col gap-1" data-testid="scope-devices">
       <label htmlFor={searchId} className="font-semibold">
         {props.label ?? t('config.alarms.scope.devices')}
       </label>
-      <ul className="flex flex-wrap gap-2">
-        {props.value.map((id) => (
+      <ul className="flex flex-wrap gap-2" data-chosen>
+        {props.value.map((id, index) => (
           <li key={id} className="flex items-center gap-1 rounded border border-wp-border bg-wp-surface-raised ps-3">
             {nameOf(id)}
             <IconButton
@@ -124,6 +125,7 @@ export function DevicePick(props: {
               disabled={props.disabled}
               onClick={() => {
                 props.onChange(props.value.filter((value) => value !== id));
+                keep(index);
               }}
             >
               <X aria-hidden="true" />
@@ -159,6 +161,7 @@ export function DevicePick(props: {
                 onClick={() => {
                   props.onChange([...props.value, device.id]);
                   setText('');
+                  keep();
                 }}
               >
                 {device.displayName}
@@ -180,11 +183,12 @@ export function LocationsPick(props: {
   const t = useT('app');
   const paths = useLocationPaths();
   const [adding, setAdding] = useState<string | undefined>(undefined);
+  const { group, keep } = useKeptFocus<HTMLDivElement>();
   return (
-    <div className="flex flex-col gap-1" data-testid="scope-locations">
+    <div ref={group} className="flex flex-col gap-1" data-testid="scope-locations">
       <span className="font-semibold">{t('config.alarms.scope.locations')}</span>
-      <ul className="flex flex-wrap gap-2">
-        {props.value.map((id) => (
+      <ul className="flex flex-wrap gap-2" data-chosen>
+        {props.value.map((id, index) => (
           <li key={id} className="flex items-center gap-1 rounded border border-wp-border bg-wp-surface-raised ps-3">
             {paths.get(id) ?? id}
             <IconButton
@@ -194,6 +198,7 @@ export function LocationsPick(props: {
               disabled={props.disabled}
               onClick={() => {
                 props.onChange(props.value.filter((value) => value !== id));
+                keep(index);
               }}
             >
               <X aria-hidden="true" />
@@ -216,6 +221,7 @@ export function LocationsPick(props: {
             if (adding !== undefined) {
               props.onChange([...props.value, adding]);
               setAdding(undefined);
+              keep();
             }
           }}
         >

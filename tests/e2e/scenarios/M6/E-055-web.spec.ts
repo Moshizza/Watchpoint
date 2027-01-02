@@ -165,6 +165,7 @@ test('E-055 web client: an alarm while the tab is hidden', async () => {
   const admin = await ApiDriver.signIn(adminLogin, adminPassword);
   await grantOperator(admin);
   await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
+  const playSeed = await admin.quietSimulator('Simulator');
 
   // Step 1: the click for the notifications is also the one that lets the page play sounds.
   const page = await context.newPage();
@@ -180,7 +181,7 @@ test('E-055 web client: an alarm while the tab is hidden', async () => {
   await expect(page.getByTestId('alarm-sound-enable')).toHaveCount(0);
 
   // Step 2: a door is forced while nobody looks at the tab: one notification, and the title says it.
-  await admin.restartSimulator('Simulator');
+  await playSeed();
   await hide(page, true);
   const shown = () => page.evaluate(() => (window as Watched).shown.map((n) => n.title));
   await expect.poll(shown, { timeout: 45_000 }).toEqual([expect.stringContaining('Door forced')]);

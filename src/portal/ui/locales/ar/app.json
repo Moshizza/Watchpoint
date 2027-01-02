@@ -190,6 +190,7 @@
     }
   },
   "requests": {
+    "notKnown": "غير معروف",
     "title": "طلبات الترخيص",
     "request": "طلب ترخيص",
     "titleOf": "{kind}: {site}",
@@ -339,7 +340,8 @@
       "mobileUsers": "مستخدمو الهاتف",
       "nodes": "الخوادم",
       "remoteHosts": "المضيفون البعيدون"
-    }
+    },
+    "replaces": "يحل محل التراخيص"
   },
   "checks": {
     "title": "انظر إلى هذا أولًا",

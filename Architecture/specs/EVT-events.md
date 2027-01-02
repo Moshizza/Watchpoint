@@ -148,7 +148,7 @@ public interface ISystemEventPublisher
 }
 ```
 
-Record kind for system events: `sysevent` with body `{ kind, payload, severity?, personalFields? }` (the catalogue's severity and `PersonalDataFields`, so that HIS can split personal data without the catalogue; body type `SysEventBody`, HIS §5). Initial catalogue
+Record kind for system events: `sysevent` with body `{ kind, payload, severity?, personalFields?, title? }` (the catalogue's severity and `PersonalDataFields`, so that HIS can split personal data without the catalogue; body type `SysEventBody`, HIS §5). Initial catalogue
 (registered by the owning modules; translations in their bundles):
 
 | Kind | Module | Severity |
@@ -175,6 +175,11 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `licence.clockChanged` | LIC (#964) | warning |
 | `licence.*` | LIC (M7) | various |
 | `cluster.*` | CLU (M9) | various |
+| `script.<key>.<name>` | the scripts of the site (SCR §7) | as declared |
+
+**Events of scripts** are not registered by a module: `IScriptEventCatalogue.Replace` gives the catalogue those of all published scripts at once, and says with `Changed` when the kinds are others
+than before. The prefix `script.` is theirs alone: `Register` refuses it, `Replace` refuses everything else. `IScriptEvents.EmitAsync` writes them to `WP_SYS` with origin `Script` and the cause (`corr.script`).
+Their title is the text of the author (`title` in the record and in `GET /api/v1/event-types`), shown through the one key `events.script.title` with the argument `title`; no field of the payload is in it.
 
 ## 7. Journal
 
@@ -252,7 +257,7 @@ A filter on a person (`PersonRef`) requires the permission, and finds and counts
 | `GET /api/v1/events/{id}` | same | One event |
 | `POST /api/v1/events/notes` | `operate.notes.create` | Operator note |
 | `POST /api/v1/events/export` | `operate.events.export` | `{ query, format: "csv" | "xlsx" }` → job (API §5.6) producing a file (FIL in M5; M2: temporary file served by the job endpoint for 1 h) |
-| `GET /api/v1/event-types` | authenticated | Device event definitions + system event catalogue with title keys and severities |
+| `GET /api/v1/event-types` | authenticated | Device event definitions + system event catalogue with title keys and severities; `title` for events of scripts (§6) |
 
 `ITitleTexts.Render(titles, language)` gives the texts of titles as the export writes them, for alarms too, where no interface makes them (scripts, SCR §7).
 
@@ -328,7 +333,11 @@ Where the implementation refines this spec (`docs-mismatch`):
 - `EventQuery.Scope` is the API `IVisibleScope` (device set); `CanViewSystemEvents` and `PersonalDataOf` (a device set too) carry the caller's permissions, so
   `IEventJournal.QueryAsync` keeps its spec signature. `PersonRef` without personal data permission returns `common.forbidden`; with the permission for some devices it finds only theirs (§7.1).
 - `IEventJournal.GetAsync(id, scope)` takes the caller's scope; history has no lookup by id, so the journal searches a ±10 minute window around the
-  time carried by the UUID v7 envelope id.
+  time carried by the UUID v7 envelope id. The id of an event with a key (UUID v8, INT S7) carries the source time instead, and
+  the node may have received the event later (the buffer of a host holds 7 days). If it is not in that window, the journal asks once more, from 10 minutes before the
+  source time to 31 days after that. An event received later still, or from a device whose clock runs ahead, is **not found by its id**; it is in the
+  journal like any other. Compressed history has no index by id, so the time grows with the period: a month of 10,000,000 events, all compressed, takes 0.2 s, whether the
+  event is there or not (measured on 4 cores, data in memory); a look at many years would reach the time limit of a query.
 - `HealthEventDeriver.Process` is the pure part of `OnRecords` (the partition context is internal to PIP); derived record ids are deterministic
   (hash of the source record id and kind) so a recovery replay does not duplicate events.
 - Initial catalogue: identity, integrations, pipeline, host, history and rights kinds are registered by `InitialCatalogue` (their modules do not reference EVT); the others are declared by their module. `IdentitySystemEventSink` implements

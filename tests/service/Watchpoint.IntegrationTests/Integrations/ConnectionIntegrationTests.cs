@@ -19,6 +19,7 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Pipeline.Internal;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Testing.Async;
@@ -356,6 +357,60 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         var events = (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Kind == RecordKinds.Event && r.Envelope.Dev == door.Id)
             .Select(r => (long)(r.Envelope.Src!.Value - DateTimeOffset.UnixEpoch).TotalSeconds).Order().ToList();
         events.ShouldBe([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "no duplicate, no gap");
+    }
+
+    /// <summary>The cursor is not stored after the flush; then the connection goes on: in the node started again, in another one, or by hand.</summary>
+    [Theory]
+    [InlineData("restart")]
+    [InlineData("other")]
+    [InlineData("hand")]
+    public async Task IRT_I_029_A_connection_that_ends_between_the_flush_and_the_cursor_records_no_event_twice(string how)
+    {
+        // The log itself knows its ids for 2 minutes; here it has forgotten them when the node comes back.
+        var window = TimeSpan.FromSeconds(3);
+        await using var node = await ConnectionNode.StartAsync(postgres, "i029-" + how, new NodeOptions([], new Dictionary<string, string?>(), null,
+            services => ((PipelineOptions)services.Last(s => s.ServiceType == typeof(PipelineOptions)).ImplementationInstance!).DuplicateWindow = window), Ct);
+        await node.ScalarAsync<object>("""
+            CREATE FUNCTION wp_integrations.no_cursor() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the node ends here'; END $$;
+            CREATE TRIGGER no_cursor BEFORE INSERT OR UPDATE ON wp_integrations.connection_store FOR EACH ROW WHEN (NEW.key = 'cursor') EXECUTE FUNCTION wp_integrations.no_cursor();
+            """, Ct);
+        var id = (await node.Connections.CreateAsync(Relay(node, "Relay-Pa55word-2026"), Context, Ct)).Value;
+        await PollAsync(async () => (await EventsAsync(node)).Count == 5, _wait, "the events are in the log", Ct);
+        (await node.StoreValueAsync(id, "cursor", Ct)).ShouldBeNull();
+
+        // What a killed node leaves: the events in the log, and no cursor behind them.
+        async Task AfterwardsAsync()
+        {
+            await node.ScalarAsync<object>("DROP TRIGGER no_cursor ON wp_integrations.connection_store", Ct);
+            await Task.Delay(window, TimeProvider.System, Ct);
+        }
+
+        ConnectionNode? other = null;
+        switch (how)
+        {
+            case "restart":
+                await node.CrashAsync(Ct);
+                await AfterwardsAsync();
+                await node.StartAgainAsync(Ct);
+                break;
+            case "other":
+                await node.CrashAsync(Ct);
+                await AfterwardsAsync();
+                other = await node.StartAnotherAsync(Ct);
+                break;
+            default:
+                await AfterwardsAsync();
+                (await node.Connections.RestartAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+                break;
+        }
+
+        await using var _ = other;
+        await PollAsync(async () => Cursor(await node.StoreValueAsync(id, "cursor", Ct)) == 5, _wait, "read and reported again", Ct);
+        var events = await EventsAsync(other ?? node);
+        events.Select(r => (long)(r.Envelope.Src!.Value - DateTimeOffset.UnixEpoch).TotalSeconds).Order().ShouldBe([1, 2, 3, 4, 5]);
+
+        static async Task<List<LogRecord>> EventsAsync(ConnectionNode node) =>
+            [.. (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Kind == RecordKinds.Event)];
     }
 
     [Fact]

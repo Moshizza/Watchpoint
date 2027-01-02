@@ -100,14 +100,18 @@ internal sealed class FakeUserDirectory : IUserDirectory
     public Task<Result> ChangeOwnPasswordAsync(UserId id, string current, string newPassword, SessionId? currentSession, CancellationToken ct) => throw new NotSupportedException();
 }
 
-internal sealed class FakeRemoteHostsSource(int count = 0) : IRemoteHostsSource
+internal sealed class FakeRemoteHostsSource(int? count = 0) : IRemoteHostsSource
 {
-    public int CountEnabled() => count;
+    public int? Count { get; set; } = count;
+
+    public int? CountEnabled() => Count;
 }
 
 internal sealed class FakeFeatureUsageSource(params string[] keys) : IFeatureUsageSource
 {
-    public IReadOnlySet<string> InUse() => new HashSet<string>(keys, StringComparer.Ordinal);
+    public FeaturesInUse Now { get; set; } = new(new HashSet<string>(keys, StringComparer.Ordinal));
+
+    public Task<FeaturesInUse> LookAsync(CancellationToken ct) => Task.FromResult(Now);
 }
 
 internal sealed class EventIdLogger : ILogger<UsageCalculator>

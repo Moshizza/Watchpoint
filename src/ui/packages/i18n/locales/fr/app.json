@@ -617,6 +617,14 @@
           "label": "Exporter de la vidéo",
           "description": "Sortir de la vidéo enregistrée du système."
         }
+      },
+      "events": {
+        "emit": {
+          "script": {
+            "label": "Émettre des événements depuis des scripts",
+            "description": "Permettre à un script d'émettre les événements qu'il déclare. Ils peuvent déclencher des alarmes et d'autres actions, et figurent dans le journal."
+          }
+        }
       }
     },
     "family": {
@@ -897,6 +905,9 @@
       "suspended": {
         "title": "Un script a été suspendu après des échecs répétés"
       }
+    },
+    "script": {
+      "title": "{title}"
     }
   },
   "signIn": {
@@ -4270,6 +4281,17 @@
       "match": "{matched} composants matériels sur 5 correspondent",
       "features": "Fonctionnalités",
       "noFeatures": "Aucune fonctionnalité optionnelle n’est utilisée.",
+      "releasedOn": "Cette version est parue le",
+      "notKnown": "inconnu",
+      "featuresNotKnown": "Les fonctionnalités utilisées ne sont pas encore toutes connues. Cette liste peut encore s’allonger.",
+      "unlicensed": {
+        "goesOn": "Ce qui est configuré continue ; les nouvelles connexions d’une intégration non incluse sont refusées.",
+        "scripts": {
+          "running": "Les scripts ne sont pas inclus : ils fonctionnent jusqu’au prochain démarrage de ce serveur, puis s’arrêtent.",
+          "stopped": "Les scripts ne sont pas inclus : ils sont arrêtés.",
+          "unknown": "Les scripts ne sont pas inclus : plus aucun serveur ne les démarre."
+        }
+      },
       "rehost": "Demander une nouvelle licence",
       "weak": {
         "line": "{node} : {count} composants matériels sur 5 peuvent être nommés pour la licence. Manquants : {parts}.",
@@ -4318,8 +4340,8 @@
         "unknown": "Pas encore évalué"
       },
       "issues": {
-        "quotaExceeded": "Plus de postes ou d’utilisateurs mobiles sont utilisés que la licence n’en prévoit ; rien n’est restreint",
-        "temporaryOveruse": "Les unités d’appareils ou les hôtes distants dépassent leur quota",
+        "quotaExceeded": "Plus de postes, d’utilisateurs mobiles ou d’hôtes distants sont utilisés que la licence n’en prévoit ; rien n’est restreint",
+        "temporaryOveruse": "Les unités d’équipement dépassent leur quota",
         "supportExpired": "Le support est terminé",
         "termExpired": "La durée de la licence est terminée",
         "onlineValidationOverdue": "Aucune vérification auprès du portail depuis un moment",
@@ -4337,7 +4359,7 @@
         "licenceCopied": "Cette licence est aussi utilisée par une autre machine ou installation",
         "clockRollback": "L’horloge de ce serveur est en retard",
         "clockAhead": "L’horloge de ce serveur a avancé",
-        "featureMissing": "Une fonctionnalité utilisée n’est pas sous licence",
+        "featureMissing": "Un élément utilisé n’est pas inclus dans la licence ; rien n’est restreint.",
         "trialEnding": "L’essai se termine bientôt",
         "termEnding": "La licence se termine bientôt : importez la licence renouvelée avant sa fin",
         "unverifiable": "Cette version ne peut pas vérifier la licence",
@@ -4348,7 +4370,9 @@
         "perpetual": "Perpétuelle",
         "subscription": "Abonnement",
         "trial": "Essai",
-        "demo": "Démonstration"
+        "demo": "Démonstration",
+        "nfr": "Non destinée à la revente",
+        "developer": "Développeur"
       },
       "units": {
         "by": {
@@ -4491,6 +4515,17 @@
           "licence_room": "Il attend de la place dans le quota d’envoi, réservé aux alarmes.",
           "quota": "Le quota d’envoi est épuisé.",
           "quiet_hours": "Heures calmes"
+        },
+        "errors": {
+          "connection": "Le serveur est injoignable ou a mis fin à la connexion.",
+          "timeout": "Le serveur n’a pas répondu à temps.",
+          "secure": "Aucune connexion sécurisée au serveur n’a été possible : vérifiez son certificat et le réglage du chiffrement.",
+          "signIn": "Le serveur n’a pas accepté la connexion au compte : vérifiez le compte et son mot de passe.",
+          "settings": "Les réglages de ce canal sont incomplets ou invalides.",
+          "tooLarge": "Le message est plus grand que ce que le canal permet.",
+          "modem": "Le modem GSM n’a pas pu envoyer le message.",
+          "refused": "Le serveur ou le fournisseur n’a pas accepté le message.",
+          "other": "Le message n’a pas pu être envoyé."
         },
         "next": "Prochaine tentative : {time}"
       }

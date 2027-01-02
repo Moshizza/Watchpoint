@@ -84,6 +84,26 @@
             "expected": false,
             "timeoutMs": 500
           }
+        },
+        "pulse.pulse": {
+          "write": [
+            {
+              "table": "coil",
+              "address": "{index - 1}",
+              "value": true
+            }
+          ],
+          "pulse": {
+            "thenAfter": "{duration}",
+            "thenAfterMs": 1000,
+            "thenWrite": [
+              {
+                "table": "coil",
+                "address": "{index - 1}",
+                "value": false
+              }
+            ]
+          }
         }
       }
     }

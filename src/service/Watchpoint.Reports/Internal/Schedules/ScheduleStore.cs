@@ -54,8 +54,14 @@ internal sealed record Schedule(Guid Id, UserId Owner, ScheduleDocument Document
 }
 
 /// <summary>The schedules in the database (spec RPT §9). Not kept in memory: another node may have changed them.</summary>
-internal sealed class ScheduleStore(IDbContextFactory<ReportsDbContext> factory)
+internal sealed class ScheduleStore(IDbContextFactory<ReportsDbContext> factory) : IReportSchedules
 {
+    public async Task<bool> AnyEnabledAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Schedules.AnyAsync(s => s.Enabled, ct).ConfigureAwait(false);
+    }
+
     /// <summary>The schedules by name.</summary>
     /// <param name="owner">Of whom; <see langword="null"/> for all.</param>
     /// <param name="ct">Cancellation.</param>

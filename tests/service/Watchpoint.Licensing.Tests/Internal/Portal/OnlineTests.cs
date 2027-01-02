@@ -35,13 +35,15 @@ public sealed class OnlineTests : IDisposable
     private readonly LicenceRequests _requests;
     private readonly OnlineRequests _online;
     private readonly CheckInService _checkIn;
+    private readonly FakeRemoteHostsSource _hosts = new();
+    private readonly FakeFeatureUsageSource _features = new("sso");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public OnlineTests()
     {
         _usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
-            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource("sso"), _node.Time);
+            new FakeMobileUserSightings(), _hosts, _features, _node.Time);
         _client = new PortalClient(FakePortal.Address, _portal, FakePortal.AnswerKeys);
         var key = new InstallationKey(_node.Database, _vault, _node.Audit);
         var installation = new InstallationIdProvider(ImportHarness.Site, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
@@ -335,6 +337,25 @@ public sealed class OnlineTests : IDisposable
         (await _node.Importer.ImportAsync(licence, _user, Ct)).IsSuccess.ShouldBeTrue();
 
     private async Task<LicenceStatus> EvaluateAsync() => await _node.Validator.ValidateAsync(Ct);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LIC_U_330_A_check_in_leaves_out_what_is_not_known_yet(bool known)
+    {
+        (_hosts.Count, _features.Now) = (known ? 3 : null, new FeaturesInUse(new HashSet<string> { "int.salto" }, known));
+        await ImportAsync(Licence("onlineValidated"));
+        ChecksIn();
+
+        await _checkIn.RunDueAsync(Ct);
+
+        var usage = JsonNode.Parse(_portal.Calls.ShouldHaveSingleItem().Body)!["usage"]!.AsObject();
+        (usage.ContainsKey("remoteHosts"), usage.ContainsKey("features")).ShouldBe((known, known));
+        if (known)
+        {
+            (usage["remoteHosts"]!.GetValue<int>(), usage["features"]!.AsArray().Single()!.GetValue<string>()).ShouldBe((3, "int.salto"));
+        }
+    }
 
     [Fact]
     public async Task LIC_U_056_An_online_validated_licence_checks_in_once_a_day_with_the_named_fields_only()

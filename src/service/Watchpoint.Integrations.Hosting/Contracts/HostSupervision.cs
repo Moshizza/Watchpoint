@@ -106,6 +106,11 @@ public interface IHostedInstance
     /// <summary>Raised when the host cannot run the instance for a while (crash loop: <c>irt.host.crash_loop</c>; remote host unavailable with a backup). Handlers must not block.</summary>
     event EventHandler<HostFaultedEventArgs>? HostFaulted;
 
+    /// <summary>
+    /// Gets whether the node cannot reach the host (a remote host whose link is cut, IHO §9): the instance runs on there, but nothing it reports arrives.
+    /// </summary>
+    bool IsHostUnreachable { get; }
+
     /// <summary>Starts, prolongs or stops the protocol trace of the instance, running or not yet initialized (IRT §8). Never blocks.</summary>
     /// <param name="until">Until when the trace is on (the node's clock); <see langword="null"/> stops it.</param>
     void SetProtocolTrace(DateTimeOffset? until);

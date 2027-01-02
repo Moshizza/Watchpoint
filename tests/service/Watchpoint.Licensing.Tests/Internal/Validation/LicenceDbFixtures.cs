@@ -41,7 +41,8 @@ internal static class LicenceDbFixtures
         string edition = "professional",
         string quotasJson = "{}",
         string featuresJson = "[]",
-        int version = 1) => $$"""
+        int version = 1,
+        string[]? replaces = null) => $$"""
         {
           "licenceId": "{{licenceId}}", "version": {{version}}, "issuedAt": "{{issuedAt}}",
           "customer": { "id": "C-1", "name": "Customer" },
@@ -52,7 +53,7 @@ internal static class LicenceDbFixtures
           "edition": "{{edition}}",
           "quotas": {{quotasJson}},
           "features": {{featuresJson}},
-          "constraints": {}
+          "constraints": {}{{(replaces is null ? "" : $",\"replaces\":{System.Text.Json.JsonSerializer.Serialize(replaces)}")}}
         }
         """;
 

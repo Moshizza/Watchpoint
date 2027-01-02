@@ -25,8 +25,10 @@ public sealed partial class ScriptingModule : IWatchpointModule
         services.AddWatchpointScripting(hosting: IntegrationRuntimeModule.BindHosts(context.Configuration.GetSection("Hosts"))).AddScriptApi().AddScriptObjects();
         services.AddSingleton<IScriptCalendars, Calendars>();
         services.TryAddSingleton<IScriptingLicence>(sp => new Licence(sp.GetService<ILicenceGate>()));
+        services.AddSingleton<IOptionUsage, Use>();
         services.AddSingleton<IScriptObserver, Reports>();
         services.AddSingleton<IScriptHttpTargets>(sp => new ScriptHttpTargets(context.Configuration, context.Node, sp.GetRequiredService<TimeProvider>(), sp.GetService<IClusterMembership>()));
+        services.AddStartupTask<EventTypesTask>();
         services.AddStartupTask<StartTask>();
     }
 
@@ -35,6 +37,14 @@ public sealed partial class ScriptingModule : IWatchpointModule
         public bool Exists(string key) => calendars.Get(key).IsSuccess;
 
         public bool IsActive(string key, DateTimeOffset at) => calendars.IsActive(key, at);
+    }
+
+    /// <summary>What the licence counts as a use of scripts (LIC §6).</summary>
+    private sealed class Use(IPublishedScripts scripts) : IOptionUsage
+    {
+        public string OptionKey => "opt.scripting";
+
+        public async Task<OptionUse?> LookAsync(CancellationToken ct) => new(await scripts.AnyEnabledAsync(ct), scripts.RunHere);
     }
 
     private sealed class Licence(ILicenceGate? gate) : IScriptingLicence
@@ -74,6 +84,16 @@ public sealed partial class ScriptingModule : IWatchpointModule
 
         [LoggerMessage(3013, LogLevel.Warning, "The system event {Kind} of script {Key} was not published")]
         private static partial void NotPublished(ILogger logger, Exception exception, string kind, string key);
+    }
+
+    /// <summary>Phase <c>Catalogue</c>: the events that scripts declare are known on every node before the rules that name them are loaded.</summary>
+    private sealed class EventTypesTask(IServiceProvider services) : IStartupTask
+    {
+        public StartupPhase Phase => StartupPhase.Catalogue;
+
+        public string Name => "Scripting: event types";
+
+        public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Scripting.ScriptingModule.LoadEventTypesAsync(services, ct);
     }
 
     /// <summary>Phase <c>Runtime</c>: the scripts begin.</summary>

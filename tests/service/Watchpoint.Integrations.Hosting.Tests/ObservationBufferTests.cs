@@ -293,6 +293,26 @@ public sealed class ObservationBufferTests : IDisposable
     }
 
     [Fact]
+    public void IHO_U_092_What_is_reported_while_the_link_is_down_is_durable_at_once_and_late_when_it_is_back()
+    {
+        using var buffer = new ObservationBuffer(DbPath, BufferLimits.Default, _time);
+        var sent = new List<ObservationBatch>();
+        using var batcher = new ObservationBatcher(m => sent.Add(m.Observations), maxBatchItems: 500, maxBuffered: 100,
+            new ObservationDurability(buffer, _ => "c1", _ => "i1", () => ["c1"]), _time);
+        batcher.SetOnline(true);
+        batcher.SetOnline(false);
+
+        // Nobody flushes: a connector that only hears events (a trap) does not do it after each.
+        batcher.Enqueue(Event("d1", "a.b", 1));
+        buffer.Count.ShouldBe(1, "a host that stops now has not lost it");
+        batcher.Enqueue(Event("d1", "a.b", 2));
+        batcher.SetOnline(true);
+
+        sent.Single().Items.Count.ShouldBe(2);
+        sent.Single().Items.ShouldAllBe(o => o.Replayed);
+    }
+
+    [Fact]
     public void IHO_U_055_Held_rows_count_towards_the_buffer_limit_and_are_dropped_as_the_oldest()
     {
         var limits = new BufferLimits(20_000, TimeSpan.FromDays(7));

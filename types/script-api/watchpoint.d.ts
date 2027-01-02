@@ -565,21 +565,22 @@ declare module "watchpoint" {
   // ----------------------------------------------------------------------------------------- events, messages, notifications
 
   /**
-   * Events of the script's own. Each is declared in the script, with its texts, severity and the schema of its payload.
-   * @i18n fr Événements propres au script, déclarés dans celui-ci avec leurs textes, leur gravité et le schéma de leur contenu.
-   * @i18n ar أحداث خاصة بالبرنامج النصي، تُعلَن فيه بنصوصها وخطورتها ومخطط محتواها.
+   * Events of the script's own. Each is declared in the script, with its title, severity and the fields of its payload.
+   * @i18n fr Événements propres au script, déclarés dans celui-ci avec leur titre, leur gravité et les champs de leur contenu.
+   * @i18n ar أحداث خاصة بالبرنامج النصي، تُعلَن فيه بعنوانها وخطورتها وحقول محتواها.
    */
   export const events: Events;
 
   export interface Events {
     /**
      * Emits an event. It appears as `script.<key of the script>.<name>` and can start alarm rules, automations and other scripts.
+     * It is done once the event is in the log. 60 a minute, at most 60 at once after a quiet time, otherwise `scr.limit.events`. A field that holds data about a person is declared as such.
      * @param name The name it is declared with. @pattern ^[a-z][a-zA-Z0-9]{0,62}$
-     * @param payload At most 16 KB as JSON.
+     * @param payload The fields it is declared with. At most 16 KB as JSON.
      * @i18n fr Émet un événement, qui peut lancer des règles d'alarme, des automatisations et d'autres scripts.
      * @i18n ar يصدر حدثًا يمكنه تشغيل قواعد الإنذار والأتمتة وبرامج نصية أخرى.
      */
-    emit(name: string, payload?: { [field: string]: Json }): Promise<void>;
+    emit(name: string, payload?: { [field: string]: boolean | number | string }): Promise<void>;
   }
 
   /**

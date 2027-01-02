@@ -98,6 +98,51 @@ public sealed class IssuingTests(PortalDatabase database)
     }
 
     [Fact]
+    public async Task LPT_U_137_A_licence_replaces_the_one_that_the_site_has_from_another_installation_of_the_same_customer()
+    {
+        await using var signer = await SignerHarness.StartAsync();
+        await using var portal = await StartAsync(signer);
+        using var team = await portal.SignedInAsync(null, Roles.StaffLicensing);
+        var bank = await portal.AddOrganisationAsync(OrganisationKind.Customer);
+
+        // Installed anew twice: each time the site still has the licence of the installation before.
+        var first = await LicensedAsync(bank, null);
+        first.Licence.Replaces.ShouldBeNull();
+        var second = await LicensedAsync(bank, first.Licence.LicenceId);
+        second.Licence.Replaces.ShouldBe([first.Licence.LicenceId]);
+        var third = await LicensedAsync(bank, second.Licence.LicenceId);
+        third.Licence.Replaces.ShouldBe([second.Licence.LicenceId, first.Licence.LicenceId]);
+
+        // The next version goes on with the list, and never names itself.
+        var next = await IssuedAsync(third.Site, third.Licence.LicenceId);
+        (next.LicenceId, next.Version).ShouldBe((third.Licence.LicenceId, 2));
+        next.Replaces.ShouldBe(third.Licence.Replaces);
+
+        // What the site says counts only for a licence that the portal gave this customer.
+        (await LicensedAsync(await portal.AddOrganisationAsync(OrganisationKind.Customer), first.Licence.LicenceId)).Licence.Replaces.ShouldBeNull();
+        (await LicensedAsync(bank, "LIC-2020-000001")).Licence.Replaces.ShouldBeNull();
+
+        async Task<(TestSite Site, LicencePayload Licence)> LicensedAsync(Organisation customer, string? current)
+        {
+            var (site, _) = await SiteAsync(portal, customer);
+            return (site, await IssuedAsync(site, current));
+        }
+
+        async Task<LicencePayload> IssuedAsync(TestSite site, string? current)
+        {
+            var request = site.Request(null, RequestKind.Renewal) with { CurrentLicenceId = current };
+            (await site.SendAsync(request)).Status.ShouldBe(HttpStatusCode.OK);
+            await ApproveAsync(team, request.RequestId);
+            (await team.JsonAsync(HttpMethod.Get, $"requests/{request.RequestId}/review")).GetProperty("team").GetProperty("licence").GetProperty("replaces").GetArrayLength()
+                .ShouldBe((await PayloadAsync()).Replaces?.Count ?? 0);
+            return await PayloadAsync();
+
+            async Task<LicencePayload> PayloadAsync() =>
+                signer.Product.Read((await site.AnswerAsync(request.RequestId)).GetProperty("licence").GetString()!).Value.Payload;
+        }
+    }
+
+    [Fact]
     public void LPT_U_039_The_dates_follow_the_model()
     {
         var now = new DateTimeOffset(2027, 3, 1, 10, 0, 0, 500, TimeSpan.Zero);

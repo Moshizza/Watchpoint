@@ -150,6 +150,8 @@ export function RequestFacts({ view }: { view: Schema['RequestView'] }) {
   const me = useMe();
   const format = useFormat();
   const { request, site, usage } = view;
+  // A site that did not know a number yet leaves it out.
+  const amount = (used: number | null | undefined) => (used == null ? t('requests.notKnown') : format.number(used));
   return (
     <section aria-labelledby="facts" className="flex flex-col gap-3">
       <h2 id="facts" className="font-semibold">
@@ -173,7 +175,7 @@ export function RequestFacts({ view }: { view: Schema['RequestView'] }) {
           [t('requests.code'), view.byTeam ? null : t(view.hasCode ? 'requests.withCode' : 'requests.withoutCode')],
           [t('requests.productVersion'), <bdi key="version">{view.watchpointVersion}</bdi>],
           [t('requests.nodes'), <bdi key="nodes">{view.nodes.join(', ')}</bdi>],
-          ...quotaNames.map((name) => [t(`licence.items.${name}`), format.number(usage[name])] as const),
+          ...quotaNames.map((name) => [t(`licence.items.${name}`), amount(usage[name])] as const),
           [
             t('requests.text'),
             view.text === null ? null : (

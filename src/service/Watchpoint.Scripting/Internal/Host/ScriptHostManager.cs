@@ -387,6 +387,18 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
     }
 
+    /// <summary>Gets whether it has a script, while this node may run them; <see langword="null"/> while it may not.</summary>
+    public bool? Runs
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _held.CanBeCanceled && !_held.IsCancellationRequested ? _published.Count > 0 : null;
+            }
+        }
+    }
+
     /// <summary>Another node runs the scripts now: ends the process at once and forgets everything of them.</summary>
     public void Release()
     {
@@ -753,7 +765,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         {
             var run = link.RunOf(script.ScriptId, call.InvocationId);
             var outcome = await _dispatcher.DispatchAsync(
-                new ScriptApiCall(script.ScriptId, script.Key, script.Version, script.Identity, run is null ? string.Empty : call.InvocationId, call.Method, call.Args) { Run = run, MaxPending = script.Limits.MaxPendingCalls, HttpEndpoints = script.HttpEndpoints },
+                new ScriptApiCall(script.ScriptId, script.Key, script.Version, script.Identity, run is null ? string.Empty : call.InvocationId, call.Method, call.Args) { Run = run, MaxPending = script.Limits.MaxPendingCalls, HttpEndpoints = script.HttpEndpoints, EventTypes = script.EventTypes },
                 link.Session).ConfigureAwait(false);
             if (outcome.IsSuccess && Encoding.UTF8.GetByteCount(outcome.Value) > MaxPayloadBytes)
             {

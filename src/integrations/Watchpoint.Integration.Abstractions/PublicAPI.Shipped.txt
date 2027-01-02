@@ -488,7 +488,7 @@ Watchpoint.Integration.Abstractions.Model.ServerIdentity.ServerIdentity(string? 
 Watchpoint.Integration.Abstractions.Model.ServerIdentity.Version.get -> string?
 Watchpoint.Integration.Abstractions.Model.ServerIdentity.Version.init -> void
 abstract Watchpoint.Integration.Abstractions.Context.InboundAuth.<Clone>$() -> Watchpoint.Integration.Abstractions.Context.InboundAuth!
-const Watchpoint.Integration.Abstractions.ContractVersion.Current = "1.0" -> string!
+const Watchpoint.Integration.Abstractions.ContractVersion.Current = "1.1" -> string!
 const Watchpoint.Integration.Abstractions.Model.InventorySnapshot.MaxNativeIdLength = 256 -> int
 override Watchpoint.Integration.Abstractions.Context.ConnectionInfo.Equals(object? obj) -> bool
 override Watchpoint.Integration.Abstractions.Context.ConnectionInfo.GetHashCode() -> int

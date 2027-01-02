@@ -32,11 +32,11 @@ internal sealed record LicenceContent(string Edition, LicenceQuotas Quotas, IRea
     /// <summary>The names of what a site uses more of than this.</summary>
     public IReadOnlyList<string> ExceededBy(RequestUsage usage) =>
     [
-        .. new (string Name, decimal Used, decimal? Bought)[]
+        .. new (string Name, decimal? Used, decimal? Bought)[]
         {
             ("deviceUnits", usage.DeviceUnits, Quotas.DeviceUnits), ("desktopSeats", usage.DesktopSeats, Quotas.DesktopSeats), ("webSeats", usage.WebSeats, Quotas.WebSeats),
             ("mobileUsers", usage.MobileUsers, Quotas.MobileUsers), ("nodes", usage.Nodes, Quotas.Nodes), ("remoteHosts", usage.RemoteHosts, Quotas.RemoteHosts),
         }.Where(q => q.Used > q.Bought).Select(q => q.Name),
-        .. usage.Features.Except(Features, StringComparer.Ordinal),
+        .. (usage.Features ?? []).Except(Features, StringComparer.Ordinal),
     ];
 }

@@ -253,6 +253,8 @@ public interface IObservationSink
         Quality quality = Quality.Good, DateTimeOffset? sourceTime = null, string? unit = null, Guid? causedByCommand = null);
     void ReportEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null,
         DateTimeOffset? sourceTime = null);
+    void ReportKeyedEvent(DeviceKey device, string eventPath, string key, DateTimeOffset sourceTime,
+        IReadOnlyDictionary<string, WpValue>? payload = null);   // S7; since contract 1.1. Default: ReportEvent
     void ReportDeviceHealth(DeviceKey device, Connectivity connectivity, IReadOnlyList<string>? faults = null, string? reason = null);
     void ReportServerHealth(string serverNativeId, Connectivity connectivity, IReadOnlyList<string>? faults = null, string? reason = null);
     void ReportServerProperty(string serverNativeId, string propertyPath, WpValue value, Quality quality = Quality.Good,
@@ -278,6 +280,20 @@ Rules:
 | S4 | A connector must call `FlushAsync` **before** persisting an event cursor (`IConnectionStore`), so no event is lost if the node crashes. `FlushAsync(ct)` does not wait for the reports held under S3, nor for the first states of devices since the connect (IRT §8.3), nor in a cluster for those of a partition that has no owner for the moment (IRT §8). A connector that acknowledges its source or moves a cursor therefore uses `FlushAsync(devices, ct)` for the devices concerned, awaited apart from its receive loop (up to 30 s) so that one unknown device delays no other. It completes when each report is durable, rejected **or dropped as unknown because the hold ended**: then the source is acknowledged, else it would send the reports of an unknown device for ever. It throws `OperationCanceledException` when the sink closes first: only then, or when the flush fails, the source is **not** acknowledged. **A stop does not cut this off** (T9.02z): once an event is reported, its flush, its cursor and its acknowledgement do not take the token of the stop, or the event is kept while its source does not know it, and the next instance reports it again with a second id. The SDK bounds both: `StopGrace` lets them go on for 5 s after the stop, and `UnfinishedReports` waits up to 1 s in `DisconnectAsync` for what still waits for the sink, before the link closes. An event that is held longer than that is reported again. Checked by INT-C-043 |
 | S5 | Values must match the property type; unit may be given for numeric properties (converted by MOD) |
 | S6 | Rejections (invalid values) are logged by the runtime with the connection id; the connector is not stopped |
+| S7 | A connector that can read an event again (a cursor, a catch-up) reports it with `ReportKeyedEvent` and the key the integrated system has for it, e.g. its number. The same event is the same connection, device, event path, key, source time and payload: it gets the same record id each time, so a copy is not recorded. All of these must come from the system: no time of receipt, no counter of the process. Two events that differ in any of them are both recorded. No key, or an empty one: each report is an event of its own |
+
+**What is promised for events** (S3, S4 and S7 followed; the process or the node may end at any moment):
+
+- Nothing is lost: what is not durable when the process ends is before the cursor, so it is read again.
+- An event with a key is recorded once, however long the process or the node was away: before the node records one from before the start of the
+  instance, it looks whether the log has it (IRT §8.5). So history, alarms, automations and messages get it once.
+- An event is recorded twice only when it is read again **and** has no key, or the log does not hold the first one any more (its
+  retention is over) or holds too much to compare (IRT §8.5), or the clock of the device is more than 10 minutes ahead of the node's. Without a key only what lies between the last flush and the
+  stored cursor is read again.
+
+Of the connectors shipped, the simulator gives a key (the `seq` of the event log). The others have none to give: MQTT, ping and the cameras get
+no number or id with an event that stays the same, and read none again from a cursor; an SNMP inform has a request id but no time of
+its own that is the same at the retransmission after a restart.
 
 **Cursors and package versions** (T4.09, IRT §11). A connection can be upgraded and rolled back, and after a rollback the
 older version may meet a cursor the newer one wrote. The package author must: write cursors with a format version; read what
@@ -497,8 +513,11 @@ A repeated `Connected` costs one small message to the runtime: no change of stat
 
 ## 11. Versioning of the contract
 
-- `ContractVersion.Current = "1.0"`. Minor versions add optional features or members with
+- `ContractVersion.Current = "1.1"` (1.1: `ReportKeyedEvent`). Minor versions add optional features or members with
   default interface implementations; existing connectors keep working.
+- The contract comes from the process a connector runs in, and a remote host is updated later than its node. A connector that says `^1.0` and
+  calls a later member asks first whether it is there (`typeof(IObservationSink).GetMethod(…)`), and makes the call in a method of its own:
+  one that names a missing member cannot be compiled. `NumberedEvents` of the simulator is the example.
 - `ContractVersion.TryParse(text, out major, out minor)` (`major.minor`, digits only),
   `Satisfies(requirement, version)` (`^M.m` = same major, minor ≥ m; plain `M.m` = exact) and
   `IsSupported(requirement)` = `Satisfies(requirement, Current)`.

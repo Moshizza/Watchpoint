@@ -11,6 +11,9 @@ namespace Watchpoint.Events.Internal;
 /// <summary>The journal over history plus operator notes (spec EVT §7).</summary>
 internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes) : IEventJournal
 {
+    /// <summary>How far the time of an id may be from the time of receipt.</summary>
+    private static readonly TimeSpan _around = TimeSpan.FromMinutes(10);
+
     public async Task<Result<Page<JournalEvent>>> QueryAsync(Contracts.EventQuery query, PageRequest page, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -43,18 +46,25 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
 
     public async Task<Result<JournalEvent>> GetAsync(Guid eventId, Watchpoint.Api.Contracts.IVisibleScope? scope, CancellationToken ct)
     {
-        // Envelope ids are UUID v7: the time part bounds the search to a small window around the append time.
-        var created = eventId.Version == 7 ? TimeOf(eventId) : (DateTimeOffset?)null;
-        if (created is null)
+        if (eventId.Version is not (7 or 8))
         {
             return EventErrors.NotFound(eventId);
         }
 
-        var window = new Contracts.EventQuery(created.Value - TimeSpan.FromMinutes(10), created.Value + TimeSpan.FromMinutes(10), Scope: scope)
-        {
-            CanViewSystemEvents = true,
-        };
-        var mapped = Map(window) with { IncludeAlarmActivity = true, IncludeCommandActivity = true };
+        // The time part of an id bounds the search to a small window: the append time of a UUID v7. That of a v8 is the time of the
+        // integrated system (INT S7), which the node may have received days later. No further than one query goes: compressed history has
+        // no index by id, so a look at all of it takes longer with each year.
+        var time = TimeOf(eventId);
+        var near = await GetAsync(eventId, time - _around, time + _around, scope, ct).ConfigureAwait(false);
+        return near.IsSuccess || eventId.Version == 7 || near.Error.Code.Value != EventErrors.NotFoundCode
+            ? near
+            : await GetAsync(eventId, time - _around, time - _around + TimeSpan.FromDays(EventJournalLimits.MaxQueryDays), scope, ct).ConfigureAwait(false);
+    }
+
+    private async Task<Result<JournalEvent>> GetAsync(Guid eventId, DateTimeOffset from, DateTimeOffset to, Watchpoint.Api.Contracts.IVisibleScope? scope, CancellationToken ct)
+    {
+        var window = new Contracts.EventQuery(from, to, Scope: scope) { CanViewSystemEvents = true };
+        var mapped = Map(window) with { IncludeAlarmActivity = true, IncludeCommandActivity = true, Id = eventId };
         string? cursor = null;
         while (true)
         {
@@ -111,7 +121,7 @@ internal sealed class EventJournal(IHistoryQueries history, OperatorNotes notes)
     private static IReadOnlySet<DeviceId>? DevicesOf(Watchpoint.Api.Contracts.IVisibleScope? scope) =>
         scope is { IsEverything: false } ? scope.Devices ?? new HashSet<DeviceId>() : null;
 
-    private static DateTimeOffset? TimeOf(Guid id)
+    private static DateTimeOffset TimeOf(Guid id)
     {
         Span<byte> bytes = stackalloc byte[16];
         id.TryWriteBytes(bytes, bigEndian: true, out _);
