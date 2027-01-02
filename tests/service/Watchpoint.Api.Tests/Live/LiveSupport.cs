@@ -98,6 +98,9 @@ internal sealed class ScriptTopic(string name, bool coalescable, PermissionCode?
 {
     public List<ScriptSubscription> Subscriptions { get; } = [];
 
+    /// <summary>Gets what a subscription that resumes may have missed, in order.</summary>
+    public List<(long Sequence, string Key, int Value)> Changes { get; } = [];
+
     public string Name => name;
 
     public PermissionCode? Permission => permission;
@@ -119,7 +122,7 @@ internal sealed class ScriptTopic(string name, bool coalescable, PermissionCode?
             return ValueTask.FromResult<Result<ILiveSubscription>>(error);
         }
 
-        var subscription = new ScriptSubscription(sink, filter, resumeFrom);
+        var subscription = new ScriptSubscription(sink, filter, resumeFrom, Changes);
         lock (Subscriptions)
         {
             Subscriptions.Add(subscription);
@@ -129,7 +132,7 @@ internal sealed class ScriptTopic(string name, bool coalescable, PermissionCode?
     }
 }
 
-internal sealed class ScriptSubscription(ILiveSink sink, JsonElement filter, long? resumeFrom) : ILiveSubscription
+internal sealed class ScriptSubscription(ILiveSink sink, JsonElement filter, long? resumeFrom, IReadOnlyList<(long Sequence, string Key, int Value)>? changes = null) : ILiveSubscription
 {
     public ILiveSink Sink => sink;
 
@@ -145,6 +148,12 @@ internal sealed class ScriptSubscription(ILiveSink sink, JsonElement filter, lon
     {
         if (resumeFrom is { } from)
         {
+            foreach (var (sequence, key, value) in (changes ?? []).Where(c => c.Sequence > resumeFrom))
+            {
+                Push(sequence, key, value);
+                from = sequence;
+            }
+
             return ValueTask.FromResult(new SubscribeOutcome(true, from));
         }
 
@@ -152,18 +161,42 @@ internal sealed class ScriptSubscription(ILiveSink sink, JsonElement filter, lon
         return ValueTask.FromResult(new SubscribeOutcome(false, 1));
     }
 
-    public ValueTask<Result> UpdateFilterAsync(JsonElement newFilter, CancellationToken ct)
+    /// <summary>Gets or sets what a change of the filter does; it may fail.</summary>
+    public Func<Task> OnFilter { get; set; } = () => Task.CompletedTask;
+
+    public async ValueTask<Result> UpdateFilterAsync(JsonElement newFilter, CancellationToken ct)
     {
         Filter = newFilter;
-        return ValueTask.FromResult(Result.Success());
+        await OnFilter();
+        return Result.Success();
     }
 
-    public ValueTask ResyncAsync(string reason, CancellationToken ct)
+    /// <summary>Gets or sets how many resyncs say nothing at all, and how many fail between the resync and the snapshot.</summary>
+    public int SilentResyncs { get; set; }
+
+    public int FailingSnapshots { get; set; }
+
+    /// <summary>Gets or sets what a resync waits for before it says anything, as a topic that reads its data; it may fail.</summary>
+    public Func<Task> BeforeResync { get; set; } = () => Task.CompletedTask;
+
+    public async ValueTask ResyncAsync(string reason, CancellationToken ct)
     {
         Resyncs.Add(reason);
+        await BeforeResync().WaitAsync(ct);
+        if (SilentResyncs > 0)
+        {
+            SilentResyncs--;
+            return;
+        }
+
         sink.Resync(reason);
+        if (FailingSnapshots > 0)
+        {
+            FailingSnapshots--;
+            throw new InvalidOperationException("The data cannot be read.");
+        }
+
         sink.SendSnapshot(2, [new TestDelta("snap", new Dictionary<string, int> { ["v"] = 1 })]);
-        return ValueTask.CompletedTask;
     }
 
     public ValueTask DisposeAsync()
