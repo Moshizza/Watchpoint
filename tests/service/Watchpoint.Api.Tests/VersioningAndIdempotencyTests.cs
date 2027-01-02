@@ -139,7 +139,7 @@ public sealed class VersioningAndIdempotencyTests
     }
 
     [Fact]
-    public async Task API_U_122_A_write_that_only_one_database_server_has_is_not_run_again_with_its_key()
+    public async Task API_U_129_A_write_that_only_one_database_server_has_is_not_run_again_with_its_key()
     {
         var calls = 0;
         await using var host = await ApiHost.StartAsync(app => app.MapPost("/api/v1/orders", IResult () =>
