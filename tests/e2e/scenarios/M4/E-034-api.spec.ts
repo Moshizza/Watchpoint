@@ -76,7 +76,7 @@ test('E-034 remote host pairing, WAN cut and buffering', async () => {
       agents: [{ id: 'switch', address: remoteDevice.address, profiles: ['if-mib-ports'], interval: 'PT10S' }],
       traps: { port: remoteDevice.trapPort },
     },
-    secrets: { community: 'public' },
+    secrets: { 'community:default': 'public' },
     autoImport: true,
     hostMode: 'remote',
     hostId,
