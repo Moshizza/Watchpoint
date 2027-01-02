@@ -156,11 +156,11 @@ test('E-032 MQTT sensors discovered dynamically', async () => {
   await openDevice(console, hot.id);
   const shown = console.getByRole('main');
   await expect(shown).toContainText('45');
-  await expect(shown.getByTestId('stale-marker')).toBeVisible();
+  await expect(shown.getByTestId('quality-marker')).toBeVisible();
   await openLocation(console, ['HQ', steady.building]);
   await openDevice(console, steady.id);
   await expect(shown).toContainText('21.5');
-  await expect(shown.getByTestId('stale-marker')).toHaveCount(0);
+  await expect(shown.getByTestId('quality-marker')).toHaveCount(0);
 
   // Step 5: the broker restarts while a sensor sends. What the broker took while the node was away waits for it.
   const sent = Array.from({ length: 60 }, (_, n) => String(21 + n / 10));
