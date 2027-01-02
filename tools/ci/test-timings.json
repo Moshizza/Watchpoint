@@ -87,6 +87,8 @@
     "Watchpoint.IntegrationTests.Configuration.ConfigurationIntegrationTests": 29.8,
     "Watchpoint.IntegrationTests.Configuration.ModuleConfigIntegrationTests": 59.9,
     "Watchpoint.IntegrationTests.Configuration.PublishRecoveryIntegrationTests": 11.0,
+    "Watchpoint.IntegrationTests.Configuration.ScriptObjectTests": 27.5,
+    "Watchpoint.IntegrationTests.Configuration.ScriptStorageTests": 3.9,
     "Watchpoint.IntegrationTests.Configuration.SynopticConfigIntegrationTests": 14.9,
     "Watchpoint.IntegrationTests.Configuration.SynopticTopicClusterTests": 2.6,
     "Watchpoint.IntegrationTests.Events.EventsIntegrationTests": 7.0,
