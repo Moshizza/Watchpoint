@@ -162,6 +162,44 @@ describe('reports', () => {
     expect(screen.queryByText(/Still needed: .*Period/)).toBeNull();
   });
 
+  it('RPT-U-041 each kind of parameter has its field, and the report is asked for with values of that kind', async () => {
+    const user = userEvent.setup();
+    const field = (name: string, kind: string, label: string, extra: object = {}) => ({
+      name,
+      kind,
+      label: localized(label),
+      ...extra,
+    });
+    const every = {
+      ...template,
+      parameters: [
+        field('title', 'text', 'Title'),
+        field('most', 'number', 'Most rows'),
+        field('from', 'priority', 'From priority'),
+        field('closed', 'boolean', 'With closed ones'),
+        field('groupBy', 'enum', 'Grouped by', { options: ['rule', 'band'] }),
+      ],
+    };
+    const h = await open('/reports/templates/std.alarmStatistics', {
+      'GET /api/v1/report-templates/{key}': () => every,
+      'POST /api/v1/reports/preview': () => ({ html: '<!DOCTYPE html><p>-</p>' }),
+    });
+    await user.type(await screen.findByLabelText('Title'), 'Night shift');
+    await user.type(screen.getByLabelText('Most rows'), '250');
+    const priority = screen.getByLabelText<HTMLInputElement>('From priority');
+    expect([priority.type, priority.min, priority.max]).toEqual(['number', '1', '1000']);
+    await user.type(priority, '700');
+    await user.click(screen.getByRole('checkbox', { name: 'With closed ones' }));
+    await user.selectOptions(screen.getByLabelText('Grouped by'), 'band');
+
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+    await screen.findByTitle('Preview of the report');
+    expect(h.server.requests.find((r) => r.url.pathname.endsWith('/preview'))?.body).toEqual({
+      template: template.key,
+      parameters: { title: 'Night shift', most: 250, from: 700, closed: true, groupBy: 'band' },
+    });
+  });
+
   it('RPT-U-057 the link of a message opens the report with its files, or says why there are none', async () => {
     const user = userEvent.setup();
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);

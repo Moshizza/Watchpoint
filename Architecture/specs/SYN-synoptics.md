@@ -538,7 +538,7 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 | SYN-U-013 | Image tiling levels and tile addressing |
 | SYN-U-014 | Tile endpoint cache headers and permissions |
 | SYN-U-015 | SVG kept vector vs rasterised thresholds |
-| SYN-U-016 | DXF inspect layers and conversion with units |
+| SYN-U-016 | DXF inspect layers and conversion with units: with T6.01b |
 | SYN-U-017 | Symbol library: standard, package, site symbols listing |
 | SYN-U-018 | Smart symbol library object type validation |
 | SYN-U-019 | API list filters and thumbnails |
@@ -554,7 +554,7 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 | SYN-U-033 | Blink animation and reduced-motion alternative |
 | SYN-U-034 | Deleted device rendering; out-of-scope hidden |
 | SYN-U-035 | Spatial index visible set with margin |
-| SYN-U-036 | Viewport subscription diffing and debounce |
+| SYN-U-036 | Viewport subscription diffing and debounce (the grace and the limit of one subscription: UIC-U-020, UIC-U-021) |
 | SYN-U-037 | > 2,000 visible devices forces zone-only mode with hint |
 | SYN-U-038 | Aggregates subscription for zones |
 | SYN-U-039 | Sparkline/chart series fetching when visible |
@@ -576,9 +576,9 @@ parts: `synoptics.map.tiles_missing`. Backgrounds: `synoptics.background.unsuppo
 | SYN-U-055 | Memory: 5,000 symbols < 200 MB (desktop benchmark); measured on the schedule and by hand (`tests/e2e/bench/plan`) |
 | SYN-U-056…065 | Editor tools: select/marquee, shapes, zone polygon, text, image, link, widget placement; transforms; snapping and guides; align/distribute; z-order; group/lock |
 | SYN-U-066…070 | Copy/paste across documents keeps bindings; duplicate; undo/redo; autosave to draft; soft lock read-only mode |
-| SYN-U-071…078 | Layers panel; devices panel placed ticks and unplaced filter; drag-and-drop creates bound device elements; multi-drag row; auto-place grid; CSV positions import; place from geo |
+| SYN-U-071…078 | Layers panel; devices panel placed ticks and unplaced filter; drag-and-drop creates bound device elements; multi-drag row; auto-place grid; CSV positions import; place from geo (077, 078: with T6.04) |
 | SYN-U-079…085 | Properties forms single/multi selection; appearance rules builder; CEL editor live result; symbols panel; site symbol upload sanitised |
-| SYN-U-086…090 | Import wizard: PDF page/DPI via pdf.js, DXF layers, scale by two points, job progress, errors |
+| SYN-U-086…090 | Import wizard: PDF page/DPI via pdf.js, DXF layers (087: with T6.01b), scale by two points, job progress, errors |
 | SYN-U-091…095 | Smart symbols: create from selection, parameters, auto-fill from device links, form for remaining slots, library sharing |
 | SYN-U-096…098 | Templates: blank, dashboard, building overview generated from REG children |
 | SYN-U-099…100 | Simulation mode: overrides and scenarios; nothing sent to server |

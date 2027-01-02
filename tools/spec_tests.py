@@ -9,7 +9,8 @@ columns of the spec's own table (Architecture/README.md §2). <spec> below is th
   spec_tests.py next <prefix>        the next free test id (next HLT-U), looking at every branch of origin
   spec_tests.py next-event <spec>    the next free log event id of a spec, looking at every branch of origin
   spec_tests.py move [--task T1.02]  moves the rows this branch added to the frozen tables into its own files
-  spec_tests.py check                run by CI: no row added to a frozen table, no test id defined twice
+  spec_tests.py check                run by CI: no row added to a frozen table, no test id defined twice, every id of a
+                                     finished task in a test, or its row says why not (Architecture/README.md §2)
 
 Standard library only.
 """
@@ -29,6 +30,10 @@ NEW = f"{SPECS}/tests"
 ERROR_FROM = datetime.date(2026, 12, 28)
 PREFIX = r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*"
 TID = r"T\d+\.\d\d(?:[a-z]\d?)?"
+TASKS = "Architecture/tasks"
+# The files that hold tests: what lies in a folder of tests, what is named like a test, and the tools that CI runs.
+TEST_FILE = re.compile(r"^(?:tests|tools|\.github)/|/tests/|[./_](?:test|spec|pictures|browser)\.\w+$|\.Testing/")
+REASON = re.compile(r"\b(?:withdrawn|free|not built)\b|real-machines\.md", re.IGNORECASE)
 
 
 def rows(text):
@@ -123,6 +128,69 @@ def problems(base):
     return frozen, other
 
 
+def tested():
+    """The ids that a test names, in its name (A_U_001_, "A-U-001 …") or in a comment on the line that proves it."""
+    files = [name for name in git("ls-files", "--cached", "--others", "--exclude-standard").split("\n")
+             if TEST_FILE.search(name) and not name.endswith((".md", ".json", ".png"))]
+    found = set()
+    for name in files:
+        path = ROOT / name
+        if path.is_file():
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            found.update(f"{prefix.replace('_', '-')}-{number}" for prefix, number in
+                         re.findall(r"(?<![A-Za-z0-9])((?:[A-Z][A-Z0-9]*[-_])+[A-Z])[-_](\d{3})(?!\d)", text))
+    return found
+
+
+def task_files():
+    """Status and test ids of every task with a file."""
+    found = {}
+    for path in (ROOT / TASKS).glob("T*.md"):
+        fields = dict(re.findall(r"(?m)^- (Status|Tests):\s*(.*)$", read(path)))
+        found[path.stem] = (fields.get("Status", ""), ids(fields.get("Tests", "")))
+    return found
+
+
+def explained(one, line, named, unfinished):
+    """Whether the row of an id that no test names says why: another id that has a test, a task that is not finished, or a word
+    of REASON. A row of several ids names the one it means by its number: "033: …", "027…030 are free", "from 013: …"."""
+    _, key, text = line.split("|", 2)
+    if len(ids(key)) > 1:
+        plain = re.sub(rf"\b{PREFIX}-\d{{3}}", "", text)
+        meant = set()
+        for since, first, last in re.findall(r"(from )?(?<![\w-])(\d{3})(?:\s*…\s*(\d{3}))?(?!\w)", plain):
+            meant.update(range(int(first), 1000 if since else int(last or first) + 1))
+        if int(one[-3:]) not in meant:
+            return False
+    others = (set(ids(text)) - {one}) & named
+    return bool(others or REASON.search(text) or set(re.findall(rf"\b{TID}", text)) & unfinished)
+
+
+def untested(texts, tasks, named):
+    """The ids of finished tasks that no test names and whose row does not say why. What a task has to prove is in its file; the
+    table of the spec counts for an id that is in no file. An id of several tasks waits for the last of them."""
+    defined, in_file, in_spec = {}, {}, {}
+    for task, (_, listed) in tasks.items():
+        for one in listed:
+            in_file.setdefault(one, set()).add(task)
+    for name, text in texts:
+        for section, _, line, key in rows(text):
+            if section == "Tests":
+                defined.update((one, (name, line)) for one in ids(key))
+            else:
+                for one in ids(line.split("|", 2)[2]):
+                    in_spec.setdefault(one, set()).add(key)
+    unfinished = {task for task, (status, _) in tasks.items() if status != "done"}
+    found = []
+    for one, (name, line) in sorted(defined.items()):
+        owners = in_file.get(one) or in_spec.get(one, set())
+        # A task without a file is an issue: its tests come with its rows.
+        if one not in named and owners and not owners & unfinished and not explained(one, line, named, unfinished):
+            found.append(f"{one} has no test, and {', '.join(sorted(owners))} is finished ({name}): write it, or say in the "
+                         f"row which test proves it or why there is none (Architecture/README.md §2)")
+    return found
+
+
 def check(today):
     base = base_commit()
     if base is None:
@@ -133,6 +201,7 @@ def check(today):
     else:
         for message in frozen:
             print(f"::warning::{message} (an error from {ERROR_FROM})")
+    errors += untested([(p.relative_to(ROOT).as_posix(), read(p)) for p in [*specs(), *new_files()]], task_files(), tested())
     for message in errors:
         print(f"::error::{message}")
     return 1 if errors else 0

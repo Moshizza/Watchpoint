@@ -609,7 +609,7 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-I-003 | I | Crash restores state | Kill node without shutdown snapshot → restart → state equals last acknowledged ingest (replay) |
 | STA-I-004 | I | API state endpoints | GET state, batch, query and aggregates through the API test host (with T1.19: needs the API) |
 | STA-I-005 | I | Recovery time target | 25,000 devices × 10 properties, 1 M records after snapshot → recovered < 60 s (nightly; CI scaled down ×10 with proportional target) |
-| STA-I-006 | I | Server offline end-to-end | Simulator connection stopped → devices served with quality stale via API (with T1.19: needs the API) |
+| STA-I-006 | I | Server offline end-to-end | Simulator connection stopped → devices served with quality stale via API: tested as X-SIM-IRT-C-002 and, with the API, as E-004 |
 | STA-I-007 | I | Snapshots of two nodes (#447) | Two nodes on three `nats-server` processes: each writes all its partitions and no other, in a periodic and in the final snapshot |
 
 ## 14. Tasks
