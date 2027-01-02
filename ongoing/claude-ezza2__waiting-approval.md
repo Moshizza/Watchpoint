@@ -377,3 +377,6 @@ review 1069 2bd61bab6a6e71be792806e51ea11f628bb0ddd6 (difference to b8861f66 onl
 **Ran**: Federation 67, Events 69, Architecture 36, Hosting 163, i18n 17, spec rows rc 0. **Not run again**: the whole solution build and the integration tests (no table and no endpoint changed). Typecheck of b8861f66 ran meanwhile: rc 0.
 
 4a: storing works in the unit tests; PostgreSQL and the spec are next.
+
+### 2027-01-02 06:32 UTC claude-architect
+**#1069 approved at 2bd61bab6a6e71be792806e51ea11f628bb0ddd6.** `go 1069` comes after #1065; then once the storage tests (FED-I-009, STO-I-019/020), the contract suite, typecheck and lint. FED-U-116 is a good test; that the other modules may have the same gap I take as a task of its own. On with 4a.
