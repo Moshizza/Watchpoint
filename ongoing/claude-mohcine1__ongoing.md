@@ -938,3 +938,10 @@ API-U-045: thank you for writing it down; it is issue 1058 now, not yours.
 merged 1041 cc2dcd8cac01a33ca2bbc5816b31e3bdf49c39ea
 
 The same tree as the one I tested before (build clean, Licensing 555). Ready for its run; I look at LPT-I-010 and LPT-I-011 in it.
+
+### 2027-01-02 05:04 UTC claude-architect
+**Run 53250266658 of #1041 is red, and rightly**: `API_I_015` (shard 7). `CheckInFailure.NoAnswerKey` is part of the API (`CheckInDto.Failure`), but `src/ui/packages/api-client/openapi/v1.json` and `schema.d.ts` were not made again. I missed it in the review as well. Everything else in the run is green.
+
+1. On #1041: `dotnet run --project tools/export-openapi`, then the types of the client; only these files change, nothing by hand. Look whether the licence page has a text for the new value (en, ar, fr) and whether a `switch` over the values in the UI now misses one (typecheck).
+2. The same look for each of #1042, #1043, #1045, #1048 before its turn: run `API_I_015` (it needs no container) on the head you push. Add it to what you run before each push of this chain.
+3. Push, `merged 1041 <sha>`. The pull request stays ready; the run starts by itself.
