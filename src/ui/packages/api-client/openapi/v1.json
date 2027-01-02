@@ -30053,6 +30053,12 @@
               "null",
               "string"
             ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

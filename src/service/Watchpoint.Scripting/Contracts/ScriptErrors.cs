@@ -30,6 +30,12 @@ public static class ScriptErrors
     /// <summary>The script raises too many alarms (args <c>max</c>, within a minute).</summary>
     public const string LimitAlarms = "scr.limit.alarms";
 
+    /// <summary>The script emits too many events (args <c>max</c>, within a minute).</summary>
+    public const string LimitEvents = "scr.limit.events";
+
+    /// <summary>The payload of an event is larger than it may be (args <c>kilobytes</c>). Nothing was emitted.</summary>
+    public const string LimitEventSize = "scr.limit.event_size";
+
     /// <summary>A payload (argument, result, API call) over 1 MiB.</summary>
     public const string PayloadTooLarge = "scr.payload.too_large";
 
@@ -41,6 +47,9 @@ public static class ScriptErrors
 
     /// <summary>Another script has the key (args <c>key</c>).</summary>
     public const string KeyDuplicate = "scr.key.duplicate";
+
+    /// <summary>Others name an event that the script would declare no more (args <c>events</c>, <c>count</c>, <c>references</c>).</summary>
+    public const string EventInUse = "scr.event.in_use";
 
     /// <summary>The user cannot be the identity of a script (args <c>reason</c>: <c>not_found</c>, <c>not_script</c>, <c>reserved</c>, <c>disabled</c>).</summary>
     public const string IdentityUnusable = "scr.identity.unusable";

@@ -11,7 +11,7 @@ namespace Watchpoint.Scripting.Internal.Configuration;
 /// Writes the published scripts and HTTP entries in the publish transaction (spec CFG §7.1); after the commit the node that runs the scripts deploys
 /// them (SCR §6).
 /// </summary>
-internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, EndpointSecrets secrets, TimeProvider time) : IConfigApplier
+internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, EndpointSecrets secrets, ScriptEventTypes events, TimeProvider time) : IConfigApplier
 {
     /// <inheritdoc />
     public string Module => ScriptDocuments.ModuleName;
@@ -45,7 +45,10 @@ internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, End
         ArgumentNullException.ThrowIfNull(applied);
         ArgumentNullException.ThrowIfNull(context);
         runner.Changed();
+
+        // First: nothing makes up for the secrets later. The events are read again by the reload that follows a failure.
         await secrets.CompleteAsync(context.ChangeSet, applied, ct).ConfigureAwait(false);
+        await events.ApplyAsync(applied).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -56,10 +59,10 @@ internal sealed class ScriptApplier(IScriptStore store, ScriptRunner runner, End
     }
 
     /// <inheritdoc />
-    public ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct)
+    public async ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct)
     {
         runner.Changed();
-        return ValueTask.CompletedTask;
+        await events.LoadAsync(ct).ConfigureAwait(false);
     }
 
     private async Task<Result<IReadOnlyList<AppliedEntry>>> ApplyAsync(IReadOnlyList<DraftEntry> entries, DbConnection connection, DbTransaction transaction,

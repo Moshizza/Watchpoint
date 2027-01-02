@@ -21,6 +21,7 @@ internal sealed class CallRates(TimeProvider time, double perSecond = CallRates.
     /// <summary>The scripts kept before it looks for idle ones.</summary>
     public const int Kept = 500;
 
+    private static readonly TimeSpan _minute = TimeSpan.FromMinutes(1);
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, Budget> _scripts = [];
 
@@ -70,6 +71,24 @@ internal sealed class CallRates(TimeProvider time, double perSecond = CallRates.
         }
     }
 
+    /// <summary>Whether a limit that was just reached is to be told: once a minute for each script.</summary>
+    /// <param name="script">The script.</param>
+    /// <returns><see langword="true"/> when nobody was told in the last minute.</returns>
+    public bool Tells(Guid script)
+    {
+        lock (_gate)
+        {
+            var now = time.GetTimestamp();
+            if (!_scripts.TryGetValue(script, out var budget) || (budget.Told is { } told && time.GetElapsedTime(told, now) < _minute))
+            {
+                return false;
+            }
+
+            budget.Told = now;
+            return true;
+        }
+    }
+
     /// <summary>A script that made no call long enough has its whole budget again, as one that never made any: it is not kept.</summary>
     private void Tidy(long now)
     {
@@ -91,6 +110,8 @@ internal sealed class CallRates(TimeProvider time, double perSecond = CallRates.
         public long At { get; set; }
 
         public int Pending { get; set; }
+
+        public long? Told { get; set; }
     }
 
     private sealed class Ending(CallRates owner, Budget budget) : IDisposable

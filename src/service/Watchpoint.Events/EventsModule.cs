@@ -24,7 +24,7 @@ public static class EventsModule
         ArgumentException.ThrowIfNullOrEmpty(exportDirectory);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<EventsMetrics>();
-        services.AddSingleton<ISystemEventCatalogue>(sp =>
+        services.AddSingleton(sp =>
         {
             var catalogue = new SystemEventCatalogue();
             InitialCatalogue.Register(catalogue);
@@ -35,6 +35,9 @@ public static class EventsModule
 
             return catalogue;
         });
+        services.AddSingleton<ISystemEventCatalogue>(sp => sp.GetRequiredService<SystemEventCatalogue>());
+        services.AddSingleton<IScriptEventCatalogue>(sp => sp.GetRequiredService<SystemEventCatalogue>());
+        services.AddSingleton<IScriptEvents, ScriptEvents>();
         services.AddSingleton<ISystemEventPublisher, SystemEventPublisher>();
         services.AddSingleton<Watchpoint.State.Contracts.ILostRecordsReport, LostRecordsSystemEvent>();
         services.AddSingleton<Watchpoint.Pipeline.Contracts.ILogReplacedReport, LogReplacedSystemEvent>();
