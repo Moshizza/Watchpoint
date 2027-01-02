@@ -511,6 +511,23 @@ public sealed class EngineTests : IDisposable
         _s.Ended()[3].ShouldBe("Failed " + CommandErrors.GroupTooLarge(5, 6).Code.Value);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AUT_U_239_A_command_whose_record_is_too_large_is_asked_for_once(bool throws)
+    {
+        var tooLarge = PipelineErrors.RecordTooLarge(Guid.NewGuid(), 2, 1);
+        _s.Harness.Commands.OnRequest = _ => throws ? throw new PipelineException(tooLarge) : Task.FromResult<Kernel.Results.Result<CommandAccepted>>(tooLarge);
+        var id = await _s.PublishAsync();
+        await using var node = await EngineNode.CreateAsync(_s);
+        node.TakeLease();
+        _s.Request(id);
+        await _s.UntilAsync(() => _s.Ended().Count == 1, "it fails at once");
+        _s.Ended().ShouldBe(["Failed " + PipelineErrors.RecordTooLargeCode]);
+        var requests = _s.Harness.Commands.Requests;
+        requests.Count.ShouldBe(requests.Select(r => r.ClientCommandId).Distinct().Count(), "nothing is asked for twice");
+    }
+
     [Fact]
     public async Task AUT_U_112_Two_engines_for_a_moment_do_nothing_twice()
     {

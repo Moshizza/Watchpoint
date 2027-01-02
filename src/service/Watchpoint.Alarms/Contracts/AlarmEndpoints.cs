@@ -43,6 +43,9 @@ public static class AlarmPermissions
     /// <summary>Close alarms without the report their rule asks for.</summary>
     public const string CloseWithoutReport = "alarms.closeWithoutReport";
 
+    /// <summary>Switch the sound of the alarms off for a while.</summary>
+    public const string Mute = "alarms.mute";
+
     /// <summary>Let a script raise alarms (spec SCR §7).</summary>
     public const string RaiseByScript = "alarms.raise.script";
 
@@ -73,6 +76,9 @@ public static class AlarmEndpoints
 
     private static Error? Refusal(Procedure procedure, HttpContext http) =>
         http.RequestServices.GetRequiredService<Internal.Actions.RuleAutomations>().Check(procedure) is { Count: > 0 } problems ? CommonErrors.ValidationFailed(problems) : null;
+
+    /// <summary>The longest time the sound can be off: 1 h.</summary>
+    private const int MaxMuteSeconds = 3_600;
 
     /// <summary>Maps the endpoints.</summary>
     /// <param name="endpoints">The route builder.</param>
@@ -105,6 +111,8 @@ public static class AlarmEndpoints
         g.MapPost("/{id:guid}/procedure/{stepId}", (Guid id, string stepId, AnswerBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.AnswerProcedureStepAsync(AlarmId.From(id), a, stepId, new ProcedureAnswer(b?.Value ?? string.Empty, b?.FalseAlarm ?? false), ct)))
             .RequirePermission(AlarmPermissions.Acknowledge).Repeatable().Produces(StatusCodes.Status204NoContent).WithName("Alarms_AnswerStep").WithSummary("Answer a procedure step");
+        g.MapPost("/sound/mute", MuteSound).RequirePermission(AlarmPermissions.Mute).Repeatable().Produces(StatusCodes.Status204NoContent)
+            .WithName("Alarms_MuteSound").WithSummary("Record that the sound of the alarms was switched off for a while");
         AlarmHistoryEndpoints.Map(endpoints);
 
         var rules = endpoints.MapGroup("/api/v1/alarm-rules").WithTags("Alarm rules");
@@ -206,6 +214,8 @@ public static class AlarmEndpoints
 
     internal sealed record CommentBody(string? Text, IReadOnlyList<Guid>? Attachments);
 
+    internal sealed record MuteBody(double? DurationSeconds);
+
     internal sealed record TransferBody(Guid? User, Guid? Group, string? Message);
 
     internal sealed record ShelveBody(double? DurationSeconds, string? Reason);
@@ -273,6 +283,18 @@ public static class AlarmEndpoints
         var user = http.CurrentUser();
         var actor = Actor(user) with { Request = http.OperationId() };
         return HttpResults.From(await action(actor, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
+    }
+
+    /// <summary>The screen is silent already: this only tells who did it, for the audit (ALM §7.6).</summary>
+    private static IResult MuteSound(MuteBody? body, HttpContext http, [FromServices] Internal.Lifecycle.AlarmAudit audit)
+    {
+        if (body?.DurationSeconds is not (>= 1 and <= MaxMuteSeconds))
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/durationSeconds", 1, MaxMuteSeconds)]));
+        }
+
+        audit.Muted(Actor(http.CurrentUser()) with { Request = http.OperationId() }, TimeSpan.FromSeconds(body.DurationSeconds.Value));
+        return Results.NoContent();
     }
 
     private static async Task<IResult> AcknowledgeManyAsync(AcknowledgeBody? body, HttpContext http, [FromServices] IAlarmService service)

@@ -120,6 +120,7 @@ public static class AlarmsModule
         services.TryAddSingleton<RuleSet>();
         services.TryAddSingleton<AlarmRecordCodec>();
         services.TryAddSingleton<AlarmAudit>();
+        services.AddSingleton<Watchpoint.Audit.Contracts.IAuditQueueStatistics>(sp => sp.GetRequiredService<AlarmAudit>());
         services.TryAddSingleton<AlarmRuntime>();
         services.TryAddSingleton<PriorityBands>();
         services.TryAddSingleton<IAlarmRuleStore, InMemoryAlarmRuleStore>();

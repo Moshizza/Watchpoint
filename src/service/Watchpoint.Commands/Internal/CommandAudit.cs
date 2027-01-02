@@ -18,7 +18,7 @@ namespace Watchpoint.Commands.Internal;
 /// The callers are partition workers and requests: they only put a record in a queue, and one task writes it. The id of an audit record
 /// is the one of the log record it is made from, so what a replay or a new owner of the partition writes again is stored once (AUD §5).
 /// </summary>
-internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
+internal sealed class CommandAudit : IAuditQueueStatistics, IAsyncDisposable
 {
     /// <summary>A group of more devices is audited with their number only.</summary>
     public const int MaxDevices = 1_000;
@@ -41,7 +41,7 @@ internal sealed class CommandAudit : ICommandAuditStatistics, IAsyncDisposable
         _names = names;
     }
 
-    public CommandAuditBacklog Read() => new(_outbox.Waiting, _outbox.WaitingSince, _outbox.Lost);
+    public AuditQueueBacklog Read() => _outbox.Read();
 
     /// <summary>A command was recorded. The children of a group are in the record of the group.</summary>
     public void Requested(Command command, LogEnvelope source) => Guard(() =>

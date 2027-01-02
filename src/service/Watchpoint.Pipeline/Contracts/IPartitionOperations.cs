@@ -42,10 +42,20 @@ public interface IPartitionOperationHandler
     IReadOnlyList<string> RepeatedKinds => [];
 
     /// <summary>
-    /// Gets a value indicating whether a single node runs it without looking at the log first and answers when it ran: for what must not wait for the log, such as an
-    /// alarm that comes up. When the worker holds records for a log that is away, it runs as soon as they are written, however late, and the caller waits for it.
+    /// Gets a value indicating whether it runs without a look into the log first: for what must not wait for the log, such as an alarm that comes up. When the worker holds
+    /// records for a log that is away, it runs as soon as they are written, however late. <see cref="PartitionOperation.IsRecorded"/> tells nothing then: the handler knows
+    /// from the state of the partition what an earlier owner did (<see cref="Knows"/>). A single node answers when it ran; in a cluster the answer waits for the record as always, because
+    /// another node may take the partition before, and whoever asked has to ask again. A record that the log refuses for good is not waited for.
     /// </summary>
     bool AtOnce => false;
+
+    /// <summary>
+    /// Whether the state of a partition in a cluster tells all that an earlier owner did within <see cref="PartitionOperation.Remembered"/>. When not, an operation that
+    /// is <see cref="AtOnce"/> waits for the log like the others. Any thread.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>Whether it does.</returns>
+    bool Knows(int partition) => true;
 
     /// <summary>
     /// Runs an operation. The ids of the records it emits come from <see cref="PartitionOperation.RecordId"/>, and what is
@@ -65,6 +75,7 @@ public interface IPartitionOperationHandler
 /// <param name="Written">For records that are not emitted to the partition: ends with whether they are in their stream.</param>
 /// <param name="Refused">
 /// Called on the worker when the log refused an emitted record for good, perhaps one of another work: the handler takes back what it changed for records that are not in the log.
+/// What is <see cref="IPartitionOperationHandler.AtOnce"/> counts as done all the same.
 /// </param>
 public sealed record PartitionOperationAnswer(ReadOnlyMemory<byte> Body, Task<bool>? Written = null, Action? Refused = null);
 

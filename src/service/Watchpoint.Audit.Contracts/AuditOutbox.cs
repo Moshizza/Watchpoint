@@ -49,6 +49,10 @@ public sealed class AuditOutbox : IAsyncDisposable
     /// <summary>Gets how many are lost since the start.</summary>
     public long Lost => Interlocked.Read(ref _lost);
 
+    /// <summary>Reads all three at once.</summary>
+    /// <returns>The backlog.</returns>
+    public AuditQueueBacklog Read() => new(Waiting, WaitingSince, Lost);
+
     /// <summary>Puts a record in the queue.</summary>
     /// <param name="record">The record.</param>
     public void Add(AuditRecord record)

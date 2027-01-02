@@ -33,12 +33,13 @@ public enum AlarmChangeKind
 /// <summary>A change of an alarm by a run.</summary>
 /// <param name="Alarm">The alarm.</param>
 /// <param name="Kind">The change.</param>
+/// <param name="Automation">The automation.</param>
 /// <param name="Run">The run.</param>
 /// <param name="Identity">Who the automation acts as: their rights of this moment decide.</param>
 /// <param name="Request">The id of the request: the same again changes nothing.</param>
 /// <param name="Priority">The new priority.</param>
 /// <param name="Text">The comment, or the report.</param>
-public sealed record AlarmToChange(AlarmId Alarm, AlarmChangeKind Kind, AutomationRunId Run, UserId Identity, Guid Request, int? Priority = null, string? Text = null);
+public sealed record AlarmToChange(AlarmId Alarm, AlarmChangeKind Kind, AutomationId Automation, AutomationRunId Run, UserId Identity, Guid Request, int? Priority = null, string? Text = null);
 
 /// <summary>How a message goes out.</summary>
 public enum MessageChannel

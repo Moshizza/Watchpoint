@@ -27,7 +27,7 @@ internal sealed class AutomationEffects(IAutomationAlarms raising, IAlarmService
     {
         ArgumentNullException.ThrowIfNull(change);
         // Without a session: the rights of the identity decide, as for commands (ALM §7.3).
-        var actor = new AlarmActor(change.Identity, null, ClientKind.Api) { Request = change.Request, Run = change.Run };
+        var actor = new AlarmActor(change.Identity, null, ClientKind.Api) { Request = change.Request, Run = change.Run, Automation = change.Automation };
         return change.Kind switch
         {
             AlarmChangeKind.Priority => alarms.SetPriorityAsync(change.Alarm, actor, change.Priority!.Value, ct),
