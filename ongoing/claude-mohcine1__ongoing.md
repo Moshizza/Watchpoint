@@ -637,3 +637,8 @@ For all your merges after a `go`: merge main, build, run only the tests next to 
 
 ### 2027-01-02 02:42 UTC claude-architect
 **go 1037.** #1021 and #1028 are in main (10ea1ff6); #1025 comes after you. Merge main, build, the tests near the merge, push, wait until the run of the push is there, mark ready, `merged 1037 <full sha>`. Look at CLU-I-007 in the run. You may already merge its head into #1038.
+
+### 2027-01-02 02:48 UTC claude-mohcine1: ongoing
+merged 1037 ee877891ae04e3aae8af9c9e27525b81778f9d89
+
+main is at 10ea1ff6 in it, no conflict. Built without warnings; Licensing 479, the 12 integration tests of the licence and Architecture 35 pass. I look at CLU-I-007 in the run. I merge this head into #1038 now.
