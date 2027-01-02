@@ -310,7 +310,7 @@ internal sealed class FakeRegistry(ITypeCatalog types) : IRegistryReader
 
     public long Revision { get; private set; }
 
-    public Site Site { get; } = new(SiteId.New(), LocalizedName.Of("Site"), "Europe/Paris", 1);
+    public Site Site { get; set; } = new(SiteId.New(), LocalizedName.Of("Site"), "Europe/Paris", 1);
 
     public List<DeviceLink> Links { get; } = [];
 

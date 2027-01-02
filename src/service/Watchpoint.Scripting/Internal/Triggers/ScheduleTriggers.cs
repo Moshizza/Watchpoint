@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Scripting.Contracts;
@@ -17,7 +19,7 @@ internal sealed class ScheduleTriggers : IDisposable
     private readonly SiteZone _zone;
     private readonly ILogger<ScheduleTriggers> _logger;
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, (ScriptTimes When, IDisposable? Registration)> _registered = new(StringComparer.Ordinal);
+    private readonly Dictionary<(Guid ScriptId, ScriptTimes When), IDisposable?> _registered = [];
     private bool _disposed;
 
     /// <summary>Follows what the scripts of this node listen to.</summary>
@@ -37,28 +39,27 @@ internal sealed class ScheduleTriggers : IDisposable
                 return;
             }
 
-            var wanted = _table.Current.Of(Kind, string.Empty).ToDictionary(KeyOf, StringComparer.Ordinal);
-            foreach (var (key, known) in _registered.Where(r => !wanted.TryGetValue(r.Key, out var now) || WhenOf(now) != r.Value.When).ToList())
+            var wanted = _table.Current.Of(Kind, string.Empty).GroupBy(l => (l.Script.ScriptId, When: WhenOf(l))).ToDictionary(g => g.Key, g => g.First().Script);
+            foreach (var gone in _registered.Keys.Where(k => !wanted.ContainsKey(k)).ToList())
             {
-                known.Registration?.Dispose();
-                _registered.Remove(key);
+                _registered[gone]?.Dispose();
+                _registered.Remove(gone);
             }
 
-            foreach (var (key, listener) in wanted.Where(w => !_registered.ContainsKey(w.Key)))
+            foreach (var (key, script) in wanted.Where(w => !_registered.ContainsKey(w.Key)))
             {
-                var when = WhenOf(listener);
-                var refusal = _times.Refusal(when);
+                var refusal = _times.Refusal(key.When);
                 if (refusal is not null)
                 {
-                    ScriptingLog.TriggerRefused(_logger, listener.Script.Key, listener.Script.Version, Kind, refusal);
+                    ScriptingLog.TriggerRefused(_logger, script.Key, script.Version, Kind, refusal);
                 }
-                else if (when is ScriptTimes.Calendar calendar && !_calendars.Exists(calendar.Key))
+                else if (key.When is ScriptTimes.Calendar calendar && !_calendars.Exists(calendar.Key))
                 {
                     // It is registered all the same: the clock follows the calendars.
-                    ScriptingLog.TriggerNamesNothing(_logger, listener.Script.Key, listener.Script.Version, Kind, $"there is no calendar {calendar.Key}");
+                    ScriptingLog.TriggerNamesNothing(_logger, script.Key, script.Version, Kind, $"there is no calendar {calendar.Key}");
                 }
 
-                _registered[key] = (when, refusal is null ? _times.Register(key, when, at => Came(key, at)) : null);
+                _registered[key] = refusal is null ? _times.Register(KeyOf(key.ScriptId, key.When), key.When, at => Came(key.ScriptId, key.When, at)) : null;
             }
         }
     }
@@ -70,7 +71,7 @@ internal sealed class ScheduleTriggers : IDisposable
         lock (_gate)
         {
             _disposed = true;
-            foreach (var (_, registration) in _registered.Values)
+            foreach (var registration in _registered.Values)
             {
                 registration?.Dispose();
             }
@@ -79,17 +80,32 @@ internal sealed class ScheduleTriggers : IDisposable
         }
     }
 
-    /// <summary>A time has come for the version that runs now.</summary>
-    private void Came(string key, DateTimeOffset at)
+    /// <summary>A time has come: it starts the handlers of the version that runs now.</summary>
+    private void Came(Guid script, ScriptTimes when, DateTimeOffset at)
     {
-        if (_table.Current.Of(Kind, string.Empty).FirstOrDefault(l => KeyOf(l) == key) is { } listener)
+        foreach (var listener in _table.Current.Of(Kind, string.Empty).Where(l => l.Script.ScriptId == script && WhenOf(l) == when))
         {
-            var edge = WhenOf(listener) is ScriptTimes.Calendar calendar ? _calendars.IsActive(calendar.Key, at.AddSeconds(1)) ? "start" : "end" : null;
+            var edge = when is not ScriptTimes.Calendar calendar ? null
+                : calendar.Edge != "both" ? calendar.Edge
+                : _calendars.Exists(calendar.Key) && _calendars.IsActive(calendar.Key, at.AddSeconds(1)) ? "start" : "end";
             _calls.Start(listener, ScriptJson.Write(new ScriptScheduleTick(at, edge)), at, depth: 1);
         }
     }
 
-    private static string KeyOf(Listener listener) => listener.Script.ScriptId.ToString("D") + "/" + listener.Handler;
+    /// <summary>
+    /// Under this the clock keeps which times have fired. It is made of the schedule, not of the handler: a version whose handlers stand in another order goes on where the one
+    /// before was, and another schedule begins without a past.
+    /// </summary>
+    private static string KeyOf(Guid script, ScriptTimes when)
+    {
+        var schedule = when switch
+        {
+            ScriptTimes.Cron cron => "cron " + cron.Expression,
+            ScriptTimes.Calendar calendar => $"calendar {calendar.Key} {calendar.Edge}",
+            _ => throw new InvalidOperationException(when.GetType().Name),
+        };
+        return script.ToString("D") + "/" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(schedule)))[..32];
+    }
 
     private ScriptTimes WhenOf(Listener listener) => listener.Member("cron") is { } cron
         ? new ScriptTimes.Cron(cron.GetString()!, _zone.Now.Id)

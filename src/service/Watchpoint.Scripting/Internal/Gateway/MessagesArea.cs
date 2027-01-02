@@ -10,7 +10,11 @@ namespace Watchpoint.Scripting.Internal.Gateway;
 /// Messages between scripts (SCR §7 <c>messages</c>). All scripts of a site run on one node, so a message goes from one to the others in its memory and is kept nowhere:
 /// whoever does not run misses it.
 /// </summary>
-internal sealed class MessagesArea(TriggerTable table, TriggerCalls calls, TimeProvider time, ILogger<MessagesArea> logger) : IScriptApiArea
+/// <param name="table">Who listens.</param>
+/// <param name="calls">Starts them; made when it is needed, because the script host it starts them in needs the API first.</param>
+/// <param name="time">The clock.</param>
+/// <param name="logger">The log.</param>
+internal sealed class MessagesArea(TriggerTable table, Lazy<TriggerCalls> calls, TimeProvider time, ILogger<MessagesArea> logger) : IScriptApiArea
 {
     /// <summary>The member of <c>on</c> that receives them.</summary>
     public const string Kind = "message";
@@ -52,7 +56,7 @@ internal sealed class MessagesArea(TriggerTable table, TriggerCalls calls, TimeP
         foreach (var listener in table.Current.Of(Kind, channel).Where(l => l.Script.ScriptId != call.Call.ScriptId))
         {
             message ??= ScriptJson.Write(new ScriptMessage(now, channel, call.Call.ScriptKey, payload));
-            calls.Start(listener, message, now, call.Cause.Depth + 1);
+            calls.Value.Start(listener, message, now, call.Cause.Depth + 1);
         }
 
         return "null";

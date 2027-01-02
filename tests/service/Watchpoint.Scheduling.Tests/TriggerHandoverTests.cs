@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -287,6 +288,30 @@ public sealed class TriggerHandoverTests : IDisposable
         TimeTriggerService.EverFires(new TriggerSpec.Sun(SunEvent.Sunrise, TimeSpan.Zero, null, new GeoPoint(90, 0, null))).ShouldBeFalse();
     }
 
+    [Fact]
+    public async Task SCH_U_075_Triggers_with_a_lease_of_their_own_fire_where_it_is_held()
+    {
+        var gate = new TestLeaseGate();
+        var owner = new Owner(null!, _fired) { At = _start.AddMinutes(10) };
+        var services = new ServiceCollection().AddLogging().AddSingleton<TimeProvider>(_time).AddSingleton<ICalendarService>(new CalendarService(NullLogger<CalendarService>.Instance))
+            .AddSingleton<ITriggerStateStore>(_store).AddSingleton<ILocationGeoProvider>(new DefaultLocationGeoProvider()).AddSingleton<ILeaseGate>(gate);
+        await using var provider = services.BuildServiceProvider();
+        await using var triggers = new LeasedTimeTriggers(provider, "work", owner);
+        owner.Node = triggers.Triggers;
+        triggers.Start();
+
+        // The lease of the triggers of the site says nothing here.
+        gate.Gain(SchedulerRunner.LeaseName);
+        _time.Advance(TimeSpan.FromMinutes(10));
+        owner.Asked.ShouldBe(0);
+        _fired.ShouldBeEmpty();
+
+        gate.Gain("work");
+        await Eventually.UntilAsync(() => _fired.Count == 1, because: "it fires, late", ct: Ct);
+        await Eventually.UntilAsync(async () => await _store.GetAsync("owner", "key", Ct) is { Fired.Count: > 0 }, because: "the next node knows", ct: Ct);
+        _fired[0].ScheduledAt.ShouldBe(_start.AddMinutes(10));
+    }
+
     private TimeTriggerService Node(bool active = true)
     {
         var node = new TimeTriggerService(_time, new CalendarService(NullLogger<CalendarService>.Instance), _store, new DefaultLocationGeoProvider(),
@@ -301,8 +326,10 @@ public sealed class TriggerHandoverTests : IDisposable
         return ValueTask.CompletedTask;
     });
 
-    private sealed class Owner(TimeTriggerService node, List<TriggerFired> fired) : ITriggerOwner
+    private sealed class Owner(ITimeTriggerService node, List<TriggerFired> fired) : ITriggerOwner
     {
+        public ITimeTriggerService Node { get; set; } = node;
+
         private DateTimeOffset? _registered;
 
         string ITriggerOwner.Owner => "owner";
@@ -317,7 +344,7 @@ public sealed class TriggerHandoverTests : IDisposable
             if (At is { } at && _registered != at)
             {
                 _registered = at;
-                node.Register("owner", "key", new TriggerSpec.At(at), MissedPolicy.FireOnce, (f, _) =>
+                Node.Register("owner", "key", new TriggerSpec.At(at), MissedPolicy.FireOnce, (f, _) =>
                 {
                     fired.Add(f);
                     return ValueTask.CompletedTask;

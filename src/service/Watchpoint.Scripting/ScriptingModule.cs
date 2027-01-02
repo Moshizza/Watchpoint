@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Integrations.Hosting.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Scripting.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Shutdown;
@@ -130,7 +131,7 @@ public static class ScriptingModule
         services.AddSingleton<IScriptApiArea, CommandsArea>();
         services.AddSingleton<IScriptApiArea, AlarmsArea>();
         services.AddSingleton<IScriptApiArea, EventsArea>();
-        services.AddSingleton<IScriptApiArea, MessagesArea>();
+        services.AddSingleton<IScriptApiArea>(sp => ActivatorUtilities.CreateInstance<MessagesArea>(sp, new Lazy<TriggerCalls>(sp.GetRequiredService<TriggerCalls>)));
         services.AddSingleton<IScriptApiArea, NotifyArea>();
         services.AddSingleton<IScriptApiArea, TimeArea>();
         services.AddSingleton<IScriptApiArea, StorageArea>();
@@ -138,6 +139,7 @@ public static class ScriptingModule
         services.AddSingleton<TriggerTable>();
         services.AddSingleton<TriggerCalls>();
         services.AddSingleton<TriggerMatcher>();
+        services.TryAddSingleton<SiteZone>();
         services.AddSingleton<ScheduleTriggers>();
         services.AddHostedService<TriggerFollower>();
         services.AddSingleton<IScriptApiDispatcher>(sp => ActivatorUtilities.CreateInstance<ScriptApiGateway>(sp, sp.GetRequiredService<ILoggerFactory>().CreateLogger("Watchpoint.Scripting")));

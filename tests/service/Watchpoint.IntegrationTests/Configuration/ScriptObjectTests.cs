@@ -43,7 +43,7 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
     public async Task SCR_I_005_The_forced_door_script_moves_the_cameras_and_raises_an_alarm_within_its_rights()
     {
         await using var node = await StartAsync("scr005", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
-            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new AuditModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new AuditModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
         var admin = await UserAsync(node, "admin1", administrator: true);
         (await node.Connections.CreateAsync(
             new NewConnection(LocalizedName.Of("Simulator"), PackageId.FromTrusted(SimulatorPackage.Id), null, "sim.server",
@@ -146,7 +146,7 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         // The node restarts in this process with the same signing key: the library must not sign with the one of the node before.
         Microsoft.IdentityModel.Tokens.CryptoProviderFactory.Default.CacheSignatureProviders = false;
         await using var node = await StartAsync("scr007", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
-            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
         var admin = await UserAsync(node, "admin1", administrator: true);
         var door = await DoorAsync(node);
         var robot = Guid.CreateVersion7();
@@ -223,7 +223,7 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
     public async Task SCR_I_009_An_HTTP_entry_is_published_with_its_secret_in_the_vault_and_leads_no_script_to_the_node_itself()
     {
         await using var node = await StartAsync("scr009", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
-            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
         var admin = await UserAsync(node, "admin1", administrator: true);
         var robot = Guid.CreateVersion7();
         var script = Guid.CreateVersion7();
@@ -286,7 +286,7 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
         // The node restarts in this process with the same signing key: the library must not sign with the one of the node before.
         Microsoft.IdentityModel.Tokens.CryptoProviderFactory.Default.CacheSignatureProviders = false;
         await using var node = await StartAsync("scr010", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
-            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
         var admin = await UserAsync(node, "admin1", administrator: true);
         var robot = Guid.CreateVersion7();
         var script = Guid.CreateVersion7();
@@ -362,7 +362,7 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
     public async Task SCR_I_011_A_ring_of_scripts_events_and_an_alarm_rule_ends_at_the_limit_in_a_real_node()
     {
         await using var node = await StartAsync("scr011", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
-            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new ScriptingModule());
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
         var admin = await UserAsync(node, "admin1", administrator: true);
         var robot = Guid.CreateVersion7();
         var (events, alarms) = (Guid.CreateVersion7(), Guid.CreateVersion7());
@@ -411,6 +411,54 @@ public sealed class ScriptObjectTests(PostgresContainerFixture postgres) : Modul
             return journal.Count >= 10;
         }, TimeSpan.FromSeconds(60), "the journal has the events", ct: Ct);
         journal.CountBy(e => e.Kind).OrderBy(k => k.Key).ShouldBe([new("script.ring-alarms.answered", 5), new("script.ring-events.asked", 5)]);
+    }
+
+    [Fact(DisplayName = "SCR_I_012: the clock starts one script, its message another, and that one writes to a person, after the alarms")]
+    public async Task SCR_I_012_A_schedule_a_message_and_a_notification_in_a_real_node()
+    {
+        await using var node = await StartAsync("scr012", new() { ["Identity:Mfa:RequireFor"] = "none" }, services => services.AddSingleton<IScriptingLicence, Licensed>(),
+            new SchedulingModule(), new StateModule(), new HistoryModule(), new EventsModule(), new IdentityModule(), new CommandsModule(), new RightsModule(), new AlarmsModule(), new FilesModule(), new NotificationsModule(), new ScriptingModule());
+        var admin = await UserAsync(node, "admin1", administrator: true);
+        var (robot, clock, post, keeper) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        string Script(string key, string code) => JsonSerializer.Serialize(new
+        {
+            key,
+            name = new { @default = key },
+            identity = robot,
+            entry = "main.js",
+            files = new Dictionary<string, string> { ["main.js"] = "import { on, messages, notify } from 'watchpoint';\n" + code },
+        });
+        await PublishAsync(node, admin, ("identity.user", robot, EntryOperation.Create, """{"login":"clock-robot","displayName":"Clock robot","kind":"script","authSource":"none"}"""));
+        await PublishAsync(node, admin, ("rights.grants", robot, EntryOperation.Create, """{"grants":[{"permission":"notifications.send.script","scope":{"everything":true}}]}"""),
+            ("notifications.contact", keeper, EntryOperation.Create, """{"name":"Keeper","email":"keeper@example.com"}"""),
+            ("notifications.channel", Guid.CreateVersion7(), EntryOperation.Create, """{"instanceId":"email-default","kind":"email","email":{"host":"smtp.invalid","from":"wp@example.com"}}"""));
+        await PublishWithProofAsync(node, admin,
+            ("scripts.script", post, EntryOperation.Create, Script("post", """
+                let said = null;
+                export function last() { return said; }
+                on.message("minutes", async (m) => {
+                  await notify.send({ to: { contacts: ["Keeper"] }, channels: ["email"], subject: "Minute", body: m.payload.at, priority: "critical" });
+                  try { await notify.send({ to: { users: ["nobody"] }, subject: "x", body: "x" }); } catch (e) { said = { from: m.from, at: m.payload.at, unknown: e.code }; }
+                });
+                """)),
+            ("scripts.script", clock, EntryOperation.Create, Script("clock", "on.schedule({ cron: '* * * * *' }, (t) => messages.publish('minutes', { at: t.time, edge: t.edge }));")));
+        var scripts = node.Services.GetRequiredService<IScriptHost>();
+        await Eventually.UntilAsync(() => Task.FromResult(scripts.GetState(clock) is { Deployed: true } && scripts.GetState(post) is { Deployed: true }), TimeSpan.FromSeconds(60), "the scripts run", ct: Ct);
+
+        // The next full minute.
+        var result = default(JsonElement);
+        await Eventually.UntilAsync(async () =>
+        {
+            result = JsonDocument.Parse((await scripts.InvokeAsync(new ScriptInvocation(post, "export:last", "null", DateTimeOffset.UtcNow), Ct)).Result ?? "null").RootElement;
+            return result.ValueKind == JsonValueKind.Object;
+        }, TimeSpan.FromSeconds(90), "a minute began", ct: Ct);
+        (result.GetProperty("from").GetString(), result.GetProperty("unknown").GetString()).ShouldBe(("clock", ScriptErrors.ApiNotFound), node.Problems());
+        result.GetProperty("at").GetDateTimeOffset().Second.ShouldBe(0);
+
+        var sent = (await node.Services.GetRequiredService<INotificationService>().QueryAsync(new NotificationQuery(), new PageRequest(10), Ct)).Items;
+        sent.Count.ShouldBeInRange(1, 2, "one for each minute");
+        sent.ShouldAllBe(m => m.Kind == NotificationKind.ScriptMessage.Value);
+        node.Services.GetRequiredService<ITimeTriggerService>().NextFire("scripts", clock.ToString("D")).ShouldBeNull("the clock of the scripts is their own");
     }
 
     /// <summary>Waits until the node reads its logs for the scripts: what was before starts nothing. Events are in two, that of the devices and that of the system.</summary>
