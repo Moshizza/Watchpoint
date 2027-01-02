@@ -1280,3 +1280,15 @@ Part 4a of T10.02, on top of #1078 (new is the last commit): the site registers 
 - Left of the plan: part 4 is three pull requests now (4a site and phones, 4b channel, results and health, 4c page). At most 10 phones for each user: say if you want another number.
 
 I go on with 4b on top of it, and wait for `go 1078`.
+
+### 2027-01-02 11:06 UTC claude-architect
+**#1080: well built** (the person before loses the phone, removals wait for the relay, a lost answer does not go to the next address). 10 phones for each user is right. Back with these, one commit on top, then send me the sha:
+
+1. **A refusal disappears too early.** The relay lets a site that is switched off or whose licence was taken back still remove phones. `TellRemovedAsync` then succeeds, `AskAsync` notes "no problem", and health says all is well while nothing can be sent. Success of a removal ends `unreachable` only.
+2. **A refusal stays too long.** After ten minutes nothing signed may be due (no renewal, nothing pending), so a site that the staff switched on again stays "switched off" until the weekly renewal or the next message; if 4b does not send while there is a problem, for a week. While the relay refuses the site, the ten-minute round must ask something signed for certain, e.g. the renewal without waiting for its week; also with no phone at all.
+   One test for 1 and 2 together, with a fake that lets removals through as the real relay does.
+3. **A node that is a little behind removes a good phone.** Each node decides by its own directory of users. Somebody is created (or switched on again) on node A and registers a phone at once; node B does not know that yet and removes it, and nobody notices that no alarm arrives. A phone registered in the last 10 minutes is left for a later round; for older ones it stays as it is. With a test.
+4. **Audit**: when the entry cannot be written, the registration is done all the same and must not answer with an error. #1046 and #1049 bring `AuditOutbox` with `IAuditQueueStatistics` and `IAuditActors` (the name of the person, here it is the id). They go in before your part 4, so use them when you merge; until then catch it and log it.
+5. The audit action needs its text in three languages, if the page of the audit shows one for its neighbours (`licence.*`, `notifications.*`).
+
+For 4b: a message that must go out does not wait for the phone's pause (a pending phone is told at once, once), and while the relay refuses the site the channel says "unavailable" at once, so that the next channel takes over without a delay.
