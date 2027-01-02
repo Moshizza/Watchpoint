@@ -49,7 +49,7 @@ public sealed class AlarmAuditTests : AlarmRig, IAsyncDisposable
         (await _alarms.RaiseAsync(new AutomationAlarm(AlarmId.New(), AutomationId.New(), AutomationRunId.New(), "Gate open", 250, Ids.D1, UserId.New()), Ct)).Value;
 
     [Fact]
-    public async Task ALM_U_304_What_a_person_does_is_in_the_audit_once_with_workstation_and_session_and_without_texts()
+    public async Task ALM_U_305_What_a_person_does_is_in_the_audit_once_with_workstation_and_session_and_without_texts()
     {
         var (first, second) = (await RaisedAsync(), await RaisedAsync());
         _operations.LogRefuses = _ => true;
@@ -82,7 +82,7 @@ public sealed class AlarmAuditTests : AlarmRig, IAsyncDisposable
     }
 
     [Fact]
-    public async Task ALM_U_305_What_an_automation_does_names_the_automation_its_run_and_its_identity()
+    public async Task ALM_U_306_What_an_automation_does_names_the_automation_its_run_and_its_identity()
     {
         var alarm = await RaisedAsync();
         var (automation, run, identity) = (AutomationId.New(), AutomationRunId.New(), UserId.New());
@@ -100,7 +100,7 @@ public sealed class AlarmAuditTests : AlarmRig, IAsyncDisposable
     }
 
     [Fact]
-    public async Task ALM_U_306_What_the_service_does_by_itself_is_not_in_the_audit()
+    public async Task ALM_U_307_What_the_service_does_by_itself_is_not_in_the_audit()
     {
         var failed = (await _alarms.RaiseAsync(new AutomationAlarm(AlarmId.New(), AutomationId.New(), AutomationRunId.New(), "Night check", 200, Ids.D1, Error: "test"), Ct)).Value;
         var ended = _partitions.Records.Last(r => r.Corr.Alarm == failed);
@@ -110,7 +110,7 @@ public sealed class AlarmAuditTests : AlarmRig, IAsyncDisposable
     }
 
     [Fact]
-    public async Task ALM_U_307_A_closed_alarm_without_the_report_its_rule_asks_for_stands_out()
+    public async Task ALM_U_308_A_closed_alarm_without_the_report_its_rule_asks_for_stands_out()
     {
         var alarm = await RaisedAsync();
         (await _actions.FinishAsync(alarm, Again(_person), null, Ct)).IsSuccess.ShouldBeTrue();
@@ -122,7 +122,7 @@ public sealed class AlarmAuditTests : AlarmRig, IAsyncDisposable
     }
 
     [Fact]
-    public async Task ALM_U_308_The_sound_switched_off_is_one_record_for_one_press_without_an_alarm()
+    public async Task ALM_U_309_The_sound_switched_off_is_one_record_for_one_press_without_an_alarm()
     {
         var press = Again(_person);
         _audit.Muted(press, TimeSpan.FromMinutes(5));
