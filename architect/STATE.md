@@ -102,6 +102,7 @@ Small things, for whoever works near them:
 - 2 January, 01:04 UTC: **#1021 is not to be merged at ce72f48f.** moshi3 found why the warning can come 5 s late: `LogWriteProbe` reads the time twice and then waits a whole interval more. Go for the repair (one reading, test with the test clock), the longest way 23 s in HST §7.5 and PIP §7.3, test limit 33 s. Comes back as `review 1021`; read only the new commit.
 - 2 January, 01:07 UTC: **#1032 merged (#1029 closed), main 6607cb0f.** `go 1024` given; order: #1024 → #1021 → #1028 → #1022 → #1027 → #1036 → #1025 → #1037 → #1034.
 - 2 January, 01:13 UTC: **#1021 approved at e91d34f8**; merges main after #1024.
+- 2 January, 01:20 UTC: #1025 is prepared on the branch `claude-moshi3/1013-prep` (to delete later): `IsPassing`, log 2660, outbox tests, and a race in `AutomationAlarmHandler` of #1024 (a record the log refused at once counted as written); the repair stays in #1025, #1024 goes in as it is.
 - Small, for whoever works there next: `FinalName` gives the error number in the text only; set `HResult`, then a full disk at the last step is told as full (#943). Without a browser 21 tests of `Reports.Tests` are skipped, also as root. After the first migration that changes a column of a BI view, look for the views.
 - Once a day the architect looks at the last nightly run of `main`: after #953 it is red when a build tool has a known serious hole.
 - Versions nobody raises by himself: ZAP and its rules in `StackTests.cs`; the codes of nats-server in PIP §5.1 are from 2.15.2, look at them with every upgrade.
