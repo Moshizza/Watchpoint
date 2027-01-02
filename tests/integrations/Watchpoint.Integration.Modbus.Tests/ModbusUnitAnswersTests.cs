@@ -400,6 +400,12 @@ public sealed class ModbusUnitAnswersTests : IAsyncDisposable
             "it refuses");
         asked.First().ShouldBe(120);
         refuses = false;
+        if (!toTheEnd)
+        {
+            // A refusal that is still on its way would begin its ten minutes after the clock went on.
+            await UntilAsync(() => Enumerable.Range(1, 120).All(i => Last($"r{i}", "measurement.value")?.Quality == Quality.Good), "the parts are good");
+            asked.Last().ShouldBeLessThan(120);
+        }
 
         _time.Advance(TimeSpan.FromMinutes(11));
         await UntilAsync(() => Enumerable.Range(1, 120).All(i => Last($"r{i}", "measurement.value")?.Quality == Quality.Good), "all are good again");
