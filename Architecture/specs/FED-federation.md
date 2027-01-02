@@ -149,8 +149,7 @@ One stream in each direction of `Envelope` messages, at most 4 MB each.
   site) and rights context; child executes with §7 rules and answers with `Response` (result or
   error code). Timeouts: actions/commands 30 s, queries 60 s; unacked requests after link loss
   are failed on the central (`fed.link.down`), never replayed automatically.
-- Bandwidth: per-link limits (`maxStatesPerSecond`, `maxEventsPerSecond`; beyond → coalescing
-  then sampling with counters), compression (gRPC gzip), heartbeat 10 s, lag measurement.
+- Bandwidth: the limits above, compression (gRPC gzip), a sign of life every 10 s; the lag of a link is measured at the central.
 
 ## 6. Filters (T9.06)
 

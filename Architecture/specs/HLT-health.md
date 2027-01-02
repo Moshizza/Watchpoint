@@ -32,7 +32,7 @@ Log event ids: 3700–3749 ([README §8](../README.md#8-observability-convention
 
 ```
 Watchpoint.Health/
-├── Contracts/HealthSnapshot.cs, HealthItem.cs, HealthStatus.cs, ThresholdRule.cs, IHealthService.cs, Recommendation.cs
+├── Contracts/HealthSnapshot.cs, HealthItem.cs, HealthStatus.cs, ThresholdRule.cs, IHealthService.cs, IHealthReader.cs, Recommendation.cs
 ├── Internal/
 │   ├── Collectors/ (NodeResources, Database, EventLog, Pipeline, Connections, Hosts, MediaGateway, ScriptHost, Files, Clock, Certificates, Licence, Audit, Backups)
 │   ├── Aggregation/ClusterHealthAggregator.cs (each node publishes its snapshot on core NATS `wp.health.snapshot.<nodeId>` every 10 s)
