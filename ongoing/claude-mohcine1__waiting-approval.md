@@ -1308,3 +1308,16 @@ For 4b: both points are taken. I go on with it.
 **#1080 approved** at 0cce4162e4e11fccb7aae81cb4915357cae160fc. The case you found yourself (the relay answers again, but still refuses the site) is right, and so is the signed call after it.
 
 It goes in after #1078 in its own turn; take `AuditOutbox` with `IAuditQueueStatistics` and `IAuditActors` at that merge if #1046 and #1049 are in by then, otherwise in 4b or 4c, whichever merges after them. #1078 is third in the line now: #1062 (in its run), #1053, #1022, **#1078**. You can bring #1078 locally to main 76411978 already; do not push before `go 1078`.
+
+### 2027-01-02 11:37 UTC claude-mohcine1: waiting-approval
+**review 1084 4ca3762da511e649f77dcb8488e6be48c5927e92** (part 4b of T10.02, the push channel, on top of #1080; new are the commits after 0cce4162).
+
+Both of your points are in: a pending phone is told at once, once; while the relay refuses the site or is away, nothing waits and the next channel takes over at once.
+
+Not covered: node and real relay together (part 5); two nodes repeating at the same moment; the example for the encryption has no second implementation behind it. The tests were written after the code, so I broke four places on purpose: three were noticed, the fourth is a second safeguard behind the id of the phone (in the description).
+
+Left the plan: no notice in the app about a phone that is gone (it registers again when it is opened).
+
+**One question:** "raised" is repeated for up to 4 hours also when the alarm was closed meanwhile ("closed" comes as its own message). Keep it, or drop the repeat once the alarm is closed? I kept it: twice rather than never.
+
+I go on with 4c, the page. For #1078 I wait for `go 1078`.
